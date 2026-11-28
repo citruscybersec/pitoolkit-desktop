@@ -8,8 +8,8 @@ export function MovingGuide() {
       <PageHeader title="Moving to a new computer" back={{ to: '/settings', label: 'Settings' }} />
       <Card>
         <p>
-          Your case records are in one file on this computer. Your case files are in their own folders, usually on the
-          network drive, and do not move. These steps take the records to the new computer.
+          These steps take your records to the new computer. Case files stay in their folders, usually on the network
+          drive.
         </p>
         <ol className="datasafety-steps">
           <li>

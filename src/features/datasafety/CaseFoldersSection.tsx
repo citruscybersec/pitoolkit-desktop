@@ -9,7 +9,7 @@ import { folderExists, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { BACKUP_FOLDER, DEFAULT_PARENT_FOLDER, TEMPLATES_FOLDER, getSetting } from '../../lib/settings';
 import { listCases, type CaseRecord } from '../../shared/cases';
-import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, Table, TextInput } from '../../ui';
+import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, More, Table, TextInput } from '../../ui';
 import { notifyLocationsChanged } from './appFolderState';
 import { applyLocationChange, locationProblem, parentFolder, previewLocationChange, type LocationChange } from './locations';
 import { LOCATION_CHANGE_HEADING, scrollToHeading } from './scroll';
@@ -93,13 +93,15 @@ export function CaseFoldersSection() {
       <h2 id="datasafety-folders-heading">Case folders</h2>
       <Card className="datasafety-card">
         <p>
-          Each case is linked to a folder. After moving to a new computer, or if the network drive is given a new letter or
-          name, the cases still point to the old place. Fix them here. Nothing on the drive is moved or copied: only the
-          location PIToolkit has stored changes.{' '}
-          <Link to={MOVING_GUIDE_PATH} className="link">
-            Read the guide to moving to a new computer
-          </Link>
-          .
+          If case folders have moved, change where PIToolkit looks for them. Nothing on the drive is moved.
+          <More label="More about case folders">
+            After a move to a new computer, or when the network drive gets a new letter or name, cases still point to the
+            old place. Only the location PIToolkit has stored changes.{' '}
+            <Link to={MOVING_GUIDE_PATH} className="link">
+              Read the guide to moving to a new computer
+            </Link>
+            .
+          </More>
         </p>
 
         {loadError !== null && (
@@ -269,12 +271,12 @@ function LocationChangeForm(props: { oldLocation: string; onOldLocation: (value:
     <div className="datasafety-move">
       <h3 id={LOCATION_CHANGE_HEADING}>Change the location of several cases</h3>
       <p className="hint">
-        For example, from <span className="path">Z:\Cases</span> to <span className="path">\\DS220\Cases</span>. Every case
-        whose folder is in the old location, or in a folder inside it, is changed. Capital letters and the direction of
-        slashes do not matter.
+        For example, from <span className="path">Z:\Cases</span> to <span className="path">\\DS220\Cases</span>, for every
+        case whose folder is in the old location.
+        <More>Folders inside it are included. Capital letters and the direction of slashes do not matter.</More>
       </p>
       <FieldRow>
-        <Field label="Old location" hint="Where the folders used to be. You can type a location that no longer exists.">
+        <Field label="Old location" hint="It can be a location that no longer exists.">
           <TextInput value={oldLocation} onChange={onOldLocation} placeholder="Z:\Cases" maxLength={1000} />
         </Field>
         <div className="datasafety-pick">
@@ -282,7 +284,7 @@ function LocationChangeForm(props: { oldLocation: string; onOldLocation: (value:
         </div>
       </FieldRow>
       <FieldRow>
-        <Field label="New location" hint="Where the same folders are now.">
+        <Field label="New location">
           <TextInput value={newLocation} onChange={setNewLocation} placeholder="\\DS220\Cases" maxLength={1000} />
         </Field>
         <div className="datasafety-pick">
