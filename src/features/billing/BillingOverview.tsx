@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, navigate, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMoney, todayIso } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { Badge, Button, Callout, Card, EmptyState, Field, PageHeader, Select, Table } from '../../ui';
 import { InvoiceStatusBadge, Stat, invoicePath } from './parts';
 import {
@@ -46,6 +47,8 @@ export function BillingOverview() {
   const filter: Filter = raw !== null && (INVOICE_STATUSES as readonly string[]).includes(raw) ? (raw as InvoiceStatus) : 'all';
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // With Service off, the service fees column shows only while there are fees in it.
+  const service = useSectionOn('service');
 
   const load = useCallback(async () => {
     try {
@@ -123,7 +126,9 @@ export function BillingOverview() {
                   },
                   { key: 'time', header: 'Time', numeric: true, render: (row) => formatMoney(row.timeCents) },
                   { key: 'expenses', header: 'Expenses', numeric: true, render: (row) => formatMoney(row.expenseCents) },
-                  { key: 'service', header: 'Service fees', numeric: true, render: (row) => formatMoney(row.serviceCents) },
+                  ...(service || data.unbilled.some((row) => row.serviceCents !== 0)
+                    ? [{ key: 'service', header: 'Service fees', numeric: true, render: (row: (typeof data.unbilled)[number]) => formatMoney(row.serviceCents) }]
+                    : []),
                   { key: 'total', header: 'Total', numeric: true, render: (row) => <strong>{formatMoney(row.totalCents)}</strong> },
                 ]}
               />

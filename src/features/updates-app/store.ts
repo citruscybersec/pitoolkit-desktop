@@ -227,7 +227,7 @@ export interface StatusRow {
 export function statusRow(state: UpdateState): StatusRow | null {
   switch (state.phase) {
     case 'available':
-      return { label: 'Update ready', tone: 'green' };
+      return { label: 'Update available', tone: 'green' };
     case 'downloading': {
       const percent = progressPercent(state.progress);
       return { label: percent === null ? 'Downloading update…' : `Downloading update… ${percent}%`, tone: 'green' };

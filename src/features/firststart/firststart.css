@@ -1,0 +1,105 @@
+/* The first-start guide: one card, centered, in place of the app's screens. */
+
+.firststart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  /* The page itself never scrolls (styles.css): the guide is its own scrolling area. */
+  position: relative;
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 48px 24px;
+  background: var(--background);
+}
+
+.firststart > * {
+  flex: none;
+}
+
+.firststart-preview,
+.firststart-card {
+  width: 100%;
+  max-width: 720px;
+}
+
+.firststart-preview {
+  margin: 0;
+}
+
+.firststart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.firststart-wordmark {
+  padding: 0;
+  color: var(--primary);
+}
+
+.firststart-card p,
+.firststart-heading {
+  margin: 0;
+}
+
+.firststart-step {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.firststart-heading:focus {
+  outline: none;
+}
+
+.firststart-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* The details form sits inside the card, so it has no padding of its own. */
+.firststart-form {
+  padding: 0;
+}
+
+.firststart-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.firststart-choice + .firststart-choice {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.firststart-choice .callout {
+  margin-bottom: 0;
+}
+
+.firststart-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.firststart-summary dt {
+  color: var(--muted-foreground);
+}
+
+.firststart-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.firststart-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}

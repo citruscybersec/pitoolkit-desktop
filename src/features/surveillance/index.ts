@@ -7,6 +7,7 @@ import './surveillance.css';
 
 export const feature: FeatureModule = {
   id: 'surveillance',
+  section: 'surveillance',
   routes: [
     {
       path: '/surveillance/:sessionId',

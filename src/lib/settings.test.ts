@@ -30,7 +30,7 @@ describe('settings', () => {
   it('keeps every key separate', async () => {
     for (const key of SETTING_KEYS) await setSetting(key, `value of ${key}`);
     for (const key of SETTING_KEYS) expect(await getSetting(key)).toBe(`value of ${key}`);
-    expect(new Set(SETTING_KEYS).size).toBe(15);
+    expect(new Set(SETTING_KEYS).size).toBe(17);
   });
 
   it('reads whole numbers, falling back when missing or not whole', async () => {

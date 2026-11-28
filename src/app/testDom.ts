@@ -227,6 +227,19 @@ export class TestElement extends TestNode {
   click() {
     this.dispatchEvent(new TestEvent('click', { bubbles: true }));
   }
+  /** A `<select>`'s choices, which React reads to mark the chosen one. */
+  get options(): TestElement[] {
+    return this.descendants().filter((el) => el.localName === 'option');
+  }
+  /** Enough of `classList` for a screen that marks the body while printing. */
+  get classList() {
+    const names = () => (this.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
+    return {
+      add: (...add: string[]) => this.setAttribute('class', [...new Set([...names(), ...add])].join(' ')),
+      remove: (...remove: string[]) => this.setAttribute('class', names().filter((name) => !remove.includes(name)).join(' ')),
+      contains: (name: string) => names().includes(name),
+    };
+  }
   /** Every element below this one, in document order. */
   descendants(): TestElement[] {
     const out: TestElement[] = [];

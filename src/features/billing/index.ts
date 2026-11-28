@@ -8,6 +8,7 @@ import './billing.css';
 
 export const feature: FeatureModule = {
   id: 'billing',
+  section: 'billing',
   nav: [{ label: 'Billing', path: '/billing', order: 40 }],
   routes: [
     { path: '/billing', render: () => createElement(BillingOverview) },

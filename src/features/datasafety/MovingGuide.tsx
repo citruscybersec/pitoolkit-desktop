@@ -22,7 +22,7 @@ export function MovingGuide() {
           </li>
           <li>
             <h2>Install PIToolkit on the new computer</h2>
-            <p>Run the same installer, or a newer one. Windows may warn you the first time; this is expected.</p>
+            <p>Run the same setup file, or a newer one. Windows may warn you the first time; this is expected.</p>
           </li>
           <li>
             <h2>Restore the backup</h2>

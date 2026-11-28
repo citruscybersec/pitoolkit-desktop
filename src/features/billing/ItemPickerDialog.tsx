@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMoney } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { Button, Callout, Checkbox, Dialog } from '../../ui';
 import { sumCents } from './amounts';
 import { timeWorking } from './invoiceText';
@@ -41,6 +42,7 @@ interface Unbilled {
 const key = (kind: string, id: number) => `${kind}-${id}`;
 
 export function ItemPickerDialog({ open, caseId, title, intro, confirmLabel, busyLabel, onClose, onConfirm }: Props) {
+  const service = useSectionOn('service');
   const [items, setItems] = useState<Unbilled | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -146,8 +148,8 @@ export function ItemPickerDialog({ open, caseId, title, intro, confirmLabel, bus
       {items === null && loadError === null && <p className="muted">Loading…</p>}
       {empty && (
         <p>
-          Nothing on this case is waiting to be invoiced. Record time or an expense first. Service fees appear here once a
-          service job with a fee is added on the Service tab.
+          Nothing on this case is waiting to be invoiced. Record time or an expense first.
+          {service && ' Service fees appear here once a service job with a fee is added on the Service tab.'}
         </p>
       )}
       {items !== null && !empty && (

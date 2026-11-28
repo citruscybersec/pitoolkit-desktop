@@ -10,6 +10,7 @@ export { chooseTemplates, copyBuiltInTemplates, getTemplatesFolder, setTemplates
 
 export const feature: FeatureModule = {
   id: 'documents',
+  section: 'documents',
   caseTabs: [
     { id: 'documents', label: 'Documents', order: 90, render: ({ record }) => createElement(DocumentsTab, { key: record.id, record }) },
   ],

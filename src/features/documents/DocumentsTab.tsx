@@ -9,6 +9,7 @@ import { folderExists } from '../../lib/files';
 import { FolderOffline } from '../../shared/FolderOffline';
 import { BUSINESS_SETTINGS_PATH } from '../service/checklist';
 import { formatMoney } from '../../lib/format';
+import { useSectionsOff, type SectionId } from '../../lib/sections';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, Callout, Card, Checkbox, EmptyState, Field, More, Select } from '../../ui';
 import { InvoiceStatusBadge } from '../billing/parts';
@@ -33,6 +34,13 @@ import { DocumentCreator } from './DocumentCreator';
 import { weekdayDate } from './formatting';
 import { TEMPLATE_FILES, TEMPLATE_IDS, TEMPLATE_LABELS, type TemplateId } from './templateFiles';
 import { chooseTemplates, type TemplateChoice } from './templates';
+
+/** The report's sections that come from a section of the app, left out while it is off. */
+const REPORT_SECTION_SOURCES: Partial<Record<(typeof REPORT_SECTIONS)[number], SectionId>> = {
+  surveillance: 'surveillance',
+  evidence: 'evidence',
+  service: 'service',
+};
 
 type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; message: string };
 
@@ -71,6 +79,14 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
   const [sessions, reloadSessions] = useLoad<SessionListItem[]>(() => listSessions(caseId), [caseId]);
   // `all`, or the id of one session.
   const [logCovers, setLogCovers] = useState('all');
+  // Documents made from another section's records are offered only while that section is on.
+  const off = useSectionsOff();
+  const reportSections = REPORT_SECTIONS.filter((section) => {
+    const source = REPORT_SECTION_SOURCES[section];
+    return source === undefined || !off.has(source);
+  });
+  const sectionsChosen: ReportSections = { ...sections };
+  for (const section of REPORT_SECTIONS) if (!reportSections.includes(section)) sectionsChosen[section] = false;
 
   const checkFolder = useCallback(async () => {
     setFolderOk(await folderExists(record.folderPath));
@@ -121,13 +137,13 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
           primary
           title="Investigation report"
           meta="The case details, then the sections you choose. Findings and Conclusion are left blank for you to write."
-          prepare={() => prepareInvestigationReport(caseId, sections)}
-          refreshKey={JSON.stringify(sections)}
+          prepare={() => prepareInvestigationReport(caseId, sectionsChosen)}
+          refreshKey={JSON.stringify(sectionsChosen)}
           hideSettingsFacts
         >
           <fieldset className="documents-sections">
             <legend>Sections to include</legend>
-            {REPORT_SECTIONS.map((section) => (
+            {reportSections.map((section) => (
               <Checkbox
                 key={section}
                 label={REPORT_SECTION_LABELS[section]}
@@ -139,111 +155,119 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
         </DocumentCreator>
       </section>
 
-      <section className="documents-section">
-        {/* With sessions, the card below is headed "Surveillance log" itself. */}
-        {!(sessions.state === 'ready' && sessions.value.length > 0) && <h2>Surveillance log</h2>}
-        {sessions.state === 'loading' && <p className="muted">Loading surveillance sessions…</p>}
-        {sessions.state === 'error' && (
-          <Callout tone="warning" action={<Button onClick={reloadSessions}>Try again</Button>}>
-            <p>The surveillance sessions could not be loaded. {sessions.message}</p>
-          </Callout>
-        )}
-        {sessions.state === 'ready' && sessions.value.length === 0 && (
-          <EmptyState title="No surveillance sessions on this case">
-            A surveillance log is made from the case’s sessions. Start a session, and write its log, in the{' '}
-            <Link to={`/cases/${caseId}/surveillance`} className="link">
-              Surveillance tab
-            </Link>
-            .
-          </EmptyState>
-        )}
-        {sessions.state === 'ready' && sessions.value.length > 0 && (
-          <DocumentCreator
-            headingLevel={2}
-            title="Surveillance log"
-            meta="Each session’s date, start and end, who and where, and its log in time order."
-            prepare={() => prepareSurveillanceLog(caseId, logCovers === 'all' ? null : Number(logCovers))}
-            refreshKey={logCovers}
-            hideSettingsFacts
-          >
-            <Field label="Sessions to include">
-              <Select value={logCovers} onChange={setLogCovers} options={logOptions(sessions.value)} />
-            </Field>
-          </DocumentCreator>
-        )}
-      </section>
-
-      <section className="documents-section" aria-labelledby="documents-proof-heading">
-        <h2 id="documents-proof-heading">Proof of service</h2>
-        {jobs.state === 'loading' && <p className="muted">Loading service jobs…</p>}
-        {jobs.state === 'error' && (
-          <Callout tone="warning" action={<Button onClick={reloadJobs}>Try again</Button>}>
-            <p>The service jobs could not be loaded. {jobs.message}</p>
-          </Callout>
-        )}
-        {jobs.state === 'ready' && jobs.value.length === 0 && (
-          <EmptyState title="No service jobs on this case">
-            A proof of service is made from a service job. Add a job, with its attempts and the details of service, in
-            the{' '}
-            <Link to={`/cases/${caseId}/service`} className="link">
-              Service tab
-            </Link>
-            .
-          </EmptyState>
-        )}
-        {jobs.state === 'ready' &&
-          jobs.value.map((job) => (
-            <ProofOfServiceCreator
-              key={job.id}
-              jobId={job.id}
-              title={
-                <span className="documents-title-line">
-                  <Link to={`/service/${job.id}`} className="link">
-                    {job.recipientName}
-                  </Link>
-                  <StatusBadge status={job.status} />
-                </span>
-              }
-              meta={job.status === 'served' ? 'A proof of service, with every attempt.' : 'A record of the attempts made.'}
-            />
-          ))}
-      </section>
-
-      <section className="documents-section" aria-labelledby="documents-invoices-heading">
-        <h2 id="documents-invoices-heading">Invoices</h2>
-        {invoices.state === 'loading' && <p className="muted">Loading invoices…</p>}
-        {invoices.state === 'error' && (
-          <Callout tone="warning" action={<Button onClick={reloadInvoices}>Try again</Button>}>
-            <p>The invoices could not be loaded. {invoices.message}</p>
-          </Callout>
-        )}
-        {invoices.state === 'ready' && invoices.value.length === 0 && (
-          <EmptyState title="No invoices on this case">
-            An invoice document is made from an invoice. Create one from the case’s work not invoiced yet in the{' '}
-            <Link to={`/cases/${caseId}/billing`} className="link">
-              Time &amp; billing tab
-            </Link>
-            .
-          </EmptyState>
-        )}
-        {invoices.state === 'ready' &&
-          invoices.value.map((invoice) => (
+      {!off.has('surveillance') && (
+        <section className="documents-section">
+          {/* With sessions, the card below is headed "Surveillance log" itself. */}
+          {!(sessions.state === 'ready' && sessions.value.length > 0) && <h2>Surveillance log</h2>}
+          {sessions.state === 'loading' && <p className="muted">Loading surveillance sessions…</p>}
+          {sessions.state === 'error' && (
+            <Callout tone="warning" action={<Button onClick={reloadSessions}>Try again</Button>}>
+              <p>The surveillance sessions could not be loaded. {sessions.message}</p>
+            </Callout>
+          )}
+          {sessions.state === 'ready' && sessions.value.length === 0 && (
+            <EmptyState title="No surveillance sessions on this case">
+              A surveillance log is made from the case’s sessions. Start a session, and write its log, in the{' '}
+              <Link to={`/cases/${caseId}/surveillance`} className="link">
+                Surveillance tab
+              </Link>
+              .
+            </EmptyState>
+          )}
+          {sessions.state === 'ready' && sessions.value.length > 0 && (
             <DocumentCreator
-              key={invoice.id}
-              title={
-                <span className="documents-title-line">
-                  <Link to={`/billing/invoices/${invoice.id}`} className="link">
-                    Invoice {invoice.number}
-                  </Link>
-                  <InvoiceStatusBadge status={invoice.status} />
-                </span>
-              }
-              meta={`Total ${formatMoney(invoice.totalCents)}${invoice.billToName ? ` · Bill to ${invoice.billToName}` : ''}`}
-              prepare={() => prepareInvoice(invoice.id)}
+              headingLevel={2}
+              title="Surveillance log"
+              meta="Each session’s date, start and end, who and where, and its log in time order."
+              prepare={() => prepareSurveillanceLog(caseId, logCovers === 'all' ? null : Number(logCovers))}
+              refreshKey={logCovers}
               hideSettingsFacts
-            />
-          ))}
-      </section>
+            >
+              <Field label="Sessions to include">
+                <Select value={logCovers} onChange={setLogCovers} options={logOptions(sessions.value)} />
+              </Field>
+            </DocumentCreator>
+          )}
+        </section>
+
+      )}
+
+      {!off.has('service') && (
+        <section className="documents-section" aria-labelledby="documents-proof-heading">
+          <h2 id="documents-proof-heading">Proof of service</h2>
+          {jobs.state === 'loading' && <p className="muted">Loading service jobs…</p>}
+          {jobs.state === 'error' && (
+            <Callout tone="warning" action={<Button onClick={reloadJobs}>Try again</Button>}>
+              <p>The service jobs could not be loaded. {jobs.message}</p>
+            </Callout>
+          )}
+          {jobs.state === 'ready' && jobs.value.length === 0 && (
+            <EmptyState title="No service jobs on this case">
+              A proof of service is made from a service job. Add a job, with its attempts and the details of service, in
+              the{' '}
+              <Link to={`/cases/${caseId}/service`} className="link">
+                Service tab
+              </Link>
+              .
+            </EmptyState>
+          )}
+          {jobs.state === 'ready' &&
+            jobs.value.map((job) => (
+              <ProofOfServiceCreator
+                key={job.id}
+                jobId={job.id}
+                title={
+                  <span className="documents-title-line">
+                    <Link to={`/service/${job.id}`} className="link">
+                      {job.recipientName}
+                    </Link>
+                    <StatusBadge status={job.status} />
+                  </span>
+                }
+                meta={job.status === 'served' ? 'A proof of service, with every attempt.' : 'A record of the attempts made.'}
+              />
+            ))}
+        </section>
+
+      )}
+
+      {!off.has('billing') && (
+        <section className="documents-section" aria-labelledby="documents-invoices-heading">
+          <h2 id="documents-invoices-heading">Invoices</h2>
+          {invoices.state === 'loading' && <p className="muted">Loading invoices…</p>}
+          {invoices.state === 'error' && (
+            <Callout tone="warning" action={<Button onClick={reloadInvoices}>Try again</Button>}>
+              <p>The invoices could not be loaded. {invoices.message}</p>
+            </Callout>
+          )}
+          {invoices.state === 'ready' && invoices.value.length === 0 && (
+            <EmptyState title="No invoices on this case">
+              An invoice document is made from an invoice. Create one from the case’s work not invoiced yet in the{' '}
+              <Link to={`/cases/${caseId}/billing`} className="link">
+                Time &amp; billing tab
+              </Link>
+              .
+            </EmptyState>
+          )}
+          {invoices.state === 'ready' &&
+            invoices.value.map((invoice) => (
+              <DocumentCreator
+                key={invoice.id}
+                title={
+                  <span className="documents-title-line">
+                    <Link to={`/billing/invoices/${invoice.id}`} className="link">
+                      Invoice {invoice.number}
+                    </Link>
+                    <InvoiceStatusBadge status={invoice.status} />
+                  </span>
+                }
+                meta={`Total ${formatMoney(invoice.totalCents)}${invoice.billToName ? ` · Bill to ${invoice.billToName}` : ''}`}
+                prepare={() => prepareInvoice(invoice.id)}
+                hideSettingsFacts
+              />
+            ))}
+        </section>
+      )}
     </div>
   );
 }

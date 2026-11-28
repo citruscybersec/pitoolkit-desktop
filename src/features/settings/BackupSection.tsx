@@ -2,28 +2,23 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatTimestamp } from '../../lib/format';
-import { pickFolder } from '../../lib/files';
-import { appFolderRefusal } from '../../lib/folders';
 import { Badge, Button, Callout, Card, More } from '../../ui';
 import { RestoreControls } from '../datasafety';
+import { BackupFolderRow } from './FolderRows';
 import { backupAgeMs, isBackupStale, runBackup, type BackupResult } from './backup';
-import { loadBackupSettings, saveBackupFolder, type BackupSettings } from './repo';
+import { loadBackupSettings, type BackupSettings } from './repo';
 
 export function BackupSection() {
   const [settings, setSettings] = useState<BackupSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [result, setResult] = useState<BackupResult | null>(null);
-  const [saving, setSaving] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
-  /** Why the saved folder should not be used: it is one of the app's own folders. */
-  const [folderRefusal, setFolderRefusal] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const loaded = await loadBackupSettings();
       setSettings(loaded);
-      setFolderRefusal(await appFolderRefusal(loaded.folder));
       setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -33,22 +28,6 @@ export function BackupSection() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  async function chooseFolder() {
-    setProblem(null);
-    setSaving(true);
-    try {
-      const chosen = await pickFolder('Choose where backups are kept', settings?.folder || undefined);
-      if (chosen === null) return;
-      await saveBackupFolder(chosen);
-      setResult(null);
-      await load();
-    } catch (error) {
-      setProblem(errorMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function backUpNow() {
     setProblem(null);
@@ -118,20 +97,13 @@ export function BackupSection() {
 
         {settings !== null && (
           <>
-            <div className="settings-folder">
-              <div>
-                <span className="caps">Backup folder</span>
-                <p className={folder ? 'path' : 'muted'}>{folder || 'Not set'}</p>
-              </div>
-              <Button onClick={() => void chooseFolder()} busy={saving} busyLabel="Saving…">
-                {folder ? 'Change folder…' : 'Choose folder…'}
-              </Button>
-            </div>
-            {folderRefusal !== null && (
-              <Callout tone="warning">
-                <p>Backups made here are not safe. {folderRefusal}</p>
-              </Callout>
-            )}
+            <BackupFolderRow
+              folder={folder}
+              onSaved={() => {
+                setResult(null);
+                return load();
+              }}
+            />
 
             <div>
               <span className="caps">Last backup</span>

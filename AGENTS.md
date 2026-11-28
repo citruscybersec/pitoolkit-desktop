@@ -31,6 +31,7 @@ Each feature has `src/features/<id>/index.ts` exporting `feature: FeatureModule`
 ```ts
 export interface FeatureModule {
   id: string;
+  section?: SectionId;   // the section it belongs to (src/lib/sections.ts); none: always on
   nav?: { label: string; path: string; order: number }[];
   routes?: { path: string; render: (params: Record<string, string>) => ReactNode }[];
   caseTabs?: { id: string; label: string; order: number; render: (props: { record: CaseRecord }) => ReactNode }[];
@@ -54,6 +55,8 @@ export interface CalendarEvent {
 ```
 
 Routes are hash routes such as `/contacts/:id`. A case tab lives at `/cases/:caseId/:tabId`.
+
+**Sections.** The PI can switch off the sections listed in `src/lib/sections.ts` (Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents, Export) in Settings › Sections; all are on to start with. A feature that belongs to one says so with `section`. While it is off, the registry leaves out its nav items, case tabs, case-list actions and calendar dates (so Today too), does not run its `onCaseFileSaved` or `onAppStart`, and the shell shows "The … section is turned off." for its routes and tabs. Nothing is deleted. Where a screen offers something from another section (a button, a list, a Settings part), check `useSectionOn(id)` and leave it out while that section is off; never leave a dead button. The choice is stored under the `SECTIONS_OFF` setting, which holds only the sections that are off, so a section added later starts on. A new section goes at the end of `SECTIONS`.
 
 Fixed positions, so features built in parallel do not collide:
 
@@ -81,7 +84,7 @@ Fixed positions, so features built in parallel do not collide:
 - **Column naming:** SQL is `snake_case`; TypeScript is `camelCase`. Alias in the `SELECT`.
 - **Dates:** a date is `YYYY-MM-DD`. A date-time the user entered or would read in a report is local wall-clock time, `YYYY-MM-DDTHH:MM`, stored as typed. `created_at`/`updated_at` are UTC from SQLite and are for housekeeping only.
 - **Money:** whole cents in integers. **Durations:** whole minutes in integers. Never floats.
-- **Settings:** read and write through `src/lib/settings.ts`, using the key constants defined there.
+- **Settings:** read and write through `src/lib/settings.ts`, using the key constants defined there. Which sections are off (`SECTIONS_OFF`) is read and written only through `src/lib/sections.ts`.
 - **Case files:** only through `src/lib/files.ts`. The app never overwrites, moves or deletes a file in a case folder. Records refer to a file by its name inside the case folder.
 - **The case folder may be unreachable** (network drive offline). Every screen that touches files must show a clear message and keep working for everything else.
 

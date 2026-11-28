@@ -7,6 +7,7 @@ import { getCase, type CaseRecord } from '../../shared/cases';
 import {
   Badge, Button, Callout, Card, ConfirmDialog, DateTimeInput, EmptyState, PageHeader, Table, TextInput,
 } from '../../ui';
+import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_HOURLY_RATE_CENTS, getIntegerSetting } from '../../lib/settings';
 import { TimeEntryDialog } from '../billing/TimeEntryDialog';
 import { SurveillanceLogDocument } from '../documents';
@@ -55,6 +56,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
   // "Add as time": the default hourly rate, read when the dialog opens (null when none is set).
   const [addingTime, setAddingTime] = useState<{ defaultRateCents: number | null } | null>(null);
   const [timeAdded, setTimeAdded] = useState(false);
+  // "Add as time" needs Billing, and the log document needs Documents.
+  const billing = useSectionOn('billing');
+  const documents = useSectionOn('documents');
 
   const load = useCallback(async () => {
     if (id === null) {
@@ -271,7 +275,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
           <p>{actionError}</p>
         </Callout>
       )}
-      {timeAdded && (
+      {timeAdded && billing && (
         <Callout action={<Button variant="ghost" onClick={() => setTimeAdded(false)}>Dismiss</Button>}>
           <p>
             The time was added to the case. It is on the{' '}
@@ -315,7 +319,7 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
               {minutes !== null ? (
                 <span className="surveillance-length">
                   {formatMinutes(minutes)}
-                  {asTime && (
+                  {asTime && billing && (
                     <Button variant="secondary" onClick={() => void startAddingTime()}>
                       Add as time…
                     </Button>
@@ -424,9 +428,9 @@ export function SessionScreen({ sessionId }: { sessionId: string }) {
         }}
       />
 
-      <SurveillanceLogDocument caseId={session.caseId} sessionId={session.id} refreshKey={loaded} />
+      {documents && <SurveillanceLogDocument caseId={session.caseId} sessionId={session.id} refreshKey={loaded} />}
 
-      {addingTime !== null && asTime && (
+      {addingTime !== null && asTime && billing && (
         <TimeEntryDialog
           open
           caseId={session.caseId}

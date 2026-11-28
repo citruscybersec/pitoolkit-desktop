@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { StartupCheck } from '../features/datasafety';
+import { FirstStartGuide, useFirstStartGate } from '../features/firststart';
 import { ReportProblemButton, SupportFileButton } from '../features/support';
 import { CaseFilesStatus } from '../features/storage';
 import { startUpdateCheck, UpdateStatus } from '../features/updates-app';
@@ -11,10 +12,12 @@ import { DbError, getDb } from '../lib/db';
 import { isPreview } from '../lib/env';
 import { errorMessage } from '../lib/errors';
 import { log } from '../lib/log';
+import { isSectionOn, loadSections, useSectionsOff } from '../lib/sections';
 import { BrandMark, Card } from '../ui';
 import { installCrashHandlers } from './crashHandlers';
 import { ErrorBoundary } from './ErrorBoundary';
 import { setNavLabelSource } from './history';
+import { SectionOffScreen } from './SectionOff';
 import { versionLabel } from './versionLabel';
 import { getNavItems, getRoutes, runAppStartHooks } from './registry';
 import { Link, matchPath, navigate, useRoute } from './router';
@@ -55,7 +58,11 @@ export function App() {
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => {
     log.info('Start-up check done; opening the app');
-    setReady(true);
+    // Which sections are off is known before the sidebar is drawn, so a
+    // section that is off never shows for a moment. It never fails: if it
+    // cannot be read, every section shows and opening the records below
+    // explains the problem.
+    void loadSections().then(() => setReady(true));
   }, []);
 
   useEffect(() => {
@@ -84,6 +91,9 @@ export function App() {
 
 function Shell() {
   const { path } = useRoute();
+  // Redrawn when a section is switched on or off, so the sidebar, the case
+  // tabs and every screen follow at once.
+  useSectionsOff();
 
   // A new screen starts at its top. The main area is the one thing that
   // scrolls, so without this a screen opened from the bottom of a long form
@@ -97,6 +107,8 @@ function Shell() {
   const [dbAttempt, setDbAttempt] = useState(0);
   const navItems = getNavItems();
   const home = navItems[0]?.path ?? null;
+  // The first-start guide, decided once the records are open.
+  const firstStart = useFirstStartGate(dbReady);
 
   // Open the database up front, so a problem is explained once, clearly,
   // rather than by every screen. Features' start-up work runs after it opens.
@@ -133,11 +145,18 @@ function Shell() {
     for (const route of getRoutes()) {
       const params = matchPath(route.path, path);
       if (params) {
-        screen = (
-          <ErrorBoundary key={path} what="This screen">
-            <RouteView render={route.render} params={params} />
-          </ErrorBoundary>
-        );
+        screen =
+          route.section !== undefined && !isSectionOn(route.section) ? (
+            <SectionOffScreen
+              key={path}
+              section={route.section}
+              home={home ? { to: home, label: navItems[0].label } : null}
+            />
+          ) : (
+            <ErrorBoundary key={path} what="This screen">
+              <RouteView render={route.render} params={params} />
+            </ErrorBoundary>
+          );
         break;
       }
     }
@@ -147,6 +166,10 @@ function Shell() {
   if (dbError !== null) {
     return <RecordsCannotOpen message={dbError} onRetry={() => setDbAttempt((n) => n + 1)} />;
   }
+
+  // On a new install (or when asked for in Settings) the guide comes first,
+  // in the whole window, in place of the app's screens.
+  if (firstStart.state === 'showing') return <FirstStartGuide onClose={firstStart.close} />;
 
   return (
     <div className="shell">
@@ -186,10 +209,11 @@ function Shell() {
 
         {screen}
       </main>
-      {/* Only once the records are open, so it never covers the start-up screens.
-          The update check waits for it, so it never comes during the start-up
-          checks, a restore, or the "What's new" note. */}
-      {dbReady && <WhatsNew onSettled={startUpdateCheck} />}
+      {/* Only once the records are open and the set-up guide has been decided
+          against, finished or skipped, so it never covers the start-up screens
+          or the guide. The update check waits for it, so it never comes during
+          the start-up checks, a restore, the guide, or the "What's new" note. */}
+      {dbReady && firstStart.settled && <WhatsNew onSettled={startUpdateCheck} />}
     </div>
   );
 }
