@@ -10,6 +10,16 @@ serde = { version = "1", features = ["derive"] }
 # The same sqlx the SQL plugin brings in, so SQLite is linked once.
 sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "runtime-tokio", "migrate"] }
 tokio = { version = "1", features = ["rt"] }
+# Only with the "encryption" feature: the same libsqlite3-sys that sqlx uses,
+# switched to its bundled SQLCipher with OpenSSL built from source. Cargo
+# merges features, so this replaces plain SQLite for the whole program.
+libsqlite3-sys = { version = "0.30.1", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"], optional = true }
+zeroize = { version = "1", optional = true }
+
+[features]
+# Off by default: without it the crate, and the app, are exactly as before.
+# A trial of encrypted records (SQLCipher), not for release.
+encryption = ["dep:libsqlite3-sys", "dep:zeroize"]
 
 [dev-dependencies]
 serde_json = "1"
