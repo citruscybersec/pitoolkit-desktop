@@ -237,7 +237,7 @@ If anything in 1 or 2 is missing, stop. Do not uninstall. Keep the computer as i
 Code signing is marked in `.github/workflows/release.yml` with the word LATER.
 
 - **Code signing.** Needs a code-signing certificate, which costs money each year. Until then Windows shows its warning on the first run. When there is a certificate, its details go in the build step, and the certificate and password go in the repository's secrets.
-- **In-app updates: the signing key.** Built, but waiting for the key, which only the owner can make (see "In-app updates: one-time set-up"). Until it is in place the release workflow stops before building.
+- **In-app updates: the signing key.** Done. The key was set up before 0.3.0, releases since then are signed with it, and updating from inside the app was proven from 0.3.0 to 0.3.1 ("In-app updates: one-time set-up" stays as the record of how, and for anyone setting up a fork).
 
 ## How the pieces fit
 
