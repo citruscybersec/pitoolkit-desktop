@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 10,
+  "appVersion": "0.3.1",
+  "counts": {
+    "calendar_events": 2,
+    "case_contacts": 3,
+    "case_emails": 2,
+    "cases": 3,
+    "client_updates": 2,
+    "contacts": 4,
+    "evidence": 2,
+    "evidence_files": 2,
+    "expenses": 2,
+    "invoice_lines": 1,
+    "invoices": 2,
+    "service_attempts": 3,
+    "service_jobs": 2,
+    "settings": 4,
+    "surveillance_entries": 3,
+    "surveillance_sessions": 1,
+    "tasks": 3,
+    "time_entries": 4
+  },
+  "spot": {
+    "case": {
+      "id": 3,
+      "title": "Lindqvist injury claim",
+      "createdAt": "2026-11-28 19:11:03",
+      "dueDate": "2026-02-13",
+      "closedAt": "2026-02-20T16:45"
+    },
+    "invoice": {
+      "id": 1,
+      "number": "INV-1001",
+      "totalCents": 31700
+    },
+    "timeEntry": {
+      "id": 3,
+      "minutes": 450
+    },
+    "contact": {
+      "id": 2,
+      "name": "Dana Whitfield"
+    }
+  }
+}
