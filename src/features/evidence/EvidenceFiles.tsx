@@ -6,7 +6,7 @@ import { errorMessage } from '../../lib/errors';
 import { listCaseFilesDeep, type FileEntry } from '../../lib/files';
 import { formatBytes } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
-import { Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog, DropZone, Table } from '../../ui';
+import { Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog, DropZone, More, Table } from '../../ui';
 import { findMissingFiles, linkFiles, linkableFiles, listLinkedFiles, unlinkFile, type LinkResult } from './repo';
 
 interface Props {
@@ -162,8 +162,7 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
         </div>
       </div>
       <p className="hint">
-        Files stay in the case folder. Linking only records which files belong to this item, and unlinking never deletes
-        or moves a file.
+        Files stay in the case folder. Unlinking never deletes or moves a file.
       </p>
 
       {folderError !== null && (
@@ -241,15 +240,17 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
       )}
       {missing.size > 0 && !incomplete && (
         <p className="hint">
-          A file marked Missing is no longer in the case folder under that name. It may have been moved or renamed. The
-          link is kept so the record still shows what was collected.
+          A file marked Missing is no longer in the case folder under that name.
+          <More>It may have been moved or renamed. The link is kept so the record still shows what was collected.</More>
         </p>
       )}
 
       {incomplete && (
         <p className="hint">
-          This case folder is very large or has folders many levels deep, so not all of it was looked at. A file shown as
-          “Not checked” may still be there. Use “Open folder” on the case’s Files tab to look.
+          This case folder is too big to check fully, so a file marked “Not checked” may still be there.
+          <More>
+            It is very large or has folders many levels deep. Use “Open folder” on the case’s Files tab to look.
+          </More>
         </p>
       )}
 
