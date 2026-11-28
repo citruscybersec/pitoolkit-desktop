@@ -1,29 +1,4 @@
-/* In-app updates: the notice above the screens, and the part of Settings › About. */
-
-.appupdate-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 0 20px;
-  padding: 16px 18px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--info-border);
-  border-radius: var(--radius-lg);
-}
-
-.appupdate-notice-failed {
-  border-left-color: var(--warning-border);
-}
-
-.appupdate-notice h2 {
-  margin: 0;
-  font-size: 1.05rem;
-}
-
-.appupdate-notice p {
-  margin: 0;
-}
+/* In-app updates: the dialog opened from the sidebar row, and the part of Settings › About. */
 
 .appupdate-failure {
   display: flex;

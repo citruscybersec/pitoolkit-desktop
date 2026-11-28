@@ -393,6 +393,27 @@ const opener = useCaseFileOpener();
 {opener.view}
 ```
 
+### FolderOffline (`src/shared/FolderOffline.tsx`)
+
+What a file screen shows when the case's own folder cannot be reached (a network drive that is off, for example): one line, `This case's folder is not connected.`, a `Try again` button, and `More`, which opens the longer help (what to check, that records are safe). No banner, nothing blocks: keep the rest of the screen working. Check the case's own folder, not the sidebar's "Case files" row: a case may be kept somewhere else. `Try again` calls `onRetry` and also asks the sidebar's watcher (`storage.check()` from `src/lib/storage.ts`) to check.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `onRetry` | `() => unknown` | Required. Reads the folder again. May return a promise; the button shows "Checking…" until it settles. |
+| `folder` | `string` | The case folder, shown under More. |
+| `children` | `ReactNode` | Under More, after the standard help: what this screen cannot do until the folder is back. |
+| `actions` | `ReactNode` | More buttons beside `Try again`. |
+
+`saysUnreachable(message)` tells whether an error from listing or reading a folder means the folder cannot be reached, so a screen can show this line for that and its usual warning for anything else.
+
+```tsx
+{folderError !== null && saysUnreachable(folderError) && (
+  <FolderOffline folder={record.folderPath} onRetry={refresh}>
+    <p>Files cannot be opened or added until it is back.</p>
+  </FolderOffline>
+)}
+```
+
 ## Layout classes
 
 From `src/styles.css`, for the few things that are not components:
@@ -433,4 +454,4 @@ From `src/styles.css`, for the few things that are not components:
 
 ## Preview mode
 
-`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: two contacts (Marlow & Pierce LLP, a client, and Dana Whitfield, an attorney there) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. The folder picker always returns `Z:\Cases`, and the file picker one made-up file.
+`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: two contacts (Marlow & Pierce LLP, a client, and Dana Whitfield, an attorney there) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. `?simulate=storage-offline` makes `Z:\Cases` (the folder the picker returns, so the one new case folders go in once chosen) unreachable for the sidebar's "Case files" row; the case folders inside it still work. The folder picker always returns `Z:\Cases`, and the file picker one made-up file.

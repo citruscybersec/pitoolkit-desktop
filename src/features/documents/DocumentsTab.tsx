@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { folderExists } from '../../lib/files';
+import { FolderOffline } from '../../shared/FolderOffline';
 import { BUSINESS_SETTINGS_PATH } from '../service/checklist';
 import { formatMoney } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
@@ -72,7 +73,6 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
   const [logCovers, setLogCovers] = useState('all');
 
   const checkFolder = useCallback(async () => {
-    setFolderOk(null);
     setFolderOk(await folderExists(record.folderPath));
   }, [record.folderPath]);
 
@@ -88,12 +88,9 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
       </p>
 
       {folderOk === false && (
-        <Callout tone="warning" action={<Button onClick={() => void checkFolder()}>Try again</Button>}>
-          <p>
-            The case folder <span className="path">{record.folderPath}</span> cannot be reached, so no document can be
-            created right now. If it is on a network drive, check that the drive is connected.
-          </p>
-        </Callout>
+        <FolderOffline folder={record.folderPath} onRetry={checkFolder}>
+          <p>No document can be created until it is back.</p>
+        </FolderOffline>
       )}
 
       <TemplatesInUse loaded={templates} onRetry={reloadTemplates} />

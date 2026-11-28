@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../lib/errors';
-import { openFolder } from '../../lib/files';
+import { folderExists, openFolder } from '../../lib/files';
 import { formatDateTime } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
 import type { CaseRecord } from '../../shared/cases';
+import { FolderOffline, saysUnreachable } from '../../shared/FolderOffline';
 import { Badge, Button, ButtonLink, Callout, EmptyState, Table } from '../../ui';
 import { EmailViewer } from './EmailViewer';
 import { listCaseEmails, type CaseEmail } from './repo';
@@ -15,6 +16,8 @@ export function EmailsTab({ record }: { record: CaseRecord }) {
   const [emails, setEmails] = useState<CaseEmail[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  // "Open folder" found the case folder cannot be reached.
+  const [offline, setOffline] = useState(false);
   const [viewing, setViewing] = useState<CaseEmail | null>(null);
   const opener = useCaseFileOpener();
 
@@ -40,9 +43,16 @@ export function EmailsTab({ record }: { record: CaseRecord }) {
     setFolderError(null);
     try {
       await openFolder(record.folderPath);
+      setOffline(false);
     } catch (error) {
-      setFolderError(errorMessage(error));
+      const message = errorMessage(error);
+      if (saysUnreachable(message)) setOffline(true);
+      else setFolderError(message);
     }
+  }
+
+  async function checkFolder() {
+    if (await folderExists(record.folderPath)) setOffline(false);
   }
 
   return (
@@ -56,6 +66,12 @@ export function EmailsTab({ record }: { record: CaseRecord }) {
           <Button onClick={() => void open()}>Open folder</Button>
         </div>
       </div>
+
+      {offline && (
+        <FolderOffline folder={record.folderPath} onRetry={checkFolder}>
+          <p>The emails listed here are kept in your records; their files cannot be opened until it is back.</p>
+        </FolderOffline>
+      )}
 
       {folderError !== null && (
         <p className="callout callout-warning" role="alert">

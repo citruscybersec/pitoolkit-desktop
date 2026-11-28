@@ -489,6 +489,8 @@ export const PREVIEW_SIMULATIONS = [
   'restore-waiting',
   'upgrade-failed',
   'restore-check',
+  /** The folder new case folders are made in (the folder picker's `Z:\\Cases`) cannot be reached; case folders inside it still can. */
+  'storage-offline',
 ] as const;
 export type PreviewSimulation = (typeof PREVIEW_SIMULATIONS)[number];
 
@@ -668,7 +670,8 @@ const preview = (() => {
       siblings.unshift({ name: folderName, size: 0, modifiedMs: Date.now(), isDir: true });
       return path;
     },
-    folderExists: async (path: string) => folders.has(path),
+    folderExists: async (path: string) =>
+      folders.has(path) && !(previewSimulation() === 'storage-offline' && path === PREVIEW_CASES_FOLDER),
     save: async (folder: string, name: string, bytes: Uint8Array) => add(folder, name, bytes.byteLength, bytes),
     copy: async (folder: string, paths: string[]) =>
       paths.map((path) => add(folder, path.split(/[\\/]/).pop() ?? 'untitled', 0)),

@@ -129,6 +129,8 @@ textarea {
   flex: none;
   width: 240px;
   padding: 20px 12px;
+  /* A short window: the menu and the status area scroll rather than overlap. */
+  overflow-y: auto;
   background: var(--sidebar);
   color: var(--sidebar-foreground);
 }
@@ -166,8 +168,64 @@ textarea {
   color: var(--primary-foreground);
 }
 
-.sidebar-note {
+/* The status area at the bottom: case files, an update, the version. */
+.sidebar-status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-top: auto;
+  padding-top: 16px;
+}
+
+.sidebar-status-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--sidebar-foreground);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-status-button:hover {
+  background: var(--sidebar-accent);
+  color: #f8fafc;
+}
+
+/* Supports the words beside it; never the only sign of the state. */
+.sidebar-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+}
+
+.sidebar-dot-grey {
+  background: var(--input);
+}
+
+.sidebar-dot-green {
+  background: var(--success);
+}
+
+.sidebar-dot-amber {
+  background: var(--warning-border);
+}
+
+/* The red alone is too dark to see well on the sidebar: a light ring makes it stand out. */
+.sidebar-dot-red {
+  background: var(--destructive);
+  box-shadow: 0 0 0 2px var(--sidebar-foreground);
+}
+
+.sidebar-note {
+  margin: 6px 0 0;
   padding: 0 12px;
   font-size: 0.75rem;
   color: #94a3b8;
@@ -255,6 +313,25 @@ textarea {
 
 .problem {
   color: var(--destructive);
+}
+
+/* A case folder that cannot be reached (src/shared/FolderOffline.tsx) */
+
+.folder-offline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+}
+
+.folder-offline-text {
+  max-width: 70ch;
+  padding-top: 8px;
+}
+
+.folder-offline .actions {
+  margin: 0;
 }
 
 /* More: a short line's detail, shown in place (src/ui/More.tsx) */

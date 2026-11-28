@@ -22,15 +22,15 @@ function statusText(state: UpdateState): string | null {
     case 'available':
       return state.hidden
         ? `Version ${state.update.version} is available. You chose to update later.`
-        : `Version ${state.update.version} is available. See the notice at the top of the screen.`;
+        : `Version ${state.update.version} is available. Choose “Update ready” at the bottom left.`;
     case 'downloading':
-      return `Downloading version ${state.update.version}. See the notice at the top of the screen.`;
+      return `Downloading version ${state.update.version}.`;
     case 'ready':
       return `Version ${state.update.version} is downloaded and ready to install.`;
     case 'installing':
       return `PIToolkit is closing to install version ${state.update.version}.`;
     case 'failed':
-      return `Version ${state.update.version} was not installed. The notice at the top of the screen says why.`;
+      return `Version ${state.update.version} was not installed. Choose “Update not installed” at the bottom left to see why.`;
   }
 }
 
