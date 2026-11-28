@@ -52,6 +52,18 @@ jobs:
       - name: Build the app and its installer
         run: npm run tauri build
 
+      # The shell's own tests (src-tauri/src/report.rs). The build above ran
+      # `cargo build --bins --features tauri/custom-protocol --release`, so
+      # this asks for the same profile settings and the same features:
+      # `--release` (Cargo's bench profile, which inherits the release
+      # settings, and so shares its compiled dependencies) and the
+      # `tauri/custom-protocol` feature (without it, tauri and every plugin
+      # would be compiled again, in development mode). Only the app's own
+      # crate is compiled again, as a test program; `--lib` makes that one
+      # program, not a second one for main.rs, which has no tests.
+      - name: Test the app shell
+        run: cargo test --release --lib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+
       - name: Check the built app starts
         run: npm run check:start
 
