@@ -1217,3 +1217,6 @@ fn every_table_a_migration_creates_is_still_there_after_all_of_them() {
         }
     }
 }
+
+#[cfg(feature = "encryption")]
+mod encrypted;

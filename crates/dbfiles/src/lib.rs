@@ -17,6 +17,9 @@
 //! No dependency on the app shell, so all of this is tested with `cargo test`.
 
 mod check;
+#[cfg(feature = "encryption")]
+mod encryption;
+mod key;
 mod schema;
 
 use std::fs::{self, File, OpenOptions};
@@ -29,6 +32,9 @@ use serde::Serialize;
 
 pub use check::{Facts, Problem};
 use check::{check_file, fold_side_files, has_pending_side, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
+#[cfg(feature = "encryption")]
+pub use encryption::{database_status_with_key, open_records_pool, SqlitePool};
+pub use key::RecordsKey;
 pub use schema::Schema;
 
 /// The database file's name inside the app's data folder. It must match the
@@ -156,10 +162,16 @@ fn remove_own(path: &Path) {
 /// read. SQLite then finishes the copy's log or journal, so the copy stands
 /// alone, and only then is it checked, header first, with `mode`.
 fn copy_and_check(source: &Path, dest: &Path, schema: &Schema) -> std::result::Result<Facts, String> {
-    copy_and_check_as(source, dest, schema, Mode::OwnCopy).map_err(|p| p.message())
+    copy_and_check_as(source, dest, schema, Mode::OwnCopy, None).map_err(|p| p.message())
 }
 
-fn copy_and_check_as(source: &Path, dest: &Path, schema: &Schema, mode: Mode) -> std::result::Result<Facts, Problem> {
+fn copy_and_check_as(
+    source: &Path,
+    dest: &Path,
+    schema: &Schema,
+    mode: Mode,
+    key: Option<&RecordsKey>,
+) -> std::result::Result<Facts, Problem> {
     remove_own(dest);
     let outcome = (|| {
         copy_synced(source, dest).map_err(|e| Problem::Unreadable(e.to_string()))?;
@@ -171,8 +183,8 @@ fn copy_and_check_as(source: &Path, dest: &Path, schema: &Schema, mode: Mode) ->
         }
         // A log cut off part-way, or a checkpoint cut off after its first
         // page, is finished here, on the copy, before anything judges it.
-        fold_side_files(dest).map_err(Problem::Damaged)?;
-        let facts = check_file(dest, schema, mode)?;
+        fold_side_files(dest, key).map_err(Problem::Damaged)?;
+        let facts = check_file(dest, schema, mode, key)?;
         if has_pending_side(dest) {
             return Err(Problem::Damaged("part of it could not be combined".into()));
         }
@@ -457,7 +469,7 @@ pub(crate) fn apply_with(
 
     // 1. The staged copy was checked when it was made; check it again, since
     // it has sat on disk since then.
-    if let Err(problem) = check_file(&staged, schema, Mode::OwnCopy) {
+    if let Err(problem) = check_file(&staged, schema, Mode::OwnCopy, None) {
         let problem = problem.message();
         return failed(match &resumed {
             None => format!(
@@ -477,7 +489,7 @@ pub(crate) fn apply_with(
         Some(kept) => Some(kept),
         None if live.symlink_metadata().is_ok() && live_has_records(&live) => {
             // 2. One self-contained file to keep: anything still in its log goes into it first.
-            if let Err(e) = fold_side_files(&live) {
+            if let Err(e) = fold_side_files(&live, None) {
                 return failed(format!(
                     "The restore could not be started, because PIToolkit could not finish saving the records you have now into one file ({e}). Nothing was changed: your records are as they were. Ask for help, and give them this message."
                 ));
@@ -679,6 +691,11 @@ pub enum DatabaseStatus {
 ///   and the file, now standing alone, is checked as above. If SQLite cannot
 ///   finish it, the copy's answer is given, since that is what SQLite sees.
 pub fn database_status(data_dir: &Path, schema: &Schema) -> DatabaseStatus {
+    status_with(data_dir, schema, None)
+}
+
+/// `database_status`, for a database encrypted with `key` when there is one.
+pub(crate) fn status_with(data_dir: &Path, schema: &Schema, key: Option<&RecordsKey>) -> DatabaseStatus {
     let live = data_dir.join(DATABASE_FILE);
     match fs::metadata(&live) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return DatabaseStatus::Fresh,
@@ -687,16 +704,16 @@ pub fn database_status(data_dir: &Path, schema: &Schema) -> DatabaseStatus {
     }
     if has_pending_side(&live) {
         let copy = data_dir.join(STARTUP_COPY);
-        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion);
+        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion, key);
         remove_own(&copy);
         if matches!(seen, Err(Problem::Newer { .. })) {
             return status_of(seen, schema);
         }
-        if fold_side_files(&live).is_err() || has_pending_side(&live) {
+        if fold_side_files(&live, key).is_err() || has_pending_side(&live) {
             return status_of(seen, schema);
         }
     }
-    let found = check_file(&live, schema, Mode::Live);
+    let found = check_file(&live, schema, Mode::Live, key);
     if !matches!(found, Err(Problem::Newer { .. })) {
         // Empty side files left by an earlier version of this check.
         remove_empty_sides(&live);
@@ -716,11 +733,11 @@ pub fn database_status_while_open(data_dir: &Path, schema: &Schema) -> DatabaseS
     }
     if has_pending_side(&live) {
         let copy = data_dir.join(STARTUP_COPY);
-        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion);
+        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion, None);
         remove_own(&copy);
         return status_of(seen, schema);
     }
-    status_of(check_file(&live, schema, Mode::Live), schema)
+    status_of(check_file(&live, schema, Mode::Live, None), schema)
 }
 
 fn status_of(found: std::result::Result<Facts, Problem>, schema: &Schema) -> DatabaseStatus {
