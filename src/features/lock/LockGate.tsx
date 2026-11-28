@@ -3,24 +3,26 @@
 //  - Enter your password (and "Forgot your password?", the recovery key).
 //  - The key file is missing or damaged: straight to the recovery key.
 //  - The key file was made by a newer version: say so; nothing is changed.
-//  - Just after protection was turned on or off: a quiet confirmation, and
-//    the kept unprotected copy with "Delete it now".
+//  - Both the password and the recovery key are lost: start again with no
+//    records, the locked ones set aside (never deleted).
 //
 // When protection is off, not available, or already unlocked, `onOpen` is
-// called at once and nothing is shown: start-up is as it always was.
+// called at once and nothing is shown: start-up is as it always was. The
+// one-time notices after a change (Notice.tsx) come later, once the
+// records have opened.
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { isPreview } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import {
-  deleteUnprotectedCopy,
   lockState,
   PREVIEW_PASSWORD,
   previewLockSimulation,
+  restartToSwitch,
+  startAgain,
   unlock,
   unlockWithRecoveryKey,
-  unprotectedCopy,
   type LockStatus,
 } from '../../lib/lock';
 import { BrandMark, Button, Callout, Card, ConfirmDialog, More } from '../../ui';
@@ -33,9 +35,7 @@ type Screen =
   | { kind: 'checking' }
   | { kind: 'unlock' }
   | { kind: 'recover'; keyFile: 'ok' | 'missing' | 'damaged' }
-  | { kind: 'newer' }
-  | { kind: 'after-on'; kept: boolean | null }
-  | { kind: 'after-off' };
+  | { kind: 'newer' };
 
 /** What follows from the status at start-up. `null`: open the app now. */
 export function screenFor(status: LockStatus): Screen | null {
@@ -43,9 +43,8 @@ export function screenFor(status: LockStatus): Screen | null {
     case 'not-available':
       return null;
     case 'off':
-      return status.justSwitched === 'off' ? { kind: 'after-off' } : null;
     case 'unlocked':
-      return status.justSwitched === 'on' ? { kind: 'after-on', kept: null } : null;
+      return null;
     case 'locked':
       if (status.keyFile === 'newer') return { kind: 'newer' };
       if (status.keyFile === 'missing' || status.keyFile === 'damaged') return { kind: 'recover', keyFile: status.keyFile };
@@ -64,13 +63,6 @@ export function LockGate({ onOpen }: { onOpen: () => void }) {
       return;
     }
     setScreen(next);
-    if (next.kind === 'after-on') {
-      const kept = await unprotectedCopy().then(
-        (copy) => copy.kept,
-        () => false,
-      );
-      setScreen({ kind: 'after-on', kept });
-    }
   }
 
   useEffect(() => {
@@ -98,22 +90,6 @@ export function LockGate({ onOpen }: { onOpen: () => void }) {
           <p>{WORDS.newer.next}</p>
         </LockScreen>
       );
-    case 'after-on':
-      return <AfterOn kept={screen.kept} onContinue={onOpen} />;
-    case 'after-off':
-      return (
-        <LockScreen title={WORDS.after.offTitle}>
-          <p>
-            {WORDS.after.offLine}
-            <More label="More about backups made with the password">{WORDS.after.offMore}</More>
-          </p>
-          <div className="actions">
-            <Button variant="primary" onClick={onOpen} autoFocus>
-              {WORDS.after.continue}
-            </Button>
-          </div>
-        </LockScreen>
-      );
   }
 }
 
@@ -127,12 +103,12 @@ function previewHint(): string {
 }
 
 /** The frame the start-up screens share: the whole window, scrolling in a short one. */
-function LockScreen({ title, children }: { title: string; children: ReactNode }) {
+export function LockScreen({ title, children, previewLine }: { title: string; children: ReactNode; previewLine?: string }) {
   return (
     <main className="lock-gate">
       {isPreview && (
         <p className="callout callout-info" role="status">
-          {previewHint()}
+          {previewLine ?? previewHint()}
         </p>
       )}
       <Card className="lock-gate-card">
@@ -230,6 +206,7 @@ function Recover({
   const [keyError, setKeyError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [startingAgain, setStartingAgain] = useState(false);
   const keyRef = useRef<HTMLTextAreaElement>(null);
 
   const errors = tried ? newPasswordErrors(password, again) : { password: null, again: null };
@@ -318,66 +295,64 @@ function Recover({
             </button>
           )}
         </div>
-        <p className="hint">
-          {WORDS.recover.lostBoth}
-          <More label="More about losing both">{WORDS.recover.lostBothMore}</More>
-        </p>
-      </form>
-    </LockScreen>
-  );
-}
-
-function AfterOn({ kept, onContinue }: { kept: boolean | null; onContinue: () => void }) {
-  const [asking, setAsking] = useState(false);
-  const [deleted, setDeleted] = useState(false);
-
-  return (
-    <LockScreen title={WORDS.after.onTitle}>
-      <p>{WORDS.after.onLine}</p>
-      {kept === true && !deleted && (
-        <>
-          <p>
-            {WORDS.after.copyLine}
-            <More label="More about the unprotected copy">{WORDS.after.copyMore}</More>
+        <div className="lock-start-again">
+          <p className="hint">
+            {WORDS.recover.lostBoth}
+            <More label="More about losing both">{WORDS.recover.lostBothMore}</More>
           </p>
-          <div className="actions">
-            <Button onClick={() => setAsking(true)}>{WORDS.after.deleteNow}</Button>
-            <Button onClick={onContinue}>{WORDS.after.keep}</Button>
-          </div>
-        </>
-      )}
-      {deleted && <p role="status">{WORDS.after.deleted}</p>}
-      {kept !== null && (kept === false || deleted) && (
-        <div className="actions">
-          <Button variant="primary" onClick={onContinue} autoFocus>
-            {WORDS.after.continue}
+          <Button variant="ghost" onClick={() => setStartingAgain(true)} disabled={busy}>
+            {WORDS.recover.startAgain}
           </Button>
         </div>
-      )}
-      <DeleteCopyDialog open={asking} onClose={() => setAsking(false)} onDeleted={() => setDeleted(true)} />
+      </form>
+      <StartAgainDialog open={startingAgain} onClose={() => setStartingAgain(false)} />
     </LockScreen>
   );
 }
 
-/** Asks before deleting the unprotected copy. Used here and in Settings. */
-export function DeleteCopyDialog({ open, onClose, onDeleted }: { open: boolean; onClose: () => void; onDeleted: () => void }) {
+/**
+ * Asks before setting the locked records aside, then restarts. Nothing is
+ * deleted; on a failure nothing was changed.
+ */
+function StartAgainDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [notRestarted, setNotRestarted] = useState(false);
+  if (notRestarted) {
+    return (
+      <LockScreenNote>
+        <Callout tone="warning">
+          <p>{WORDS.startAgain.notRestarted}</p>
+        </Callout>
+      </LockScreenNote>
+    );
+  }
   return (
     <ConfirmDialog
       open={open}
-      title={WORDS.deleteCopy.title}
-      confirmLabel={WORDS.deleteCopy.confirm}
-      destructive
+      title={WORDS.startAgain.title}
+      confirmLabel={WORDS.startAgain.confirm}
       onConfirm={async () => {
         try {
-          await deleteUnprotectedCopy();
+          await startAgain();
         } catch (error) {
-          throw new Error(`The copy was not deleted. ${errorMessage(error)}`);
+          throw new Error(`${WORDS.startAgain.failed} ${errorMessage(error)}`);
         }
-        onDeleted();
+        try {
+          await restartToSwitch();
+        } catch {
+          setNotRestarted(true);
+        }
       }}
       onClose={onClose}
     >
-      {WORDS.deleteCopy.body}
+      <ul className="lock-list">
+        <li>{WORDS.startAgain.kept}</li>
+        <li>{WORDS.startAgain.restart}</li>
+        <li>{WORDS.startAgain.backup}</li>
+      </ul>
     </ConfirmDialog>
   );
+}
+
+function LockScreenNote({ children }: { children: ReactNode }) {
+  return <div className="lock-note">{children}</div>;
 }

@@ -36,8 +36,18 @@ export const WORDS = {
     notAKey: 'That is not a recovery key. It has 16 groups of 4 letters and numbers.',
     notForThese: 'That recovery key is for other records. Check that the sheet is the one for this PC.',
     lostBoth: 'Lost the recovery key too?',
+    startAgain: 'Start again with no records…',
     lostBothMore:
       'Then nobody can open these records. A backup made before you set a password can still be restored on another PC, or after PIToolkit is installed again.',
+  },
+  startAgain: {
+    title: 'Start again with no records?',
+    kept: 'Your locked records are not deleted. They are set aside on this PC, in case the recovery sheet turns up.',
+    restart: 'PIToolkit restarts with no records and no password.',
+    backup: 'A backup made before you set the password can be restored afterwards from Settings.',
+    confirm: 'Set the locked records aside and start again',
+    failed: 'Nothing was changed.',
+    notRestarted: 'Your locked records were set aside. Close PIToolkit and open it again to start with no records.',
   },
   newer: {
     title: 'This version of PIToolkit is too old for your password',
@@ -104,11 +114,14 @@ export const WORDS = {
     offTitle: 'Your records are no longer protected',
     offLine: 'PIToolkit no longer asks for a password.',
     offMore: 'Backups made while the password was on still need it, or the recovery key, to be restored.',
+    setAsideTitle: 'Your locked records were set aside',
+    setAsideLine: 'They are listed under Kept before a restore in Settings.',
   },
   deleteCopy: {
     title: 'Delete the unprotected copy?',
     body: 'The copy of your records from before you set a password is deleted. Your protected records are not touched.',
     confirm: 'Delete the copy',
+    notYet: 'The copy can be deleted once your protected records have opened. Try again from Settings.',
   },
 
   settings: {

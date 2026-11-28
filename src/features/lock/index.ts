@@ -1,6 +1,7 @@
 // The optional password that protects the records on this PC: the screens.
 // The contract they use is `src/lib/lock.ts`. It adds no screen of its own:
-//  - the shell shows `LockGate` at start-up, before the start-up check;
+//  - the shell shows `LockGate` at start-up, before the start-up check, and
+//    `useLockNotice` once the records have opened, before the set-up guide;
 //  - Settings shows `PasswordSection` after Backup, and `BackupProtectedLine`
 //    inside Backup;
 //  - the set-up guide offers `ProtectDialog` in its own step.
@@ -10,6 +11,7 @@ import type { FeatureModule } from '../../shared/feature';
 import './lock.css';
 
 export { LockGate } from './LockGate';
+export { useLockNotice } from './Notice';
 export { BackupProtectedLine, PasswordSection } from './PasswordSection';
 export { ProtectDialog, type BackUpNow } from './ProtectDialog';
 export { useLockStatus, useRestartCount } from './useLockStatus';

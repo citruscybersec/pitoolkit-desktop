@@ -56,6 +56,8 @@ vi.mock('../../lib/db', async (importOriginal) => {
 });
 
 const { App } = await import('../../app/App');
+const { DeleteCopyDialog } = await import('./Notice');
+const lock = await import('../../lib/lock');
 
 let dom: ReturnType<typeof installTestDom>;
 let win: TestWindow;
@@ -312,6 +314,52 @@ describe('the unlock screen', () => {
     expectNothingLogged(['a new password', 'not the password', PREVIEW_RECOVERY_GROUPS.join('')]);
   });
 
+  it('offers a way out when both are lost, which does nothing on Cancel', async () => {
+    await open('?simulate=locked');
+    await press('Forgot your password?');
+    await type('Recovery key', 'abcd-'.repeat(16));
+    await type('New password', 'a forgotten password');
+    await press('Start again with no records…');
+    expect(heading()).toBe('Start again with no records?');
+    expect(text()).toContain(
+      'Your locked records are not deleted. They are set aside on this PC, in case the recovery sheet turns up.',
+    );
+    expect(text()).toContain('PIToolkit restarts with no records and no password.');
+    expect(text()).toContain('A backup made before you set the password can be restored afterwards from Settings.');
+    // Quiet: neither the main action nor red.
+    expect(button('Start again with no records…').getAttribute('class')).toContain('button-ghost');
+    expect(button('Set the locked records aside and start again').getAttribute('class')).not.toContain('danger');
+
+    await press('Cancel');
+    expect(heading()).toBe('Use your recovery key');
+    expect(sessionLogLines().join('\n')).not.toContain('startAgain');
+    await press('Back to the password');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(showsShell()).toBe(true);
+  });
+
+  it('starting again sets the locked records aside, restarts with no password, and says so once the records open', async () => {
+    await open('?simulate=locked');
+    await press('Forgot your password?');
+    await type('Recovery key', 'abcd-'.repeat(16));
+    await type('New password', 'a forgotten password');
+    await press('Start again with no records…');
+    control.order = [];
+    await press('Set the locked records aside and start again');
+
+    expect(control.order).toEqual(['lock', 'startup-check', 'records']);
+    expect(heading()).toBe('Your locked records were set aside');
+    expect(text()).toContain('They are listed under Kept before a restore in Settings.');
+    await press('Continue');
+    expect(showsShell()).toBe(true);
+    win.setHash('#/settings');
+    await settle();
+    expect(text()).toMatch(/pitoolkit-locked-\d{8}-\d{6}\.db/);
+    expect(text()).toContain('Set a password…');
+    expectNothingLogged(['a forgotten password', 'abcd'.repeat(16), 'ABCD'.repeat(16)]);
+  });
+
   it.each([
     ['locked-no-key-file', 'is missing'],
     ['locked-key-file-damaged', 'is damaged'],
@@ -320,6 +368,7 @@ describe('the unlock screen', () => {
     expect(heading()).toBe('Use your recovery key');
     expect(text()).toContain(`Your password cannot be checked on this PC, because PIToolkit’s key file ${words}.`);
     expect(findByText(container, 'button', 'Back to the password')).toBeUndefined();
+    expect(findByText(container, 'button', 'Start again with no records…')).toBeDefined();
     await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(''));
     await type('New password', 'a new password');
     await type('Type the new password again', 'a new password');
@@ -332,6 +381,7 @@ describe('the unlock screen', () => {
     expect(heading()).toBe('This version of PIToolkit is too old for your password');
     expect(text()).toContain('Nothing has been changed.');
     expect(all().some((el) => el.localName === 'input')).toBe(false);
+    expect(text()).not.toContain('Start again');
     expect(control.order).toEqual(['lock']);
   });
 });
@@ -383,9 +433,12 @@ describe('turning protection on and off from Settings', () => {
     expect(showsGate()).toBe(true);
     expect(heading()).toBe('Enter your password');
     expect(win.document.body.descendants().some((el) => el.getAttribute('class') === 'lock-print-sheet')).toBe(false);
+    control.order = [];
     await type('Password', 'river stone lamp');
     await press('Open');
     expect(heading()).toBe('Your records are now protected');
+    // Only once the start-up check has passed and the records have opened.
+    expect(control.order).toEqual(['lock', 'startup-check', 'records']);
     expect(text()).toContain('PIToolkit kept an unprotected copy of your records from before');
     await press('Keep it for now');
     expect(showsShell()).toBe(true);
@@ -453,6 +506,9 @@ describe('turning protection on and off from Settings', () => {
     await press('Protect my records and restart');
     await type('Password', 'river stone lamp');
     await press('Open');
+    // The copy is offered for deleting only now, with the protected records open.
+    expect(showsShell()).toBe(false);
+    expect(control.order).toContain('records');
     await press('Delete it now');
     await press('Delete the copy');
     expect(text()).toContain('The unprotected copy was deleted.');
@@ -518,5 +574,20 @@ describe('the set-up guide', () => {
     await press('Keep it for now');
     expect(showsShell()).toBe(true);
     expect(text()).not.toContain('Step ');
+  });
+});
+
+describe('deleting the unprotected copy too early', () => {
+  it('passes on the shell’s refusal as a plain message, and deletes nothing', async () => {
+    resetLockForTests();
+    const started = await lock.startProtecting('river stone lamp');
+    await lock.finishProtecting(started.key!.groups.slice(14).join(''));
+    await lock.restartToSwitch();
+    // Protected, and not yet open.
+    await act(async () => root.render(<DeleteCopyDialog open onClose={() => {}} onDeleted={() => {}} />));
+    await settle();
+    await press('Delete the copy');
+    expect(text()).toContain('The copy can be deleted once your protected records have opened. Try again from Settings.');
+    expect(await lock.unprotectedCopy()).toEqual({ kept: true });
   });
 });

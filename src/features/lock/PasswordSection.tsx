@@ -7,7 +7,7 @@ import { errorMessage } from '../../lib/errors';
 import { changePassword, restartToSwitch, showRecoveryKey, stopProtecting, unprotectedCopy, type RecoveryKey } from '../../lib/lock';
 import { Badge, Button, Callout, Card, Dialog, More } from '../../ui';
 import { PasswordField } from './Fields';
-import { DeleteCopyDialog } from './LockGate';
+import { DeleteCopyDialog } from './Notice';
 import { newPasswordErrors, ProtectDialog, RESTART_WAIT_MS, type BackUpNow } from './ProtectDialog';
 import { RecoveryKeyView } from './RecoveryKeyView';
 import { useLockStatus } from './useLockStatus';
