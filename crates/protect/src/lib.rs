@@ -440,7 +440,7 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
     let encrypted_waiting = staged(dir).exists() && !dbfiles::is_plain_sqlite(&staged(dir));
     if key.exists() && !not_plain(&records) && !encrypted_waiting && dbfiles::unfinished_restore(dir).is_none() {
         let _ = hook(Point::StaleKeyChecked);
-        match dbfiles::move_new(&key, &set_aside_key_name(dir, stamp)) {
+        match move_patiently(&key, &set_aside_key_name(dir, stamp)) {
             Ok(()) => info!("A key file beside records that are not encrypted was set aside."),
             Err(_) => warn!("A key file beside records that are not encrypted could not be set aside."),
         }
@@ -486,7 +486,7 @@ fn finish_turn_off(dir: &Path, kept_as: Option<&str>, stamp: &str) {
         Some(kept) if !companion_of(&dir.join(kept)).exists() => companion_of(&dir.join(kept)),
         _ => set_aside_key_name(dir, stamp),
     };
-    if dbfiles::move_new(&key, &dest).is_err() {
+    if move_patiently(&key, &dest).is_err() {
         warn!("The key file could not be moved beside the kept encrypted records; it is set aside at the next start.");
     }
 }
@@ -871,6 +871,22 @@ pub(crate) fn start_again_with(dir: &Path, stamp: &str, hook: Hook) -> Result<St
 
 type Moves = Vec<(PathBuf, PathBuf)>;
 
+/// `dbfiles::move_new`, tried again for a moment when Windows refuses with
+/// "access denied": a virus scanner or the search indexer may hold a file
+/// just written, or a connection just closed may not have let go yet.
+fn move_patiently(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match dbfiles::move_new(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < 20 => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Moves the records' side files, then the records, then the key file, to
 /// `base`. Idempotent, so the next start can finish it. On failure, the
 /// moves made so far are returned with the error.
@@ -879,7 +895,7 @@ fn set_aside(dir: &Path, base: &str, hook: Hook) -> Result<Moves, (io::Error, Mo
     let target = dir.join(base);
     let step = |from: PathBuf, to: PathBuf, moved: &mut Moves| -> io::Result<()> {
         if from.symlink_metadata().is_ok() {
-            dbfiles::move_new(&from, &to)?;
+            move_patiently(&from, &to)?;
             moved.push((from, to));
         }
         Ok(())

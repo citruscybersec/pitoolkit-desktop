@@ -214,14 +214,12 @@ fn stop_at<T>(at: Point, f: impl FnOnce(Hook) -> T) -> bool {
         }
         Ok(())
     };
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let stopped = catch_unwind(AssertUnwindSafe(|| {
+    // The panic is printed ("stopped here for a test"): the hook that prints
+    // is shared by every test running at the time, so it is left alone.
+    catch_unwind(AssertUnwindSafe(|| {
         f(&mut hook);
     }))
-    .is_err();
-    std::panic::set_hook(previous);
-    stopped
+    .is_err()
 }
 
 /// Turns the password on for plain records in `dir`, through the restart
