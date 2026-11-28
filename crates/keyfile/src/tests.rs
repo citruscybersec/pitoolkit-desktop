@@ -371,6 +371,14 @@ fn a_byte_order_mark_from_an_editor_is_accepted() {
 }
 
 #[test]
+fn windows_line_ends_from_an_editor_are_accepted() {
+    let text = String::from_utf8(FIXTURE.to_vec()).unwrap();
+    assert!(!text.contains('\r'), "the fixture must be checked out byte for byte (see .gitattributes)");
+    let crlf = text.replace('\n', "\r\n");
+    assert_eq!(KeyFile::from_bytes(crlf.as_bytes()).unwrap(), KeyFile::from_bytes(FIXTURE).unwrap());
+}
+
+#[test]
 fn a_newer_format_is_reported_as_newer_and_the_file_is_left_alone() {
     let folder = TempFolder::new("newer");
     let path = folder.join(KEY_FILE);
