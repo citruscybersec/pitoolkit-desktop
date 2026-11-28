@@ -300,13 +300,15 @@ export function FilesTab({ record }: { record: CaseRecord }) {
             },
             {
               key: 'modified',
+              className: 'col-fit',
               header: heading('modified', 'Date modified'),
               sort: sortOf('modified'),
               render: (entry) => formatTimestamp(entry.modifiedMs),
             },
-            { key: 'type', header: heading('type', 'Type'), sort: sortOf('type'), render: (entry) => fileTypeLabel(entry) },
+            { key: 'type', className: 'col-fit', header: heading('type', 'Type'), sort: sortOf('type'), render: (entry) => fileTypeLabel(entry) },
             {
               key: 'size',
+              className: 'col-fit',
               header: heading('size', 'Size'),
               sort: sortOf('size'),
               numeric: true,

@@ -401,7 +401,7 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
               rows={rows}
               rowKey={(row) => row.key}
               columns={[
-                { key: 'date', header: 'Date', className: 'billing-date', render: (row) => row.date },
+                { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (row) => row.date },
                 { key: 'what', header: 'Description', className: 'billing-wrap', render: (row) => row.description },
                 { key: 'detail', header: 'Detail', render: (row) => row.detail },
                 { key: 'amount', header: 'Amount', numeric: true, render: (row) => formatMoney(row.amountCents) },
@@ -409,6 +409,7 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
                   ? [
                       {
                         key: 'remove',
+                        className: 'col-fit',
                         header: <span className="visually-hidden">Actions</span>,
                         render: (row: ItemRow) => (
                           <button

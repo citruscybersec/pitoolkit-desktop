@@ -116,6 +116,7 @@ export function EmailsTab({ record }: { record: CaseRecord }) {
             },
             {
               key: 'sent',
+              className: 'col-fit',
               header: 'Sent',
               render: (email) => (email.sentAt ? formatDateTime(email.sentAt) : <span className="muted">Not known</span>),
             },

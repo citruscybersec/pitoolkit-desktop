@@ -376,14 +376,15 @@ export function JobScreen({ jobId }: { jobId: string }) {
               {
                 key: 'when',
                 header: 'Date and time',
-                className: 'service-nowrap',
+                className: 'service-nowrap col-fit',
                 render: (attempt) => formatDateTime(attempt.attemptedAt),
               },
               { key: 'address', header: 'Address', render: (attempt) => <Typed value={attempt.address} /> },
-              { key: 'outcome', header: 'Outcome', render: (attempt) => ATTEMPT_OUTCOME_LABELS[attempt.outcome] },
+              { key: 'outcome', className: 'col-fit', header: 'Outcome', render: (attempt) => ATTEMPT_OUTCOME_LABELS[attempt.outcome] },
               { key: 'notes', header: 'Notes', render: (attempt) => <Typed value={attempt.notes} empty="" /> },
               {
                 key: 'actions',
+                className: 'col-fit',
                 header: <span className="visually-hidden">Actions</span>,
                 render: (attempt) => (
                   <div className="actions service-row-actions">

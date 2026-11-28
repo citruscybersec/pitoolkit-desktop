@@ -80,7 +80,7 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
               {
                 key: 'deadline',
                 header: 'Serve by',
-                className: 'service-nowrap',
+                className: 'service-nowrap col-fit',
                 render: (job) =>
                   job.deadline ? (
                     <span className="service-inline">
@@ -90,7 +90,7 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
                     <span className="muted">Not set</span>
                   ),
               },
-              { key: 'status', header: 'Status', render: (job) => <StatusBadge status={job.status} /> },
+              { key: 'status', className: 'col-fit', header: 'Status', render: (job) => <StatusBadge status={job.status} /> },
               { key: 'attempts', header: 'Attempts', numeric: true, render: (job) => job.attemptCount },
             ]}
           />

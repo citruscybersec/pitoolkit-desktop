@@ -211,6 +211,7 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
             },
             {
               key: 'status',
+              className: 'col-fit',
               header: 'In the case folder',
               render: (name) => {
                 if (listing === null) return <span className="muted">Not checked</span>;
@@ -229,6 +230,7 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
             },
             {
               key: 'actions',
+              className: 'col-fit',
               header: <span className="visually-hidden">Actions</span>,
               render: (name) => (
                 <Button variant="ghost" onClick={() => setUnlinking(name)} aria-label={`Unlink ${name}`}>

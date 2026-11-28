@@ -138,14 +138,16 @@ export function CaseList() {
                 (record.clientContactId !== null && clientNames.get(record.clientContactId)) ||
                 record.client || <span className="muted">Not set</span>,
             },
-            { key: 'type', header: 'Type', render: (record) => CASE_TYPE_LABELS[record.caseType] },
+            { key: 'type', className: 'col-fit', header: 'Type', render: (record) => CASE_TYPE_LABELS[record.caseType] },
             {
               key: 'due',
+              className: 'col-fit',
               header: 'Due date',
               render: (record) => (record.dueDate ? formatDate(record.dueDate) : <span className="muted">None</span>),
             },
             {
               key: 'status',
+              className: 'col-fit',
               header: 'Status',
               render: (record) => (
                 <Badge tone={record.status === 'open' ? 'accent' : 'neutral'}>{CASE_STATUS_LABELS[record.status]}</Badge>

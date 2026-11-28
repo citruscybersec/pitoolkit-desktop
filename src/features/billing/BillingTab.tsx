@@ -157,13 +157,14 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             rows={data.time}
             rowKey={(entry) => entry.id}
             columns={[
-              { key: 'date', header: 'Date', className: 'billing-date', render: (entry) => formatDate(entry.workDate) },
+              { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (entry) => formatDate(entry.workDate) },
               { key: 'what', header: 'Description', className: 'billing-wrap', render: (entry) => entry.description },
-              { key: 'time', header: 'Time and rate', render: (entry) => timeWorking(entry.minutes, entry.rateCents) },
+              { key: 'time', className: 'col-fit', header: 'Time and rate', render: (entry) => timeWorking(entry.minutes, entry.rateCents) },
               { key: 'amount', header: 'Amount', numeric: true, render: (entry) => formatMoney(entry.amountCents) },
-              { key: 'billed', header: 'Invoice', render: (entry) => <ItemBillingCell item={entry} billable={entry.billable} /> },
+              { key: 'billed', className: 'col-fit', header: 'Invoice', render: (entry) => <ItemBillingCell item={entry} billable={entry.billable} /> },
               {
                 key: 'actions',
+                className: 'col-fit',
                 header: <span className="visually-hidden">Actions</span>,
                 render: (entry) => (
                   <ItemActions
@@ -194,12 +195,13 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             rows={data.expenses}
             rowKey={(expense) => expense.id}
             columns={[
-              { key: 'date', header: 'Date', className: 'billing-date', render: (expense) => formatDate(expense.expenseDate) },
+              { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (expense) => formatDate(expense.expenseDate) },
               { key: 'what', header: 'Description', className: 'billing-wrap', render: (expense) => expense.description },
               { key: 'amount', header: 'Amount', numeric: true, render: (expense) => formatMoney(expense.amountCents) },
-              { key: 'billed', header: 'Invoice', render: (expense) => <ItemBillingCell item={expense} billable={expense.billable} /> },
+              { key: 'billed', className: 'col-fit', header: 'Invoice', render: (expense) => <ItemBillingCell item={expense} billable={expense.billable} /> },
               {
                 key: 'actions',
+                className: 'col-fit',
                 header: <span className="visually-hidden">Actions</span>,
                 render: (expense) => (
                   <ItemActions
@@ -230,10 +232,11 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             rowKey={(fee) => fee.id}
             columns={[
               { key: 'who', header: 'Recipient', className: 'billing-wrap', render: (fee) => fee.recipientName },
-              { key: 'status', header: 'Status', render: (fee) => SERVICE_STATUS_LABELS[fee.status] ?? fee.status },
+              { key: 'status', className: 'col-fit', header: 'Status', render: (fee) => SERVICE_STATUS_LABELS[fee.status] ?? fee.status },
               { key: 'fee', header: 'Fee', numeric: true, render: (fee) => formatMoney(fee.feeCents) },
               {
                 key: 'billed',
+                className: 'col-fit',
                 header: 'Invoice',
                 render: (fee) =>
                   fee.status === 'cancelled' && fee.invoiceId === null ? (
@@ -263,6 +266,7 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             columns={[
               {
                 key: 'number',
+                className: 'col-fit',
                 header: 'Invoice',
                 render: (invoice) => (
                   <Link to={invoicePath(invoice.id)} className="link">
@@ -270,9 +274,9 @@ export function BillingTab({ record }: { record: CaseRecord }) {
                   </Link>
                 ),
               },
-              { key: 'date', header: 'Date', render: (invoice) => formatDate(invoice.issueDate) },
+              { key: 'date', className: 'col-fit', header: 'Date', render: (invoice) => formatDate(invoice.issueDate) },
               { key: 'to', header: 'Bill to', className: 'billing-wrap', render: (invoice) => invoice.billToName || <span className="muted">Not set</span> },
-              { key: 'status', header: 'Status', render: (invoice) => <InvoiceStatusBadge status={invoice.status} /> },
+              { key: 'status', className: 'col-fit', header: 'Status', render: (invoice) => <InvoiceStatusBadge status={invoice.status} /> },
               { key: 'total', header: 'Total', numeric: true, render: (invoice) => formatMoney(invoice.totalCents) },
             ]}
           />
