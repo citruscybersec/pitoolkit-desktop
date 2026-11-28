@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
-import { Button, Callout, Card } from '../../ui';
+import { Button, Callout, Card, More } from '../../ui';
 import {
   TEMPLATE_FILES,
   TEMPLATE_IDS,
@@ -113,10 +113,12 @@ export function TemplatesSection() {
       <h2 id="settings-templates-heading">Document templates</h2>
       <Card className="settings-backup">
         <p>
-          Invoices, proofs of service and investigation reports are made from Word templates. The app has its own. To use
-          yours, choose a folder and put Word files in it named {TEMPLATE_IDS.map((id) => TEMPLATE_FILES[id]).join(', ')}.
-          Copying the built-in templates there is the easiest start: change them in Word, and keep each tag in braces, such
-          as {'{invoice_number}'}, where its value should go.
+          Invoices, proofs of service and reports are made from Word templates. To use your own, choose a folder.
+          <More label="More about templates">
+            Put Word files in it named {TEMPLATE_IDS.map((id) => TEMPLATE_FILES[id]).join(', ')}. Copying the built-in
+            templates there is the easiest start: change them in Word, and keep each tag in braces, such as{' '}
+            {'{invoice_number}'}, where its value should go.
+          </More>
         </p>
 
         {loadError !== null && (
@@ -147,8 +149,8 @@ export function TemplatesSection() {
         {unreachable && (
           <Callout tone="warning">
             <p>
-              The templates folder cannot be reached, so the built-in templates are used for now. If it is on a network
-              drive, check that the drive is connected.
+              The templates folder cannot be reached, so the built-in templates are used for now.
+              <More>If it is on a network drive, check that the drive is connected.</More>
             </p>
           </Callout>
         )}
@@ -185,8 +187,10 @@ export function TemplatesSection() {
           </div>
         )}
         <p className="hint">
-          Copying never replaces a file already in the folder. The built-in templates hold every tag each document can
-          use; a tag the app does not know is left blank.
+          Copying never replaces a file already in the folder.
+          <More label="More about tags">
+            The built-in templates hold every tag each document can use; a tag the app does not know is left blank.
+          </More>
         </p>
       </Card>
     </section>
