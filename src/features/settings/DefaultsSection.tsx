@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
-import { Button, Callout, Field, FieldRow, MoneyInput, TextInput } from '../../ui';
+import { Button, Callout, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
 import { loadDefaults, saveDefaults, ValidationError, type LoadedDefaults } from './repo';
 import type { DefaultsValues, Problems } from './values';
 
@@ -113,7 +113,7 @@ export function DefaultsSection() {
       <h2 id="settings-defaults-heading">Defaults</h2>
       <form className="card form" onSubmit={(event) => void submit(event)} noValidate>
         <FieldRow>
-          <Field label="Hourly rate" hint="Used for time billed by the hour." error={problems.hourlyRateCents}>
+          <Field label="Hourly rate" error={problems.hourlyRateCents}>
             <MoneyInput value={values.hourlyRateCents} onChange={(cents) => update({ hourlyRateCents: cents })} />
           </Field>
           <Field label="Flat service fee" hint="Used for subpoena service." error={problems.serviceFeeCents}>
@@ -125,7 +125,7 @@ export function DefaultsSection() {
           <div>
             <span className="caps">New case folders go in</span>
             <p className={values.parentFolder ? 'path' : 'muted'}>
-              {values.parentFolder || 'No location chosen. You choose one each time you open a case.'}
+              {values.parentFolder || 'Not set. You choose one for each new case.'}
             </p>
           </div>
           <div className="actions">
@@ -149,9 +149,14 @@ export function DefaultsSection() {
           </Field>
           <Field
             label="Next invoice number"
-            hint={`The number the next invoice gets${
-              /^\d+$/.test(values.invoiceNext.trim()) ? `, so it will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}` : ''
-            }. It moves forward by itself as invoices are created.`}
+            hint={
+              <>
+                {/^\d+$/.test(values.invoiceNext.trim())
+                  ? `The next invoice will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}.`
+                  : 'The number the next invoice gets.'}
+                <More>The number moves up by itself as invoices are created.</More>
+              </>
+            }
             error={problems.invoiceNext}
           >
             <TextInput
