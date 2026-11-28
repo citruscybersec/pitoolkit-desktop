@@ -63,6 +63,7 @@ npm run tauri build  # the installer
 | `src-tauri/` | The app shell (Tauri 2) |
 | `templates/` | The built-in Word templates and the script that builds them |
 | `docs/` | How releases are made, and the Word template tags |
+| `licenses/` | The licence texts of SQLCipher and OpenSSL, which are built into the app |
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md), which hold the rules every change follows. [ROADMAP.md](ROADMAP.md) shows what is planned.
 
@@ -70,4 +71,4 @@ Built with Tauri 2, React and TypeScript, and SQLite.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). Copyright CitrusCS LLC.
+MIT. See [LICENSE](LICENSE). Copyright CitrusCS LLC. The app includes SQLCipher and OpenSSL, whose licences are in [licenses/](licenses/README.md).

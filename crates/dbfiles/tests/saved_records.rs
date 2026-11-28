@@ -7,12 +7,20 @@
 //! The schema here is the desktop shell's own list, read from
 //! `src-tauri/src/lib.rs`: versions 1 and 2 are inline SQL there, and the
 //! checksums sqlx recorded for them are of that text, not of the files.
+//!
+//! The same files are also encrypted, as turning encryption on would do,
+//! and must pass every check with the key. And `tests/fixtures/` holds a
+//! records file encrypted by this build (`encrypted-records-NNNN.db`, made by
+//! `npm run fixture:encrypted-records`), which must open forever.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use dbfiles::{check_backup, database_status, DatabaseStatus, Schema, DATABASE_FILE};
+use dbfiles::{
+    apply_pending_restore, check_backup, database_status, open_records_pool, stage_restore_converted, DatabaseStatus,
+    RecordsKey, RestoreOutcome, Schema, DATABASE_FILE,
+};
 use sqlx::migrate::{Migration, MigrationSource, MigrationType, Migrator};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row};
@@ -112,7 +120,7 @@ fn the_start_up_check_accepts_every_saved_file_at_its_own_level() {
         } else {
             DatabaseStatus::Older { version: level, app_version: schema.latest() }
         };
-        assert_eq!(database_status(&data.0, &schema), expected, "{}", file.display());
+        assert_eq!(database_status(&data.0, &schema, None), expected, "{}", file.display());
     }
 }
 
@@ -121,7 +129,7 @@ fn the_backup_check_accepts_every_saved_file_and_counts_its_records() {
     let schema = desktop_schema();
     for (level, file) in saved_files() {
         let data = TempFolder::new(&format!("backup-{level}"));
-        let info = check_backup(&data.0, &file, &schema).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        let info = check_backup(&data.0, &file, &schema, None).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         assert_eq!(info.schema_version, level);
         assert_eq!(info.app_schema_version, schema.latest());
         assert_eq!(info.cases, counts(&file, "cases"));
@@ -180,6 +188,181 @@ fn the_sql_plugins_migrator_brings_every_saved_file_up_to_date() {
         .unwrap();
         assert_eq!(version, schema.latest(), "{}", file.display());
         assert_eq!(cases, counts(&file, "cases"));
-        assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+        assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     }
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted records.
+
+/// The key of the encrypted fixtures. Made up and public, like the files,
+/// which hold only fictional records.
+const FIXTURE_KEY: [u8; 32] = *b"example.com fixture key, public!";
+
+fn fixture_key() -> RecordsKey {
+    RecordsKey::from_bytes(FIXTURE_KEY)
+}
+
+fn encrypted_fixtures() -> Vec<(i64, PathBuf)> {
+    let folder = repo().join("crates/dbfiles/tests/fixtures");
+    let mut found: Vec<(i64, PathBuf)> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?.to_string();
+            let level = name.strip_prefix("encrypted-records-")?.strip_suffix(".db")?.parse().ok()?;
+            Some((level, p))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The plain saved file an encrypted fixture was made from, for its row counts.
+fn plain_source(level: i64) -> PathBuf {
+    repo().join(format!("src/test/fixtures/records/records-{level:04}.db"))
+}
+
+/// Every table's row count, read through a pool opened with `key` the way the
+/// shell opens encrypted records (which also runs the migrator over them).
+fn counts_through_pool(live: &Path, key: RecordsKey) -> Result<(i64, Vec<(String, i64)>), String> {
+    let path = live.to_path_buf();
+    let migrations: Vec<(i64, &'static str, &'static str)> = desktop_migrations()
+        .into_iter()
+        .map(|(v, d, sql)| (v, &*Box::leak(d.into_boxed_str()), &*Box::leak(sql.into_boxed_str())))
+        .collect();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            let pool = open_records_pool(&path, &key, migrations).await?;
+            let result = async {
+                let version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success = 1")
+                    .fetch_one(&pool)
+                    .await?;
+                let tables: Vec<String> = sqlx::query_scalar(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' ORDER BY name",
+                )
+                .fetch_all(&pool)
+                .await?;
+                let mut counts = Vec::new();
+                for table in tables {
+                    let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM \"{table}\"")).fetch_one(&pool).await?;
+                    counts.push((table, n));
+                }
+                Ok::<_, sqlx::Error>((version, counts))
+            }
+            .await
+            .map_err(|e| e.to_string());
+            pool.close().await;
+            result
+        })
+    })
+    .join()
+    .unwrap()
+}
+
+/// The JSON's counts for every table it lists.
+fn all_counts(db: &Path) -> Vec<(String, i64)> {
+    let json: serde_json::Value = serde_json::from_str(&fs::read_to_string(db.with_extension("json")).unwrap()).unwrap();
+    let mut counts: Vec<(String, i64)> =
+        json["counts"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_i64().unwrap())).collect();
+    counts.sort();
+    counts
+}
+
+#[test]
+fn every_saved_file_passes_the_same_checks_with_a_key_and_once_encrypted() {
+    let schema = desktop_schema();
+    let key = fixture_key();
+    for (level, file) in saved_files() {
+        // Plain, with a key offered: the same answers as without one.
+        let data = TempFolder::new(&format!("keyed-{level}"));
+        fs::copy(&file, data.0.join(DATABASE_FILE)).unwrap();
+        assert_eq!(database_status(&data.0, &schema, Some(&key)), database_status(&data.0, &schema, None));
+        let info = check_backup(&TempFolder::new(&format!("keyed-check-{level}")).0, &file, &schema, Some(&key)).unwrap();
+        assert!(!info.encrypted);
+        assert_eq!(info.cases, counts(&file, "cases"));
+
+        // Encrypted, as turning encryption on or restoring onto encrypted records does.
+        let encrypted = TempFolder::new(&format!("encrypted-{level}"));
+        let info = stage_restore_converted(&encrypted.0, &file, None, &schema, Some(&key)).unwrap();
+        assert!(info.encrypted);
+        assert_eq!((info.schema_version, info.cases), (level, counts(&file, "cases")));
+        let outcome = apply_pending_restore(&encrypted.0, &schema, "20261128-120000", Some(&key)).unwrap();
+        assert!(matches!(outcome, RestoreOutcome::Applied { kept_as: None, .. }), "{outcome:?}");
+        let live = encrypted.0.join(DATABASE_FILE);
+        assert!(!fs::read(&live).unwrap().starts_with(b"SQLite format 3\0"));
+        let expected = if level == schema.latest() {
+            DatabaseStatus::Current { version: level }
+        } else {
+            DatabaseStatus::Older { version: level, app_version: schema.latest() }
+        };
+        assert_eq!(database_status(&encrypted.0, &schema, Some(&key)), expected);
+        let (version, counts) = counts_through_pool(&live, fixture_key()).unwrap();
+        assert_eq!(version, schema.latest());
+        let wanted = all_counts(&file);
+        let got: Vec<(String, i64)> = counts.into_iter().filter(|(t, _)| wanted.iter().any(|(w, _)| w == t)).collect();
+        assert_eq!(got, wanted, "{}", file.display());
+    }
+}
+
+#[test]
+fn every_encrypted_fixture_still_opens_with_its_key_and_passes_every_check() {
+    let schema = desktop_schema();
+    let found = encrypted_fixtures();
+    assert!(!found.is_empty(), "no encrypted records fixture in crates/dbfiles/tests/fixtures");
+    for (level, fixture) in found {
+        let source = plain_source(level);
+        let bytes = fs::read(&fixture).unwrap();
+        assert!(!bytes.starts_with(b"SQLite format 3\0"), "{} is not encrypted", fixture.display());
+        let plain_text = fs::read(&source).unwrap();
+        // Text that is in the plain file (a table name) is not in the encrypted one, and nor is the key.
+        assert!(plain_text.windows(10).any(|w| w == b"CREATE TAB"));
+        for needle in [&b"CREATE TAB"[..], &b"_sqlx_migrations"[..], &FIXTURE_KEY[..]] {
+            assert!(!bytes.windows(needle.len()).any(|w| w == needle), "{} holds readable text", fixture.display());
+        }
+
+        // As a backup: checked with the key only, and never changed.
+        let data = TempFolder::new(&format!("fixture-check-{level}"));
+        let info = check_backup(&data.0, &fixture, &schema, Some(&fixture_key())).unwrap();
+        assert!(info.encrypted);
+        assert_eq!((info.schema_version, info.cases, info.contacts, info.invoices),
+            (level, counts(&source, "cases"), counts(&source, "contacts"), counts(&source, "invoices")));
+        assert!(check_backup(&data.0, &fixture, &schema, None).is_err());
+        assert!(check_backup(&data.0, &fixture, &schema, Some(&RecordsKey::from_bytes([0x5a; 32]))).is_err());
+        assert_eq!(fs::read(&fixture).unwrap(), bytes, "checking the fixture changed it");
+
+        // As the app's records: the start-up check, then the pool and the migrator.
+        let live_dir = TempFolder::new(&format!("fixture-live-{level}"));
+        let live = live_dir.0.join(DATABASE_FILE);
+        fs::copy(&fixture, &live).unwrap();
+        let expected = if level == schema.latest() {
+            DatabaseStatus::Current { version: level }
+        } else {
+            DatabaseStatus::Older { version: level, app_version: schema.latest() }
+        };
+        assert_eq!(database_status(&live_dir.0, &schema, Some(&fixture_key())), expected);
+        assert!(matches!(database_status(&live_dir.0, &schema, None), DatabaseStatus::Unreadable { .. }));
+        let (version, counts) = counts_through_pool(&live, fixture_key()).unwrap();
+        assert_eq!(version, schema.latest());
+        let wanted = all_counts(&source);
+        let got: Vec<(String, i64)> = counts.into_iter().filter(|(t, _)| wanted.iter().any(|(w, _)| w == t)).collect();
+        assert_eq!(got, wanted);
+    }
+}
+
+/// Writes `tests/fixtures/encrypted-records-NNNN.db` from the newest saved
+/// plain records file, encrypted with `FIXTURE_KEY` the way turning
+/// encryption on does. Run by `npm run fixture:encrypted-records`; it never
+/// replaces a file, which must stay exactly as the build that wrote it left it.
+#[test]
+#[ignore = "writes into the source tree; run by npm run fixture:encrypted-records"]
+fn write_encrypted_records_fixture() {
+    let schema = desktop_schema();
+    let (level, source) = saved_files().pop().unwrap();
+    let target = repo().join(format!("crates/dbfiles/tests/fixtures/encrypted-records-{level:04}.db"));
+    assert!(!target.exists(), "{} already exists and is never replaced. Nothing was written.", target.display());
+    let data = TempFolder::new("fixture-write");
+    stage_restore_converted(&data.0, &source, None, &schema, Some(&fixture_key())).unwrap();
+    fs::copy(data.0.join("pitoolkit-restore-staged.db"), &target).unwrap();
+    println!("Wrote {}", target.display());
 }
