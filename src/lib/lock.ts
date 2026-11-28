@@ -18,7 +18,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { insideApp, isTest } from './env';
 import { errorMessage } from './errors';
-import { restartApp } from './files';
+import { addPreviewKeptDatabase, restartApp } from './files';
 import { log } from './log';
 
 // ---------------------------------------------------------------------------
@@ -35,18 +35,24 @@ export type LockStatus =
   | { state: 'not-available' }
   | {
       state: 'off' | 'locked' | 'unlocked';
-      /** The recovery key's ID, `7F3A-91C2`, when protection is on. */
+      /** The recovery key's ID, `F35F-A2ED-BC3B-8D60`, when protection is on. */
       keyId?: string;
       /** When protection is on. */
       keyFile?: KeyFileState;
-      /** Protection was turned on or off at this start (the restart after the switch). */
-      justSwitched?: 'on' | 'off';
+      /**
+       * At this start (the restart after the change): protection was turned
+       * on or off, or the locked records were set aside to start again.
+       */
+      justSwitched?: JustSwitched;
     };
+
+export type JustSwitched = 'on' | 'off' | 'started-again';
 
 /** The recovery key, as it is shown once and printed. */
 export interface RecoveryKey {
   /** 16 groups of 4 characters, 0–9 and A–F. */
   groups: string[];
+  /** As the key file writes it, four groups: `F35F-A2ED-BC3B-8D60`. Shown in full. */
   keyId: string;
   /** `YYYY-MM-DD`, the day it was made. */
   date: string;
@@ -177,15 +183,27 @@ export async function unprotectedCopy(): Promise<{ kept: boolean }> {
   }
 }
 
-export async function deleteUnprotectedCopy(): Promise<void> {
-  try {
-    if (insideApp) await invoke('delete_unprotected_copy');
-    else preview.deleteUnprotectedCopy();
-    log.info('Unprotected copy deleted');
-    notify();
-  } catch (error) {
-    throw failure('deleteUnprotectedCopy', error, []);
-  }
+/**
+ * Deletes the unprotected copy. The shell refuses (`records-not-open`) until
+ * the protected records have opened, so a copy is never deleted before the
+ * protected records are known to be good.
+ */
+export async function deleteUnprotectedCopy(): Promise<LockResult<'records-not-open'>> {
+  const result = await run('deleteUnprotectedCopy', [], ['records-not-open'], () =>
+    insideApp ? invoke('delete_unprotected_copy') : preview.deleteUnprotectedCopy(),
+  );
+  notify();
+  return result;
+}
+
+/**
+ * Both the password and the recovery key are lost: sets the locked records
+ * and their key file aside as kept files (nothing is deleted), so PIToolkit
+ * can restart with no records and no password. On `ok` the app must restart
+ * (`restartToSwitch`). On a failure nothing was changed.
+ */
+export function startAgain(): Promise<LockResult<never>> {
+  return run('startAgain', [], [], () => (insideApp ? invoke('start_again_without_records') : preview.startAgain()));
 }
 
 /**
@@ -267,6 +285,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 const KEY_FILE_STATES: readonly string[] = ['ok', 'missing', 'damaged', 'newer'];
+/** A key ID as the key file writes it: four groups of four. */
+const KEY_ID = /^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/;
 
 /** The shell's answer to `lock_state`. Anything else is thrown, and so read as not available. */
 export function readStatus(answer: unknown): LockStatus {
@@ -275,9 +295,9 @@ export function readStatus(answer: unknown): LockStatus {
   if (state !== 'off' && state !== 'locked' && state !== 'unlocked') throw new Error('unreadable');
   return {
     state,
-    keyId: typeof keyId === 'string' && /^[0-9A-F]{4}-[0-9A-F]{4}$/.test(keyId) ? keyId : undefined,
+    keyId: typeof keyId === 'string' && KEY_ID.test(keyId) ? keyId : undefined,
     keyFile: typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile) ? (keyFile as KeyFileState) : state === 'off' ? undefined : 'ok',
-    justSwitched: justSwitched === 'on' || justSwitched === 'off' ? justSwitched : undefined,
+    justSwitched: justSwitched === 'on' || justSwitched === 'off' || justSwitched === 'started-again' ? justSwitched : undefined,
   };
 }
 
@@ -299,6 +319,7 @@ function readKey(key: unknown): RecoveryKey {
     groups.length === 16 &&
     groups.every((group) => typeof group === 'string' && /^[0-9A-F]{4}$/.test(group)) &&
     typeof keyId === 'string' &&
+    KEY_ID.test(keyId) &&
     typeof date === 'string' &&
     /^\d{4}-\d{2}-\d{2}$/.test(date)
   ) {
@@ -322,7 +343,7 @@ async function run<Problem extends string>(
   }
   const result = readResult(answer, problems);
   log.info('Password step', { operation, outcome: result.ok ? 'ok' : result.problem });
-  if (result.ok && operation !== 'finishProtecting' && operation !== 'stopProtecting') {
+  if (result.ok && !['finishProtecting', 'stopProtecting', 'startAgain'].includes(operation)) {
     // The status changed (unlocked); read it again for the screens.
     void lockState();
   }
@@ -349,6 +370,8 @@ function failure(operation: string, error: unknown, secrets: string[]): Error {
 export const PREVIEW_PASSWORD = 'preview-password';
 /** The fictional recovery key preview uses for `?simulate=locked…`: `1234` sixteen times. */
 export const PREVIEW_RECOVERY_GROUPS: readonly string[] = Array.from({ length: 16 }, () => '1234');
+/** The fictional key ID preview uses for `?simulate=locked…`. */
+export const PREVIEW_KEY_ID = 'F35F-A2ED-BC3B-8D60';
 
 /** The states preview can start in with `?simulate=<name>`. */
 export const PREVIEW_LOCK_SIMULATIONS = [
@@ -378,16 +401,20 @@ interface PreviewMemory {
   password: string;
   key: RecoveryKey | null;
   keyFile: KeyFileState;
-  justSwitched: 'on' | 'off' | undefined;
+  justSwitched: JustSwitched | undefined;
   keptCopy: boolean;
   /** Made by `startProtecting`, waiting for `finishProtecting`. */
   pending: { password: string; key: RecoveryKey } | null;
   /** What the next restart puts in place. */
-  atRestart: { switchTo: 'on'; password: string; key: RecoveryKey } | { switchTo: 'off' } | null;
+  atRestart: { switchTo: 'on'; password: string; key: RecoveryKey } | { switchTo: 'off' | 'started-again' } | null;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = () => {
+  const now = new Date();
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+};
 const today = () => {
   const now = new Date();
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -400,10 +427,10 @@ function randomKey(): RecoveryKey {
     return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   };
   const all = hex(32);
-  const id = hex(4);
+  const id = hex(8);
   return {
     groups: Array.from({ length: 16 }, (_, i) => all.slice(i * 4, i * 4 + 4)),
-    keyId: `${id.slice(0, 4)}-${id.slice(4)}`,
+    keyId: id.match(/.{4}/g)!.join('-'),
     date: today(),
   };
 }
@@ -429,7 +456,7 @@ const preview = (() => {
       ...base,
       on: true,
       password: PREVIEW_PASSWORD,
-      key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: '7F3A-91C2', date: '2026-11-20' },
+      key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' },
       keyFile:
         asked === 'locked-no-key-file' ? 'missing' : asked === 'locked-key-file-damaged' ? 'damaged' : asked === 'locked-newer' ? 'newer' : 'ok',
     };
@@ -530,8 +557,19 @@ const preview = (() => {
     unprotectedCopy() {
       return { kept: mem().keptCopy };
     },
-    deleteUnprotectedCopy() {
-      mem().keptCopy = false;
+    async deleteUnprotectedCopy() {
+      const m = mem();
+      if (m.on && !m.unlocked) return refuse('records-not-open');
+      m.keptCopy = false;
+      return ok;
+    },
+    async startAgain() {
+      await wait(PREVIEW_PROTECT_MS);
+      const m = mem();
+      requireOn(m);
+      if (m.unlocked) throw new Error('Your records are open. Nothing was changed.');
+      m.atRestart = { switchTo: 'started-again' };
+      return ok;
     },
     restart() {
       const m = mem();
@@ -543,6 +581,10 @@ const preview = (() => {
         Object.assign(m, { on: true, password: next.password, key: next.key, keyFile: 'ok', keptCopy: true, justSwitched: 'on' });
       } else if (next?.switchTo === 'off') {
         Object.assign(m, { on: false, password: '', key: null, keptCopy: false, justSwitched: 'off' });
+      } else if (next?.switchTo === 'started-again') {
+        Object.assign(m, { on: false, password: '', key: null, keyFile: 'ok', keptCopy: false, justSwitched: 'started-again' });
+        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`);
+        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.key.json`);
       }
       m.unlocked = false;
     },

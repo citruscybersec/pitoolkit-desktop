@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { installTestDom } from '../app/testDom';
+import { listKeptDatabases } from './files';
 import {
   cancelProtecting,
   changePassword,
@@ -12,12 +13,14 @@ import {
   finishProtecting,
   lockState,
   passwordProblem,
+  PREVIEW_KEY_ID,
   PREVIEW_PASSWORD,
   PREVIEW_RECOVERY_GROUPS,
   resetLockForTests,
   restartCount,
   restartToSwitch,
   showRecoveryKey,
+  startAgain,
   startProtecting,
   stopProtecting,
   unlock,
@@ -79,7 +82,7 @@ describe('preview: off at first', () => {
     expect(started.ok).toBe(true);
     expect(started.key!.groups).toHaveLength(16);
     for (const group of started.key!.groups) expect(group).toMatch(/^[0-9A-F]{4}$/);
-    expect(started.key!.keyId).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+    expect(started.key!.keyId).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/);
     expect(started.key!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect((await lockState()).state).toBe('off');
   });
@@ -157,10 +160,38 @@ describe('preview: protected', () => {
   });
 });
 
+describe('preview: starting again with both lost', () => {
+  it('sets the locked records aside at the restart, starting with no password, and lists them as kept', async () => {
+    simulate('locked');
+    expect(await startAgain()).toEqual({ ok: true });
+    // Nothing changes until the restart.
+    expect((await lockState()).state).toBe('locked');
+    await restartToSwitch();
+    expect(await lockState()).toEqual({ state: 'off', justSwitched: 'started-again' });
+    const kept = await listKeptDatabases();
+    expect(kept.files.map((file) => file.fileName).join(' ')).toMatch(/pitoolkit-locked-\d{8}-\d{6}\.db/);
+    // Only once.
+    await restartToSwitch();
+    expect(await lockState()).toEqual({ state: 'off', justSwitched: undefined });
+  });
+
+  it('is not offered once the records are open', async () => {
+    simulate('locked');
+    await unlock(PREVIEW_PASSWORD);
+    await expect(startAgain()).rejects.toThrow('Nothing was changed');
+  });
+
+  it('refuses to delete the unprotected copy before the protected records have opened', async () => {
+    await turnOn('river stone lamp');
+    expect(await deleteUnprotectedCopy()).toEqual({ ok: false, problem: 'records-not-open' });
+    expect(await unprotectedCopy()).toEqual({ kept: true });
+  });
+});
+
 describe('preview simulations', () => {
   it('?simulate=locked starts locked, with the fictional password and key', async () => {
     simulate('locked');
-    expect(await lockState()).toEqual({ state: 'locked', keyId: '7F3A-91C2', keyFile: 'ok', justSwitched: undefined });
+    expect(await lockState()).toEqual({ state: 'locked', keyId: PREVIEW_KEY_ID, keyFile: 'ok', justSwitched: undefined });
     expect(await unlock(PREVIEW_PASSWORD)).toEqual({ ok: true });
   });
 
