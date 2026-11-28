@@ -48,6 +48,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: node scripts/check-release-tag.mjs "$TAG"
 
+      # A full release must carry a saved records file at its schema level,
+      # so the next version's upgrade from it is tested
+      # (src/lib/saved-records.test.ts). Test versions may be tagged before
+      # the file is saved.
+      - name: Check there is a saved records file for this schema
+        if: steps.tag.outputs.prerelease != 'true'
+        run: node scripts/check-saved-records.mjs
+
       # Also before the build: the update files must be signed with the
       # owner's key. Fails while tauri.conf.json still has the placeholder
       # public key or a secret is missing, and names what to fix.
@@ -65,6 +73,8 @@ jobs:
           workspaces: |
             src-tauri -> target
             crates/casefiles -> target
+            crates/dbfiles -> target
+            crates/dbfiles -> target
 
       - name: Install screen dependencies
         run: npm ci
@@ -163,3 +173,16 @@ jobs:
               --notes-file release-notes.md \
               "${flags[@]}"
           fi
+
+      # Last: read the published release back from GitHub, as installed copies
+      # and people downloading it will, and check its files fit together and
+      # the setup file's signature verifies with the key in tauri.conf.json.
+      # It only reads. If it fails, the run fails and the release stays as it
+      # is for the owner to look at (docs/RELEASING.md, "If a release goes
+      # wrong").
+      - name: Check the published release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: node scripts/verify-release.mjs "$TAG"

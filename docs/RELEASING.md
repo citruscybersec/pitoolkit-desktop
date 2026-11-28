@@ -51,7 +51,7 @@ Run these in the project folder. Replace `0.3.0` and the date with the real ones
    git push origin v0.3.0-test.1
    ```
 
-5. Wait for it. On GitHub open **Actions** and watch **Release Windows installer**. It takes 10 to 20 minutes. If the first step fails, the message says what to fix (the tag and the files disagree, or the changelog has no section) and nothing was built.
+5. Wait for it. On GitHub open **Actions** and watch **Release Windows installer**. It takes 10 to 20 minutes. If the first step fails, the message says what to fix (the tag and the files disagree, or the changelog has no section) and nothing was built. The last step reads the published release back and checks it (see "If a release goes wrong").
 
 6. Open the repository's **Releases** page. The new release is marked **Pre-release**, its notes are the changelog section, and the setup file `PIToolkit_0.3.0-test.1_x64-setup.exe` is attached directly (not in a zip), with `PIToolkit_0.3.0-test.1_x64-setup.exe.sig` and `latest.json` beside it. Download the setup file.
 
@@ -67,6 +67,20 @@ If you would rather not use the command line for the tag, do every step up to an
 4. Choose **Publish release**.
 
 Publishing creates the tag, which starts the release workflow. The workflow finds the release you just made, attaches the setup file to it and fills in the title and notes. The release shows no setup file until the workflow finishes, about ten minutes later.
+
+## Before a release that added a migration
+
+Every real release carries a saved records file: a real records database as that version writes it, in `src/test/fixtures/records/`, named for its schema level (`records-0010.db`, with `records-0010.json` beside it saying what it holds). The tests open every saved file with the newer code and check that nothing was lost (`src/lib/saved-records.test.ts`, and `crates/dbfiles/tests/saved_records.rs` for the start-up check), so the upgrade the investigator's computer will make is tested before they get it.
+
+If the release adds a file to `migrations/`, save one before you tag:
+
+```bash
+npm run fixture:records
+git add src/test/fixtures/records
+git commit -m "Saved records file for schema level 11"
+```
+
+Commit the two files. Never change or remake a saved file afterwards: the script refuses to replace one. The release workflow stops a real release, before building, if the file for its schema level is missing ("Check there is a saved records file for this schema"); test releases are not stopped.
 
 ## Put out a real release
 
@@ -89,13 +103,14 @@ The setup file is not code-signed, so Windows shows "Windows protected your PC" 
 ## If a release goes wrong
 
 - **The workflow failed before the release was created** (the tag did not match, the signing key or a secret is missing, a test failed, the build failed): nothing was released. Fix the problem, then move the tag: `git tag -d v0.3.0`, `git push origin :refs/tags/v0.3.0`, commit the fix, and tag and push again.
+- **The last step, "Check the published release", failed:** the release exists, and nothing was deleted. The step read it back from GitHub and found something that does not fit; its log has one line per check and, for the one that failed, what to do. A setup file that does not match its signature must not be handed over: delete the release and tag as below. You can run the same check by hand at any time, on any computer with Node: `node scripts/verify-release.mjs v0.3.0` (add `--files <folder>` to check files you have downloaded, for example with `gh release download v0.3.0`).
 - **A release was created but is wrong:** on the **Releases** page delete the release, delete the tag as above, fix, and tag again. Do not hand the file over.
 - Nothing about a release can change records on the investigator's computer. Only running the setup file does that, by hand or through "Update now" in the app.
 - **A real release that must not reach anyone:** installed copies offer whatever release GitHub calls "latest". Deleting the release (or marking it as a pre-release) stops it being offered at once; the previous full release becomes "latest" again. A copy that has already installed it keeps it.
 
 ## In-app updates
 
-The app checks for a newer version when it starts (unless the investigator turned that off in Settings, under About), and tells them in a notice above the screens. Nothing installs by itself: they choose **Update now**, the update downloads, and then **Close PIToolkit and install**. PIToolkit closes, the installer runs with a progress bar and no questions (it never shows the "Already Installed" page, and never offers to delete data), and PIToolkit opens again. The start-up check and the "What's new" note then do their usual work, including the offer of a backup when the new version changes how records are stored.
+The app checks for a newer version when it starts (unless the investigator turned that off in Settings, under About), and tells them with a line at the bottom left of the window, in the sidebar's status area. The line opens a box with the new version's notes only when they choose it. Nothing installs by itself: they choose **Update now**, the update downloads, and then **Close PIToolkit and install**. PIToolkit closes, the installer runs with a progress bar and no questions (it never shows the "Already Installed" page, and never offers to delete data), and PIToolkit opens again. The start-up check and the "What's new" note then do their usual work, including the offer of a backup when the new version changes how records are stored.
 
 - **Where it looks:** `https://github.com/citruscybersec/pitoolkit-desktop/releases/latest/download/latest.json`, set in `src-tauri/tauri.conf.json` under `plugins.updater`. GitHub's "latest" is the newest release that is not a pre-release, so test versions are never offered, even though their releases carry the same files.
 - **What it sends:** an ordinary web request for that file. Nothing about the investigator, their records or their computer, beyond the internet address any request carries.
@@ -235,8 +250,10 @@ Code signing is marked in `.github/workflows/release.yml` with the word LATER.
 | The "What's new" window and screen | `src/features/whatsnew/` |
 | Check the update signing key and secrets | `scripts/check-release-signing.mjs`, with `scripts/lib/updater.mjs` |
 | Write `latest.json` | `scripts/update-manifest.mjs` |
+| Check the published release: its four files, `latest.json`, the signature, "latest" | `scripts/verify-release.mjs` |
+| Save a records file for the upgrade test, and the release's check that one exists | `scripts/make-records-fixture.mjs` (`npm run fixture:records`), `scripts/check-saved-records.mjs` |
 | The updater's settings | `src-tauri/tauri.conf.json` (`plugins.updater`), `src-tauri/capabilities/default.json` |
 | The screens' calls to the updater | `src/lib/updates.ts` |
 | The update notice and Settings › About › Updates | `src/features/updates-app/` |
 | The workflow | `.github/workflows/release.yml` (the checks and build are those of `build-windows.yml`) |
-| Tests | `src/features/whatsnew/*.test.ts`, `src/features/updates-app/*.test.ts`, `src/lib/updates.test.ts` (run with `npm test`) |
+| Tests | `src/features/whatsnew/*.test.ts`, `src/features/updates-app/*.test.ts`, `src/lib/updates.test.ts`, `src/lib/saved-records.test.ts`, `src/test/*.test.ts` (run with `npm test`) |
