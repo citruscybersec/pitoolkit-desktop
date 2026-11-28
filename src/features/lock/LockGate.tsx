@@ -1,0 +1,358 @@
+// The start-up screens for the password, shown by the shell before the
+// start-up check and before anything opens the records:
+//  - Enter your password (and "Forgot your password?", the recovery key).
+//  - The key file is missing or damaged: straight to the recovery key.
+//  - The key file was made by a newer version: say so; nothing is changed.
+//  - Both the password and the recovery key are lost: start again with no
+//    records, the locked ones set aside (never deleted).
+//
+// When protection is off, not available, or already unlocked, `onOpen` is
+// called at once and nothing is shown: start-up is as it always was. The
+// one-time notices after a change (Notice.tsx) come later, once the
+// records have opened.
+
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+
+import { isPreview } from '../../lib/env';
+import { errorMessage } from '../../lib/errors';
+import {
+  lockState,
+  PREVIEW_PASSWORD,
+  previewLockSimulation,
+  restartToSwitch,
+  startAgain,
+  unlock,
+  unlockWithRecoveryKey,
+  type LockStatus,
+} from '../../lib/lock';
+import { BrandMark, Button, Callout, Card, ConfirmDialog, More } from '../../ui';
+import { KeyField, PasswordField } from './Fields';
+import { newPasswordErrors } from './ProtectDialog';
+import { readRecoveryKey } from './recoveryKey';
+import { WORDS } from './words';
+
+type Screen =
+  | { kind: 'checking' }
+  | { kind: 'unlock' }
+  | { kind: 'recover'; keyFile: 'ok' | 'missing' | 'damaged' }
+  | { kind: 'newer' };
+
+/** What follows from the status at start-up. `null`: open the app now. */
+export function screenFor(status: LockStatus): Screen | null {
+  switch (status.state) {
+    case 'not-available':
+      return null;
+    case 'off':
+    case 'unlocked':
+      return null;
+    case 'locked':
+      if (status.keyFile === 'newer') return { kind: 'newer' };
+      if (status.keyFile === 'missing' || status.keyFile === 'damaged') return { kind: 'recover', keyFile: status.keyFile };
+      return { kind: 'unlock' };
+  }
+}
+
+export function LockGate({ onOpen }: { onOpen: () => void }) {
+  const [screen, setScreen] = useState<Screen>({ kind: 'checking' });
+
+  async function decide() {
+    // Never rejects: no answer is "not available", which opens as before.
+    const next = screenFor(await lockState());
+    if (next === null) {
+      onOpen();
+      return;
+    }
+    setScreen(next);
+  }
+
+  useEffect(() => {
+    void decide();
+    // Once, at start-up.
+  }, []);
+
+  switch (screen.kind) {
+    case 'checking':
+      return null;
+    case 'unlock':
+      return <Unlock onUnlocked={() => void decide()} onForgot={() => setScreen({ kind: 'recover', keyFile: 'ok' })} />;
+    case 'recover':
+      return (
+        <Recover
+          keyFile={screen.keyFile}
+          onUnlocked={() => void decide()}
+          onBack={screen.keyFile === 'ok' ? () => setScreen({ kind: 'unlock' }) : undefined}
+        />
+      );
+    case 'newer':
+      return (
+        <LockScreen title={WORDS.newer.title}>
+          <p>{WORDS.newer.line}</p>
+          <p>{WORDS.newer.next}</p>
+        </LockScreen>
+      );
+  }
+}
+
+/** The preview's own hint line: what to type. */
+function previewHint(): string {
+  const asked = previewLockSimulation();
+  if (asked !== null && asked !== 'protect-fails') {
+    return `Preview mode. Simulating "${asked}". The password is ${PREVIEW_PASSWORD}; the recovery key is 1234 typed 16 times.`;
+  }
+  return 'Preview mode. The password is the one you chose; nothing is saved.';
+}
+
+/** The frame the start-up screens share: the whole window, scrolling in a short one. */
+export function LockScreen({ title, children, previewLine }: { title: string; children: ReactNode; previewLine?: string }) {
+  return (
+    <main className="lock-gate">
+      {isPreview && (
+        <p className="callout callout-info" role="status">
+          {previewLine ?? previewHint()}
+        </p>
+      )}
+      <Card className="lock-gate-card">
+        <div className="wordmark lock-wordmark">
+          <BrandMark />
+          PIToolkit
+        </div>
+        <h1>{title}</h1>
+        {children}
+      </Card>
+    </main>
+  );
+}
+
+function Unlock({ onUnlocked, onForgot }: { onUnlocked: () => void; onForgot: () => void }) {
+  const [password, setPassword] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setProblem(null);
+    setWrong(false);
+    if (password === '') {
+      field.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await unlock(password);
+      if (result.ok) {
+        setPassword('');
+        onUnlocked();
+        return;
+      }
+      setWrong(true);
+      field.current?.focus();
+      field.current?.select?.();
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <LockScreen title={WORDS.unlock.title}>
+      <form className="lock-form" onSubmit={(event) => void submit(event)} noValidate>
+        <PasswordField
+          label={WORDS.unlock.label}
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            setWrong(false);
+          }}
+          error={wrong ? WORDS.unlock.wrong : null}
+          purpose="current-password"
+          inputRef={field}
+          autoFocus
+        />
+        {problem !== null && (
+          <Callout tone="warning">
+            <p>{problem}</p>
+          </Callout>
+        )}
+        <div className="actions lock-gate-actions">
+          <Button variant="primary" type="submit" busy={busy} busyLabel={WORDS.unlock.checking}>
+            {WORDS.unlock.open}
+          </Button>
+          <button type="button" className="link" onClick={onForgot} disabled={busy}>
+            {WORDS.unlock.forgot}
+          </button>
+        </div>
+      </form>
+    </LockScreen>
+  );
+}
+
+function Recover({
+  keyFile,
+  onUnlocked,
+  onBack,
+}: {
+  keyFile: 'ok' | 'missing' | 'damaged';
+  onUnlocked: () => void;
+  onBack?: () => void;
+}) {
+  const [typed, setTyped] = useState('');
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [tried, setTried] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [startingAgain, setStartingAgain] = useState(false);
+  const keyRef = useRef<HTMLTextAreaElement>(null);
+
+  const errors = tried ? newPasswordErrors(password, again) : { password: null, again: null };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setTried(true);
+    setProblem(null);
+    const key = readRecoveryKey(typed);
+    const found = newPasswordErrors(password, again);
+    setKeyError(key === null ? WORDS.recover.notAKey : null);
+    if (key === null) {
+      keyRef.current?.focus();
+      return;
+    }
+    if (found.password || found.again) return;
+    setBusy(true);
+    try {
+      const result = await unlockWithRecoveryKey(key, password);
+      if (result.ok) {
+        setTyped('');
+        setPassword('');
+        setAgain('');
+        onUnlocked();
+        return;
+      }
+      if (result.problem === 'password-too-short') {
+        setProblem(WORDS.password.tooShort);
+      } else {
+        setKeyError(result.problem === 'not-a-recovery-key' ? WORDS.recover.notAKey : WORDS.recover.notForThese);
+        keyRef.current?.focus();
+      }
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <LockScreen title={WORDS.recover.title}>
+      {keyFile !== 'ok' && (
+        <p>
+          {keyFile === 'missing' ? WORDS.recover.missing : WORDS.recover.damaged}
+          <More label="More about the key file">{WORDS.recover.keyFileMore}</More>
+        </p>
+      )}
+      <form className="form lock-form" onSubmit={(event) => void submit(event)} noValidate>
+        <p>{WORDS.recover.line}</p>
+        <KeyField
+          label={WORDS.recover.keyLabel}
+          value={typed}
+          onChange={(value) => {
+            setTyped(value);
+            setKeyError(null);
+          }}
+          hint={WORDS.recover.keyHint}
+          error={keyError}
+          disabled={busy}
+          inputRef={keyRef}
+          lines={2}
+          autoFocus
+        />
+        <PasswordField
+          label={WORDS.recover.newLabel}
+          value={password}
+          onChange={setPassword}
+          hint={WORDS.password.hint}
+          error={errors.password}
+          disabled={busy}
+        />
+        <PasswordField label={WORDS.recover.againLabel} value={again} onChange={setAgain} error={errors.again} disabled={busy} />
+        {problem !== null && (
+          <Callout tone="warning">
+            <p>{problem}</p>
+          </Callout>
+        )}
+        <div className="actions lock-gate-actions">
+          <Button variant="primary" type="submit" busy={busy} busyLabel={WORDS.unlock.checking}>
+            {WORDS.recover.open}
+          </Button>
+          {onBack && (
+            <button type="button" className="link" onClick={onBack} disabled={busy}>
+              {WORDS.recover.back}
+            </button>
+          )}
+        </div>
+        <div className="lock-start-again">
+          <p className="hint">
+            {WORDS.recover.lostBoth}
+            <More label="More about losing both">{WORDS.recover.lostBothMore}</More>
+          </p>
+          <Button variant="ghost" onClick={() => setStartingAgain(true)} disabled={busy}>
+            {WORDS.recover.startAgain}
+          </Button>
+        </div>
+      </form>
+      <StartAgainDialog open={startingAgain} onClose={() => setStartingAgain(false)} />
+    </LockScreen>
+  );
+}
+
+/**
+ * Asks before setting the locked records aside, then restarts. Nothing is
+ * deleted; on a failure nothing was changed.
+ */
+function StartAgainDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [notRestarted, setNotRestarted] = useState(false);
+  if (notRestarted) {
+    return (
+      <LockScreenNote>
+        <Callout tone="warning">
+          <p>{WORDS.startAgain.notRestarted}</p>
+        </Callout>
+      </LockScreenNote>
+    );
+  }
+  return (
+    <ConfirmDialog
+      open={open}
+      title={WORDS.startAgain.title}
+      confirmLabel={WORDS.startAgain.confirm}
+      onConfirm={async () => {
+        try {
+          await startAgain();
+        } catch (error) {
+          throw new Error(`${WORDS.startAgain.failed} ${errorMessage(error)}`);
+        }
+        try {
+          await restartToSwitch();
+        } catch {
+          setNotRestarted(true);
+        }
+      }}
+      onClose={onClose}
+    >
+      <ul className="lock-list">
+        <li>{WORDS.startAgain.kept}</li>
+        <li>{WORDS.startAgain.restart}</li>
+        <li>{WORDS.startAgain.backup}</li>
+      </ul>
+    </ConfirmDialog>
+  );
+}
+
+function LockScreenNote({ children }: { children: ReactNode }) {
+  return <div className="lock-note">{children}</div>;
+}

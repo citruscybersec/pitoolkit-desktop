@@ -4,6 +4,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatTimestamp } from '../../lib/format';
 import { Badge, Button, Callout, Card, More } from '../../ui';
 import { RestoreControls } from '../datasafety';
+import { BackupProtectedLine } from '../lock';
 import { BackupFolderRow } from './FolderRows';
 import { backupAgeMs, isBackupStale, runBackup, type BackupResult } from './backup';
 import { loadBackupSettings, type BackupSettings } from './repo';
@@ -167,6 +168,8 @@ export function BackupSection() {
             . Delete old ones in File Explorer when you no longer need them.
           </More>
         </p>
+
+        <BackupProtectedLine />
 
         <RestoreControls />
       </Card>

@@ -707,6 +707,19 @@ const preview = (() => {
 /** Preview only: the simulated waiting restore was cancelled on this page. */
 let previewRestoreCancelled = false;
 
+/** Preview only: files set aside on this page, listed with the files kept before a restore. */
+const previewSetAside: KeptDatabase[] = [];
+
+/**
+ * Preview only: lists a file as kept, as the shell does for records it sets
+ * aside (starting again without locked records). Does nothing inside the app.
+ */
+export function addPreviewKeptDatabase(fileName: string): void {
+  if (insideApp) return;
+  const folder = 'C:\\Users\\Preview\\AppData\\Roaming\\com.pitoolkit.desktop';
+  previewSetAside.unshift({ fileName, path: `${folder}\\${fileName}`, modifiedMs: Date.now(), size: 262_144 });
+}
+
 /** Preview's stand-ins for the database-file calls. */
 function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
   const APP_VERSION = 10;
@@ -837,7 +850,7 @@ function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
               },
             ]
           : [];
-      return { folder, files };
+      return { folder, files: [...previewSetAside, ...files] };
     },
   };
 }
