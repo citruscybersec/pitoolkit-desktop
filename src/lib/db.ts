@@ -10,6 +10,7 @@
 // in the SELECT. Pass only text, numbers and null. Numbers reach the desktop
 // database as floating point, so store a number in a text column as a string.
 
+import { invoke } from '@tauri-apps/api/core';
 import Database from '@tauri-apps/plugin-sql';
 
 import { insideApp, isTest } from './env';
@@ -160,7 +161,11 @@ async function openAnyDb(): Promise<Db> {
 }
 
 async function openDesktopDb(): Promise<Db> {
-  const sqlite = await Database.load(DATABASE);
+  // A normal build answers false and the plugin loads the records, as
+  // always. Only a trial build of encrypted records opens them in the shell
+  // (with the key on every connection), and then they are used as they are.
+  const openedByShell = await invoke<boolean>('records_opened_by_shell');
+  const sqlite = openedByShell ? Database.get(DATABASE) : await Database.load(DATABASE);
   // Not awaited: the screens do not wait for the log.
   void logSchema(sqlite);
   return logFailures({

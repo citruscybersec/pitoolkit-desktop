@@ -114,9 +114,14 @@ fn schema() -> dbfiles::Schema {
 /// The folder the SQL plugin keeps `pitoolkit.db` in: it joins the file name
 /// from `DATABASE` onto `app_config_dir()`.
 fn data_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    app.path()
+    let folder = app
+        .path()
         .app_config_dir()
-        .map_err(|e| format!("The app's data folder could not be found ({e})."))
+        .map_err(|e| format!("The app's data folder could not be found ({e})."))?;
+    // The trial build never touches the records of a normal install.
+    #[cfg(feature = "encrypted-records-trial")]
+    let folder = folder.join(trial::FOLDER);
+    Ok(folder)
 }
 
 /// What happened to a restore that was waiting at this start, if any.
@@ -172,7 +177,11 @@ struct StartupReport {
 fn report_for(folder: &Path, restore: Option<RestoreOutcome>, recover: bool) -> StartupReport {
     StartupReport {
         status: if recover {
-            dbfiles::database_status(folder, &schema())
+            #[cfg(feature = "encrypted-records-trial")]
+            let status = dbfiles::database_status_with_key(folder, &schema(), &dbfiles::RecordsKey::fixed_test_key());
+            #[cfg(not(feature = "encrypted-records-trial"))]
+            let status = dbfiles::database_status(folder, &schema());
+            status
         } else {
             dbfiles::database_status_while_open(folder, &schema())
         },
@@ -239,6 +248,53 @@ fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
 #[tauri::command(async)]
 fn cancel_restore(app: AppHandle) -> Result<(), String> {
     dbfiles::cancel_pending_restore(&data_folder(&app)?)
+}
+
+/// Whether the shell opened the records itself, in which case the screens use
+/// them without asking the SQL plugin to load them. In a normal build it does
+/// not: `false`, and the screens load them through the plugin as always.
+#[tauri::command]
+async fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
+    #[cfg(feature = "encrypted-records-trial")]
+    return trial::open_records(&app).await.map(|()| true);
+    #[cfg(not(feature = "encrypted-records-trial"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+/// The trial build of encrypted records (`encrypted-records-trial`).
+///
+/// The SQL plugin cannot be given a key: its connection string accepts no
+/// pragmas. So the shell opens the pool itself, with the key set on every
+/// connection, applies the same migrations the plugin would, and puts the
+/// pool where the plugin keeps its own, under the same name. The plugin's
+/// `select` and `execute` then use it unchanged.
+#[cfg(feature = "encrypted-records-trial")]
+mod trial {
+    use super::{data_folder, migrations, DATABASE};
+    use tauri::{AppHandle, Manager};
+    use tauri_plugin_log::log;
+
+    /// The trial's records live here, inside the app's data folder.
+    pub const FOLDER: &str = "encrypted-records-trial";
+
+    pub async fn open_records(app: &AppHandle) -> Result<(), String> {
+        let instances = app.state::<tauri_plugin_sql::DbInstances>();
+        let mut pools = instances.0.write().await;
+        if pools.contains_key(DATABASE) {
+            return Ok(());
+        }
+        let folder = data_folder(app)?;
+        std::fs::create_dir_all(&folder).map_err(|e| format!("The app's data folder could not be used ({e})."))?;
+        let steps = migrations().into_iter().map(|m| (m.version, m.description, m.sql)).collect();
+        let key = dbfiles::RecordsKey::fixed_test_key();
+        let pool = dbfiles::open_records_pool(&folder.join(dbfiles::DATABASE_FILE), &key, steps).await?;
+        pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
+        log::warn!("Trial build: records opened encrypted with the fixed test key, which protects nothing. Not for real records.");
+        Ok(())
+    }
 }
 
 /// Closes and reopens the app. The SQL plugin closes the database on the way out.
@@ -644,6 +700,7 @@ pub fn run() {
             restart_app,
             copy_database_to_folder,
             list_kept_databases,
+            records_opened_by_shell,
             shell_info,
             email_problem_report,
         ])
