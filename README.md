@@ -29,7 +29,7 @@ PIToolkit needs Windows 10 or 11.
 
 ## Privacy
 
-Your records are in a database file on your computer. Case files are in the folders you choose. PIToolkit does not send either anywhere. Apart from the update check above, it does not use the internet.
+Your records are in a database file on your computer. Case files are in the folders you choose. PIToolkit does not send either anywhere. It uses the internet only for updates: the check above, and, when you choose **Update now**, downloading the new version from GitHub.
 
 Records are not yet encrypted by the app. Turn on Windows' own disk encryption (BitLocker) on a computer that holds case records.
 
