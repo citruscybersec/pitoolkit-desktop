@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { StartupCheck } from '../features/datasafety';
+import { FirstStartGuide, useFirstStartGate } from '../features/firststart';
 import { ReportProblemButton, SupportFileButton } from '../features/support';
 import { CaseFilesStatus } from '../features/storage';
 import { startUpdateCheck, UpdateStatus } from '../features/updates-app';
@@ -106,6 +107,8 @@ function Shell() {
   const [dbAttempt, setDbAttempt] = useState(0);
   const navItems = getNavItems();
   const home = navItems[0]?.path ?? null;
+  // The first-start guide, decided once the records are open.
+  const firstStart = useFirstStartGate(dbReady);
 
   // Open the database up front, so a problem is explained once, clearly,
   // rather than by every screen. Features' start-up work runs after it opens.
@@ -164,6 +167,10 @@ function Shell() {
     return <RecordsCannotOpen message={dbError} onRetry={() => setDbAttempt((n) => n + 1)} />;
   }
 
+  // On a new install (or when asked for in Settings) the guide comes first,
+  // in the whole window, in place of the app's screens.
+  if (firstStart.state === 'showing') return <FirstStartGuide onClose={firstStart.close} />;
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -202,10 +209,11 @@ function Shell() {
 
         {screen}
       </main>
-      {/* Only once the records are open, so it never covers the start-up screens.
-          The update check waits for it, so it never comes during the start-up
-          checks, a restore, or the "What's new" note. */}
-      {dbReady && <WhatsNew onSettled={startUpdateCheck} />}
+      {/* Only once the records are open and the set-up guide has been decided
+          against, finished or skipped, so it never covers the start-up screens
+          or the guide. The update check waits for it, so it never comes during
+          the start-up checks, a restore, the guide, or the "What's new" note. */}
+      {dbReady && firstStart.settled && <WhatsNew onSettled={startUpdateCheck} />}
     </div>
   );
 }

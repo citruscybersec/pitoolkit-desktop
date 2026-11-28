@@ -1,0 +1,392 @@
+// The first-start guide: a few short steps in place of the app's screens.
+// Every answer is saved by the same code as Settings, so the guide holds no
+// rules of its own. A step for an optional password goes in `STEPS` before
+// `done` when encryption is built.
+
+import { Component, Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+
+import { navigate } from '../../app/router';
+import { isPreview } from '../../lib/env';
+import { errorMessage } from '../../lib/errors';
+import { describeUnknownError, log } from '../../lib/log';
+import { SECTIONS, useSectionsOff } from '../../lib/sections';
+import { storage, type StorageStatus } from '../../lib/storage';
+import { Badge, BrandMark, Button, Callout, Card } from '../../ui';
+import {
+  BackupFolderRow,
+  BusinessFields,
+  CaseFolderLocationRow,
+  loadBackupSettings,
+  loadBusiness,
+  loadDefaults,
+  saveCaseFolderLocation,
+  SectionSwitches,
+  useBusinessForm,
+  type BusinessForm,
+} from '../settings';
+import { caseFilesLabel, useStorageState } from '../storage';
+import { GUIDE_FINISHED, GUIDE_SKIPPED } from './logic';
+import { rememberGuideState } from './repo';
+
+const STEPS = ['welcome', 'details', 'folders', 'sections', 'done'] as const;
+type StepId = (typeof STEPS)[number];
+
+const HEADINGS: Record<StepId, string> = {
+  welcome: 'Welcome to PIToolkit',
+  details: 'Your details',
+  folders: 'Where things go',
+  sections: 'What you use',
+  done: 'You are set up',
+};
+
+const DETAILS_FORM = 'firststart-details';
+const TODAY = '/today';
+const NEW_CASE = '/cases/new';
+
+/** Remembers the guide as done. A failure only means it shows again next time, so it is logged and passed over. */
+function remember(value: string): void {
+  rememberGuideState(value).catch(() => {
+    // The database layer has logged it.
+  });
+}
+
+/**
+ * If the guide itself fails, it gets out of the way and the app opens: there
+ * is no menu around it to leave by. It is not marked as done, so it comes
+ * back at the next start.
+ */
+class StepAside extends Component<{ children: ReactNode; onFailed: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    log.error('The set-up guide failed to display; opening the app', { error: describeUnknownError(error) });
+    this.props.onFailed();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** The whole window. `onClose` runs once the guide is finished or skipped. */
+export function FirstStartGuide({ onClose }: { onClose: () => void }) {
+  return (
+    <StepAside onFailed={onClose}>
+      <Guide onClose={onClose} />
+    </StepAside>
+  );
+}
+
+function Guide({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState<StepId>('welcome');
+  // Kept here, so typed details survive Back and Next until they are saved.
+  const business = useBusinessForm();
+  const index = STEPS.indexOf(step);
+
+  // Focus moves to the step's heading, so a screen reader starts there.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [step]);
+
+  // Reaching the end counts as finishing, so closing the app there does not bring the guide back.
+  useEffect(() => {
+    if (step !== 'done') return;
+    remember(GUIDE_FINISHED);
+    log.info('Set-up guide finished');
+  }, [step]);
+
+  function next() {
+    log.info('Set-up guide step passed', { step });
+    setStep(STEPS[Math.min(index + 1, STEPS.length - 1)]);
+  }
+
+  function back() {
+    setStep(STEPS[Math.max(index - 1, 0)]);
+  }
+
+  function skip() {
+    remember(GUIDE_SKIPPED);
+    log.info('Set-up guide skipped', { step });
+    leave(TODAY);
+  }
+
+  function leave(to: string) {
+    navigate(to);
+    onClose();
+  }
+
+  async function saveDetails(event: FormEvent) {
+    event.preventDefault();
+    if (await business.save()) next();
+  }
+
+  let body: ReactNode;
+  let main: ReactNode;
+  switch (step) {
+    case 'welcome':
+      body = (
+        <>
+          <p>A few questions so the app fits how you work. It takes about two minutes, and you can change every answer later in Settings.</p>
+          <p>Everything you enter stays on this computer.</p>
+        </>
+      );
+      main = (
+        <Button variant="primary" onClick={next}>
+          Start
+        </Button>
+      );
+      break;
+    case 'details':
+      body = <DetailsStep form={business} onSubmit={(event) => void saveDetails(event)} />;
+      // A submit button of the details form, so Enter in a field is Next too.
+      // Without the form (it could not be loaded) there is nothing to save.
+      main =
+        business.values === null ? (
+          <Button variant="primary" onClick={next}>
+            Next
+          </Button>
+        ) : (
+          <Button variant="primary" type="submit" form={DETAILS_FORM} busy={business.saving} busyLabel="Saving…">
+            Next
+          </Button>
+        );
+      break;
+    case 'folders':
+      body = <FoldersStep />;
+      main = (
+        <Button variant="primary" onClick={next}>
+          Next
+        </Button>
+      );
+      break;
+    case 'sections':
+      body = (
+        <>
+          <p>Turn off what you do not use. Nothing is deleted, and you can turn it back on in Settings.</p>
+          <SectionSwitches />
+        </>
+      );
+      main = (
+        <Button variant="primary" onClick={next}>
+          Next
+        </Button>
+      );
+      break;
+    case 'done':
+      body = <DoneStep />;
+      main = (
+        <>
+          <Button onClick={() => leave(TODAY)}>Go to Today</Button>
+          <Button variant="primary" onClick={() => leave(NEW_CASE)}>
+            Start your first case
+          </Button>
+        </>
+      );
+      break;
+  }
+
+  return (
+    <main className="firststart">
+      {isPreview && (
+        <p className="callout callout-info firststart-preview" role="status">
+          Preview mode. This is running in a browser, so nothing is saved and folders are simulated.
+        </p>
+      )}
+      <Card className="firststart-card">
+        <div className="wordmark firststart-wordmark">
+          <BrandMark />
+          PIToolkit
+        </div>
+        <p className="firststart-step" aria-live="polite">
+          Step {index + 1} of {STEPS.length}
+        </p>
+        <h1 ref={headingRef} tabIndex={-1} className="firststart-heading">
+          {HEADINGS[step]}
+        </h1>
+        <div className="firststart-body">{body}</div>
+        <div className="firststart-nav">
+          <div>{index > 0 && <Button onClick={back}>Back</Button>}</div>
+          <div className="actions">
+            {step !== 'done' && (
+              <Button variant="ghost" onClick={skip}>
+                Skip set-up
+              </Button>
+            )}
+            {/* A new button for each step: one that became a submit button
+                while it was being clicked would send the next step's form. */}
+            <Fragment key={step}>{main}</Fragment>
+          </div>
+        </div>
+      </Card>
+    </main>
+  );
+}
+
+function DetailsStep({ form, onSubmit }: { form: BusinessForm; onSubmit: (event: FormEvent) => void }) {
+  if (form.loadError !== null) {
+    return (
+      <Callout tone="warning" action={<Button onClick={() => void form.load()}>Try again</Button>}>
+        <p>Your details could not be loaded. {form.loadError} You can add them later in Settings.</p>
+      </Callout>
+    );
+  }
+  if (form.values === null) return <p className="muted">Loading…</p>;
+  return (
+    <form id={DETAILS_FORM} className="form firststart-form" onSubmit={onSubmit} noValidate>
+      <p>These go on your invoices and documents.</p>
+      <BusinessFields form={form} />
+      {form.saveError !== null && (
+        <Callout tone="warning">
+          <p>{form.saveError}</p>
+        </Callout>
+      )}
+    </form>
+  );
+}
+
+const STATUS_TONE: Record<StorageStatus, 'neutral' | 'success' | 'danger'> = {
+  idle: 'neutral',
+  unset: 'neutral',
+  checking: 'neutral',
+  connected: 'success',
+  disconnected: 'danger',
+};
+
+/** The same words and state as the sidebar's "Case files" row. */
+function CaseFilesState() {
+  const state = useStorageState();
+  // The sidebar is not drawn during the guide, so the watcher is started here. Starting twice does nothing.
+  useEffect(() => {
+    storage.start();
+  }, []);
+  if (state.status === 'unset' || state.status === 'idle') return null;
+  return (
+    <p role="status">
+      <Badge tone={STATUS_TONE[state.status]}>{caseFilesLabel(state.status)}</Badge>
+    </p>
+  );
+}
+
+function FoldersStep() {
+  const [caseFolder, setCaseFolder] = useState<string | null>(null);
+  const [backupFolder, setBackupFolder] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function load() {
+    try {
+      const [defaults, backup] = await Promise.all([loadDefaults(), loadBackupSettings()]);
+      setCaseFolder(defaults.values.parentFolder);
+      setBackupFolder(backup.folder);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function changeCaseFolder(folder: string) {
+    setProblem(null);
+    setSaving(true);
+    try {
+      await saveCaseFolderLocation(folder);
+      setCaseFolder(folder.trim());
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loadError !== null) {
+    return (
+      <Callout tone="warning" action={<Button onClick={() => void load()}>Try again</Button>}>
+        <p>Your folders could not be loaded. {loadError} You can choose them later in Settings.</p>
+      </Callout>
+    );
+  }
+  if (caseFolder === null || backupFolder === null) return <p className="muted">Loading…</p>;
+  return (
+    <>
+      <div className="firststart-choice">
+        <CaseFolderLocationRow
+          folder={caseFolder}
+          emptyText="Not set"
+          hint="Each new case gets its own folder here. A network drive is fine."
+          busy={saving}
+          onChange={(folder) => void changeCaseFolder(folder)}
+        />
+        {problem !== null && (
+          <Callout tone="warning">
+            <p>{problem}</p>
+          </Callout>
+        )}
+        {caseFolder !== '' && <CaseFilesState />}
+      </div>
+      <div className="firststart-choice">
+        <BackupFolderRow
+          folder={backupFolder}
+          label="Backups go in"
+          hint="Ideally a different drive from this computer, so a backup survives if the computer does not."
+          onSaved={load}
+        />
+      </div>
+    </>
+  );
+}
+
+function DoneStep() {
+  const off = useSectionsOff();
+  const [summary, setSummary] = useState<{ business: string; caseFolder: string; backupFolder: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([loadBusiness(), loadDefaults(), loadBackupSettings()])
+      .then(([business, defaults, backup]) => {
+        if (cancelled) return;
+        setSummary({ business: business.businessName, caseFolder: defaults.values.parentFolder, backupFolder: backup.folder });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(errorMessage(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const on = SECTIONS.filter((section) => !off.has(section.id)).length;
+  const shown = (value: string, path = false) =>
+    value === '' ? <span className="muted">Not set</span> : <span className={path ? 'path' : undefined}>{value}</span>;
+
+  return (
+    <>
+      {loadError !== null && (
+        <Callout tone="warning">
+          <p>What you chose could not be shown. {loadError}</p>
+        </Callout>
+      )}
+      {summary !== null && (
+        <dl className="firststart-summary">
+          <dt>Business name</dt>
+          <dd>{shown(summary.business)}</dd>
+          <dt>New case folders go in</dt>
+          <dd>{shown(summary.caseFolder, true)}</dd>
+          <dt>Backups go in</dt>
+          <dd>{shown(summary.backupFolder, true)}</dd>
+          <dt>Sections</dt>
+          <dd>
+            {on} of {SECTIONS.length} on
+          </dd>
+        </dl>
+      )}
+      <p>Change any of this in Settings.</p>
+    </>
+  );
+}

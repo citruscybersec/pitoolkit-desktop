@@ -34,6 +34,16 @@ export const CHECK_UPDATES_AT_START = 'check_updates_at_start';
  * `src/lib/sections.ts`.
  */
 export const SECTIONS_OFF = 'sections_off';
+/**
+ * The first-start guide. `"open"`: it shows when the app opens, until it is
+ * finished or skipped (set when it first appears, and by "Run the set-up
+ * guide again" in Settings). `"finished"`, `"skipped"` or `"not-needed"` (an
+ * install already in use when the guide arrived): it does not show. Unset:
+ * not decided yet; the guide decides the next time the records open.
+ */
+export const FIRST_START = 'first_start';
+/** The value of `FIRST_START` that makes the guide show. */
+export const FIRST_START_OPEN = 'open';
 
 export const SETTING_KEYS = [
   DEFAULT_PARENT_FOLDER,
@@ -52,6 +62,7 @@ export const SETTING_KEYS = [
   TEMPLATES_FOLDER,
   CHECK_UPDATES_AT_START,
   SECTIONS_OFF,
+  FIRST_START,
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];
