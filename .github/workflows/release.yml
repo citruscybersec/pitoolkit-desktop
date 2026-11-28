@@ -73,6 +73,8 @@ jobs:
           workspaces: |
             src-tauri -> target
             crates/casefiles -> target
+            crates/dbfiles -> target
+            crates/dbfiles -> target
 
       - name: Install screen dependencies
         run: npm ci
