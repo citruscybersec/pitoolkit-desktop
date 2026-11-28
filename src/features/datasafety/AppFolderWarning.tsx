@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { subscribeToSettingChanges } from '../../lib/settings';
 import { subscribeToCaseChanges } from '../../shared/cases';
-import { Callout } from '../../ui';
+import { Callout, More } from '../../ui';
 import { checkInAppFolders, describeInAppFolders, subscribeToLocationChanges, type InAppFolders } from './appFolderState';
 import { LOCATION_CHANGE_HEADING, scrollToHeading } from './scroll';
 
@@ -31,56 +31,60 @@ export function AppFolderWarning() {
   if (state === null) return null;
   const { found, program } = state;
   const many = found.cases + (found.newCaseLocation ? 1 : 0) + (found.backupFolder ? 1 : 0) > 1;
-  const where = found.allInProgram ? 'the folder PIToolkit itself is installed in' : 'PIToolkit’s own folders';
 
   return (
     <div className="datasafety-appfolders">
       <Callout tone="warning">
-        <p>
+        <div>
           <strong>
-            {capitalise(describeInAppFolders(found))} {many ? 'are' : 'is'} inside {where}.
+            {many ? 'Some of your folders are' : 'One of your folders is'} inside{' '}
+            {found.allInProgram ? 'PIToolkit’s own program folder' : 'PIToolkit’s own folders'}
           </strong>{' '}
-          Anything kept there can be removed when PIToolkit is updated or uninstalled.
-          {found.allInProgram && program !== null && (
-            <>
-              {' '}
-              PIToolkit is installed in <span className="path">{program}</span>.
-            </>
-          )}
-        </p>
-        <p>To keep your files safe:</p>
-        <ol>
-          <li>
-            Close any files you have open from there. In File Explorer, move {many ? 'these folders' : 'this folder'} to your
-            Documents folder or to the network drive.
-          </li>
-          {found.cases > 0 && (
-            <li>
-              Then, under Case folders,{' '}
-              <button type="button" className="link" onClick={() => scrollToHeading(LOCATION_CHANGE_HEADING)}>
-                use “Change the location of several cases”
-              </button>{' '}
-              and choose the old place and the new one.
-            </li>
-          )}
-          {found.newCaseLocation && (
-            <li>
-              Under Defaults, choose the new place for new case folders.{' '}
-              <button type="button" className="link" onClick={() => scrollToHeading('settings-defaults-heading')}>
-                Go to Defaults
-              </button>
-            </li>
-          )}
-          {found.backupFolder && (
-            <li>
-              Under Backup, choose the new backup folder.{' '}
-              <button type="button" className="link" onClick={() => scrollToHeading('settings-backup-heading')}>
-                Go to Backup
-              </button>
-            </li>
-          )}
-        </ol>
-        <p>PIToolkit does not move or copy any files itself.</p>
+          and could be lost when PIToolkit is updated or removed.
+          <More block label="More about these folders">
+            <p>
+              {capitalise(describeInAppFolders(found))} {many ? 'are' : 'is'} there.
+              {found.allInProgram && program !== null && (
+                <>
+                  {' '}
+                  PIToolkit is installed in <span className="path">{program}</span>.
+                </>
+              )}{' '}
+              PIToolkit does not move or copy any files itself. To move them:
+            </p>
+            <ol>
+              <li>
+                Close any files open from there. In File Explorer, move {many ? 'these folders' : 'this folder'} to your
+                Documents folder or to the network drive.
+              </li>
+              {found.cases > 0 && (
+                <li>
+                  Under Case folders,{' '}
+                  <button type="button" className="link" onClick={() => scrollToHeading(LOCATION_CHANGE_HEADING)}>
+                    use “Change the location of several cases”
+                  </button>{' '}
+                  with the old place and the new one.
+                </li>
+              )}
+              {found.newCaseLocation && (
+                <li>
+                  Under Defaults, choose the new place for new case folders.{' '}
+                  <button type="button" className="link" onClick={() => scrollToHeading('settings-defaults-heading')}>
+                    Go to Defaults
+                  </button>
+                </li>
+              )}
+              {found.backupFolder && (
+                <li>
+                  Under Backup, choose the new backup folder.{' '}
+                  <button type="button" className="link" onClick={() => scrollToHeading('settings-backup-heading')}>
+                    Go to Backup
+                  </button>
+                </li>
+              )}
+            </ol>
+          </More>
+        </div>
       </Callout>
     </div>
   );

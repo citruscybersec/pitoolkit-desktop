@@ -23,7 +23,7 @@ import {
   type KeptDatabase,
 } from '../../lib/files';
 import { formatBytes, formatTimestamp } from '../../lib/format';
-import { Button, Callout, Checkbox, Dialog, EmptyState, Table } from '../../ui';
+import { Button, Callout, Checkbox, Dialog, EmptyState, More, Table } from '../../ui';
 import { versionInWords } from './startup';
 
 /** `pitoolkit-before-restore-20261127-140507.db` → that local time in milliseconds, or 0. */
@@ -396,8 +396,11 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
       {kept !== null && (
         <div className="datasafety-folder">
           <p className="hint">
-            These files are in <span className="path">{kept.folder}</span>. PIToolkit never deletes them. Delete old ones in
-            File Explorer when you are sure you no longer need them.
+            PIToolkit never deletes these files.
+            <More label="More about kept files">
+              They are in <span className="path">{kept.folder}</span>. Delete old ones in File Explorer when you are sure
+              you no longer need them.
+            </More>
           </p>
           <Button variant="ghost" onClick={() => void open()}>
             Open folder
@@ -461,9 +464,12 @@ export function PendingRestore({ refreshKey }: { refreshKey?: unknown }) {
     <div className="datasafety-pending">
       <Callout tone="warning">
         <p>
-          <strong>A restore is waiting.</strong> The next time PIToolkit starts, everything in it will be replaced by the
-          backup <span className="path">{backup}</span>. The records it replaces will be kept in a file, as with any
-          restore. Close PIToolkit and open it again to do it now, or cancel the restore if you do not want it.
+          <strong>A restore is waiting.</strong> The next time PIToolkit starts, your records will be replaced by the
+          backup <span className="path">{backup}</span>.
+          <More>
+            The records it replaces are kept in a file, as with any restore. Restart to do it now, or cancel it if you do
+            not want it.
+          </More>
         </p>
       </Callout>
       <div className="actions">
@@ -492,8 +498,8 @@ export function RestoreControls() {
       <div className="datasafety-restore-intro">
         <h3>Restore</h3>
         <p>
-          Restoring replaces everything in PIToolkit with the contents of a backup. Use it on a new computer, or to go back
-          to an earlier copy.
+          Restoring replaces all your records with the ones in a backup.
+          <More label="More about restoring">Use it on a new computer, or to go back to an earlier copy.</More>
         </p>
       </div>
       <PendingRestore refreshKey={staged} />

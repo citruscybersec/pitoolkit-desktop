@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatTimestamp } from '../../lib/format';
 import { pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
-import { Badge, Button, Callout, Card } from '../../ui';
+import { Badge, Button, Callout, Card, More } from '../../ui';
 import { RestoreControls } from '../datasafety';
 import { backupAgeMs, isBackupStale, runBackup, type BackupResult } from './backup';
 import { loadBackupSettings, saveBackupFolder, type BackupSettings } from './repo';
@@ -70,16 +70,25 @@ export function BackupSection() {
   const ageMs = backupAgeMs(lastAt, now);
   const lastText = ageMs === null ? null : formatTimestamp(Date.parse(lastAt ?? ''));
 
-  let warning: string | null = null;
+  let warning: ReactNode = null;
   if (settings !== null) {
     if (folder === '') {
-      warning =
-        'No backup folder is set. Your records are only on this computer, so if it is lost or broken they are lost too. Choose a folder, ideally on the network drive.';
+      warning = (
+        <>
+          No backup folder is set, so your records are only on this computer.
+          <More>If this computer is lost or broken, your records go with it. Choose a folder, ideally on the network drive.</More>
+        </>
+      );
     } else if (isBackupStale(lastAt, now)) {
       warning =
-        lastText === null
-          ? 'No backup has been made yet. Choose Back up now.'
-          : 'The last backup is more than 7 days old. Choose Back up now, and check that the network drive is connected.';
+        lastText === null ? (
+          'No backup has been made yet. Choose Back up now.'
+        ) : (
+          <>
+            The last backup is more than 7 days old. Choose Back up now.
+            <More>If the backup folder is on the network drive, check that the drive is connected first.</More>
+          </>
+        );
     }
   }
 
@@ -88,8 +97,11 @@ export function BackupSection() {
       <h2 id="settings-backup-heading">Backup</h2>
       <Card className="settings-backup">
         <p>
-          Your case records are kept in a database on this computer. A backup is a complete copy of it, saved in a folder
-          you choose, normally on the network drive. Case files are not copied: they stay in each case&rsquo;s folder.
+          A backup copies your records, not your case files, to a folder you choose.
+          <More label="More about backup copies">
+            Your records are kept on this computer. Keep backups on the network drive if you can, so they survive if this
+            computer is lost. Case files stay in each case&rsquo;s folder.
+          </More>
         </p>
 
         {loadError !== null && (
@@ -171,15 +183,17 @@ export function BackupSection() {
         </div>
 
         <p className="hint">
-          PIToolkit makes a backup only when you choose Back up now; it never makes one by itself. It never deletes old
-          backups, so they build up
-          {folder !== '' ? (
-            <>
-              {' '}
-              in <span className="path">{folder}</span>
-            </>
-          ) : null}
-          . Delete old ones by hand in File Explorer when you no longer need them.
+          Backups are made only when you choose Back up now.
+          <More label="More about old backups">
+            PIToolkit never deletes old backups, so they build up
+            {folder !== '' ? (
+              <>
+                {' '}
+                in <span className="path">{folder}</span>
+              </>
+            ) : null}
+            . Delete old ones in File Explorer when you no longer need them.
+          </More>
         </p>
 
         <RestoreControls />
