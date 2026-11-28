@@ -645,6 +645,11 @@ tbody tr:last-child td {
   gap: 4px;
 }
 
+/* "The … section is turned off.": its button sits under the line, with room around it. */
+.callout-body > .section-off-actions {
+  margin: 8px 0 4px;
+}
+
 /* Form */
 
 .form {
