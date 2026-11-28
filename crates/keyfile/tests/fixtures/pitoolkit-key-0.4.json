@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "kdf": "argon2id",
+  "m": 65536,
+  "t": 3,
+  "p": 4,
+  "salt": "3092222f45d0c21bf0d7b9da5de6d850",
+  "nonce": "9125d31906709a7e4d725da5",
+  "wrapped": "9c4cfbb8b4a31805501a1e74b03175f4523515808a81123170cb2076601ac67d5a911c30cde34f9f8d3f0fe9590dfba9",
+  "keyId": "F35F-A2ED-BC3B-8D60"
+}

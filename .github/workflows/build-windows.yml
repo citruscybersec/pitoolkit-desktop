@@ -75,6 +75,12 @@ jobs:
       - name: Test checking backups, restoring, the start-up checks and encrypted records
         run: cargo test --release --manifest-path crates/dbfiles/Cargo.toml --target-dir src-tauri/target -- --show-output
 
+      # In the app's target folder with `--release`, like the step above, so
+      # what the key file shares with the app (ring, Argon2) is compiled once.
+      # One test at a time, so the timing test measures one unlock alone.
+      - name: Test the key file for encrypted records
+        run: cargo test --release --manifest-path crates/keyfile/Cargo.toml --target-dir src-tauri/target -- --nocapture --test-threads 1
+
       # No update files here: "createUpdaterArtifacts" is off in
       # tauri.conf.json, so this build needs no signing key. Only the release
       # workflow turns it on.

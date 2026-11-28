@@ -107,6 +107,12 @@ jobs:
       - name: Test checking backups, restoring, the start-up checks and encrypted records
         run: cargo test --release --manifest-path crates/dbfiles/Cargo.toml --target-dir src-tauri/target -- --show-output
 
+      # In the app's target folder with `--release`, like the step above, so
+      # what the key file shares with the app (ring, Argon2) is compiled once.
+      # One test at a time, so the timing test measures one unlock alone.
+      - name: Test the key file for encrypted records
+        run: cargo test --release --manifest-path crates/keyfile/Cargo.toml --target-dir src-tauri/target -- --nocapture --test-threads 1
+
       # LATER, needs the owner: code signing. When there is a certificate,
       # its settings and secrets are added to the build step below (see
       # docs/RELEASING.md, "Not done yet"). Until then Windows shows its
