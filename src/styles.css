@@ -257,6 +257,26 @@ textarea {
   color: var(--destructive);
 }
 
+/* More: a short line's detail, shown in place (src/ui/More.tsx) */
+
+.more-toggle {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.more-detail {
+  display: block;
+  margin-top: 4px;
+}
+
+.more-detail[hidden] {
+  display: none;
+}
+
+.more-detail > :not(:last-child) {
+  margin-bottom: 4px;
+}
+
 /* Buttons */
 
 .button {

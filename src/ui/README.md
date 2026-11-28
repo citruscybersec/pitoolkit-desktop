@@ -13,7 +13,7 @@ Rules that apply to all of them:
 - Everything works by keyboard. The components handle this; do not add mouse-only behaviour around them.
 - Feature styles go in `src/features/<id>/<id>.css` with class names that start with the feature id. Use the CSS variables in `src/styles.css`. No new colours or fonts.
 
-Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
+Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
 
 ---
 
@@ -92,6 +92,36 @@ A highlighted message.
 ```
 
 Show a warning callout whenever a load or save fails, with the message from `errorMessage(error)` (`src/lib/errors.ts`).
+
+## More
+
+A short line's longer explanation, hidden until the PI asks for it. Settings, hints and warnings say one short line; the rest goes behind `More`. The control reads `More`, and `Less` when open; the detail appears in place, straight after it, so Tab and a screen reader reach it next. It starts closed.
+
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `children` | `ReactNode` | | Required. The detail: why it matters, what happens, what to do. |
+| `label` | `string` | | The name screen readers hear where "More" alone is unclear, e.g. `"More about backups"`. Start it with "More" (it is read as "Less …" while open). The visible text stays `More`. |
+| `block` | `boolean` | `false` | The detail holds paragraphs or a list. Then the line and `More` must be in a `<div>`, not a `<p>`. |
+
+Put it at the end of the short line, inside the same element, so it sits on the same line:
+
+```tsx
+<p className="hint">
+  Backups are made only when you choose Back up now.
+  <More label="More about backups">Old backups are never deleted. Delete them in File Explorer when you no longer need them.</More>
+</p>
+
+<Field label="Invoice prefix" hint={<>Put before the number. <More>For example INV-.</More></>}>…</Field>
+
+<Callout tone="warning">
+  <div>
+    Some of your folders are inside PIToolkit's own program folder.
+    <More block><ol><li>…</li></ol></More>
+  </div>
+</Callout>
+```
+
+Do not put what the PI must see before acting behind `More`: what a confirmation will delete, what to do after an error, or a safety fact such as "restoring replaces your records".
 
 ## Badge
 
