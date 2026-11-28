@@ -47,3 +47,8 @@
 .settings-template-list .path {
   overflow-wrap: anywhere;
 }
+
+/* Settings › Sections: a line between one switch and the next. */
+.settings-sections .switch + .switch {
+  border-top: 1px solid var(--border);
+}

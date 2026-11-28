@@ -95,9 +95,18 @@
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  min-height: 100vh;
+  /* The page itself never scrolls (see styles.css), so this screen has to:
+     in a short window a long message would otherwise be cut off with its
+     buttons out of reach. */
+  height: 100vh;
+  overflow-y: auto;
   padding: 48px 24px;
   background: var(--background);
+}
+
+/* Without this the flex column squeezes the card to fit instead of scrolling. */
+.datasafety-gate > * {
+  flex-shrink: 0;
 }
 
 .datasafety-gate > .callout {

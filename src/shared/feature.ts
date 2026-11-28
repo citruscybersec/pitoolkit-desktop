@@ -5,10 +5,16 @@
 import type { ReactNode } from 'react';
 
 import type { SavedFile } from '../lib/files';
+import type { SectionId } from '../lib/sections';
 import type { CaseRecord } from './cases';
 
 export interface FeatureModule {
   id: string;
+  // The section of the app the feature belongs to (src/lib/sections.ts). While
+  // that section is off, the shell leaves out its nav items, case tabs,
+  // case-list actions and calendar dates, does not run its hooks, and shows
+  // "turned off" for its routes. No section: always on.
+  section?: SectionId;
   nav?: { label: string; path: string; order: number }[];
   routes?: { path: string; render: (params: Record<string, string>) => ReactNode }[];
   caseTabs?: { id: string; label: string; order: number; render: (props: { record: CaseRecord }) => ReactNode }[];

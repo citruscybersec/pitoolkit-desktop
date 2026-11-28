@@ -7,6 +7,7 @@ import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { folderExists, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
+import { useSectionOn } from '../../lib/sections';
 import { BACKUP_FOLDER, DEFAULT_PARENT_FOLDER, TEMPLATES_FOLDER, getSetting } from '../../lib/settings';
 import { listCases, type CaseRecord } from '../../shared/cases';
 import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, More, Table, TextInput } from '../../ui';
@@ -68,6 +69,11 @@ async function checkEverything(): Promise<Checked> {
 
 export function CaseFoldersSection() {
   const [checked, setChecked] = useState<Checked | null>(null);
+  // With Documents off, Document templates is not on the screen to change it under.
+  const documents = useSectionOn('documents');
+  const otherLocations = (checked?.unreachableLocations ?? []).filter(
+    (location) => documents || location.fixAt !== 'settings-templates-heading',
+  );
   const [checking, setChecking] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [oldLocation, setOldLocation] = useState('');
@@ -168,11 +174,11 @@ export function CaseFoldersSection() {
 
         <LocationChangeForm oldLocation={oldLocation} onOldLocation={setOldLocation} onChanged={() => void check()} />
 
-        {checked !== null && checked.unreachableLocations.length > 0 && (
+        {otherLocations.length > 0 && (
           <div>
             <h3>Other folders that cannot be reached</h3>
             <ul className="datasafety-list">
-              {checked.unreachableLocations.map((location) => (
+              {otherLocations.map((location) => (
                 <li key={location.label}>
                   {location.label}: <span className="path">{location.path}</span>.{' '}
                   <button type="button" className="link" onClick={() => goTo(location.fixAt)}>

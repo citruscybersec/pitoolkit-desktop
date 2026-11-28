@@ -4,6 +4,11 @@
 //
 // One broken feature must not take the others down: a bad export is logged
 // and skipped, and a failing hook or calendar source is logged and ignored.
+//
+// A feature of a section the PI switched off (src/lib/sections.ts) is left
+// out of the sidebar, the case tabs, the case-list actions, the calendar and
+// the hooks, checked each time they are read, so switching needs no restart.
+// Its routes stay, marked with the section, so the shell can say it is off.
 
 import { createElement, Fragment, type ReactNode } from 'react';
 
@@ -17,6 +22,7 @@ import type {
   NavItem,
 } from '../shared/feature';
 import { describeUnknownError, log as appLog, type LogDetails } from '../lib/log';
+import { isSectionOn as appIsSectionOn, type SectionId } from '../lib/sections';
 import { compareRoutePatterns } from './router';
 
 /** Where the registry reports a feature it skipped or a hook that failed: the app's log. Fixed messages; the details hold ids and kinds only. */
@@ -26,6 +32,13 @@ export interface RegistryLog {
 
 export interface RegisteredRoute extends FeatureRoute {
   featureId: string;
+  /** The section the route's feature belongs to, if any. */
+  section?: SectionId;
+}
+
+export interface RegisteredCaseTab extends CaseTab {
+  /** The section the tab's feature belongs to, if any. */
+  section?: SectionId;
 }
 
 export interface CalendarLoadResult {
@@ -36,14 +49,16 @@ export interface CalendarLoadResult {
 
 export interface Registry {
   features: readonly FeatureModule[];
-  /** Sidebar items, by order. */
-  navItems: readonly NavItem[];
-  /** Every route, most specific pattern first. */
+  /** Sidebar items of the sections that are on, by order. */
+  readonly navItems: readonly NavItem[];
+  /** Every route, most specific pattern first, including those of sections that are off. */
   routes: readonly RegisteredRoute[];
-  /** Case tabs, by order. */
-  caseTabs: readonly CaseTab[];
-  /** Buttons beside "New case", by order. */
-  caseListActions: readonly CaseListAction[];
+  /** Case tabs of the sections that are on, by order. */
+  readonly caseTabs: readonly RegisteredCaseTab[];
+  /** Every case tab, by order, including those of sections that are off. */
+  allCaseTabs: readonly RegisteredCaseTab[];
+  /** Buttons beside "New case" of the sections that are on, by order. */
+  readonly caseListActions: readonly CaseListAction[];
   collectCalendarEvents(from: string, to: string): Promise<CalendarEvent[]>;
   loadCalendarEvents(from: string, to: string): Promise<CalendarLoadResult>;
   runCaseFileSavedHooks(ctx: CaseFileSavedContext): Promise<void>;
@@ -77,10 +92,15 @@ export function deferRender<P>(render: (props: P) => ReactNode): (props: P) => R
   return (props: P) => createElement(Deferred, { run: () => render(props) });
 }
 
-/** Builds a registry from a list of features. The app uses the one built from `src/features/`. */
+/**
+ * Builds a registry from a list of features. The app uses the one built from
+ * `src/features/`. `isSectionOn` says which sections are on; it is asked
+ * each time a list is read.
+ */
 export function createRegistry(
   candidates: readonly (Partial<FeatureModule> | null | undefined)[],
   log: RegistryLog = appLog,
+  isSectionOn: (section: SectionId | undefined) => boolean = appIsSectionOn,
 ): Registry {
   const features: FeatureModule[] = [];
   const seen = new Set<string>();
@@ -98,7 +118,13 @@ export function createRegistry(
     features.push(feature);
   }
 
-  const navItems = features.flatMap((f) => f.nav ?? []).sort(byOrder);
+  const on = (feature: FeatureModule) => isSectionOn(feature.section);
+  const inSection = <T,>(feature: FeatureModule, items: readonly T[] | undefined) =>
+    (items ?? []).map((item) => ({ item, section: feature.section }));
+  const visible = <T,>(entries: readonly { item: T; section?: SectionId }[]) =>
+    entries.filter((entry) => isSectionOn(entry.section)).map((entry) => entry.item);
+
+  const navEntries = features.flatMap((f) => inSection(f, f.nav)).sort((a, b) => byOrder(a.item, b.item));
 
   const routes: RegisteredRoute[] = [];
   for (const feature of features) {
@@ -108,27 +134,29 @@ export function createRegistry(
         log.error('A route was skipped: another feature already has it', { feature: feature.id, route: route.path, owner: clash.featureId });
         continue;
       }
-      routes.push({ ...route, featureId: feature.id });
+      routes.push(feature.section === undefined ? { ...route, featureId: feature.id } : { ...route, featureId: feature.id, section: feature.section });
     }
   }
   routes.sort((a, b) => compareRoutePatterns(a.path, b.path));
 
-  const caseTabs: CaseTab[] = [];
+  const allCaseTabs: RegisteredCaseTab[] = [];
   for (const feature of features) {
     for (const tab of feature.caseTabs ?? []) {
-      if (caseTabs.some((t) => t.id === tab.id)) {
+      if (allCaseTabs.some((t) => t.id === tab.id)) {
         log.error('A case tab was skipped: another feature already has it', { feature: feature.id, tab: tab.id });
         continue;
       }
-      caseTabs.push({ ...tab, render: deferRender(tab.render) });
+      const registered: RegisteredCaseTab = { ...tab, render: deferRender(tab.render) };
+      if (feature.section !== undefined) registered.section = feature.section;
+      allCaseTabs.push(registered);
     }
   }
-  caseTabs.sort(byOrder);
+  allCaseTabs.sort(byOrder);
 
-  const caseListActions = features.flatMap((f) => f.caseListActions ?? []).sort(byOrder);
+  const actionEntries = features.flatMap((f) => inSection(f, f.caseListActions)).sort((a, b) => byOrder(a.item, b.item));
 
   async function loadCalendarEvents(from: string, to: string): Promise<CalendarLoadResult> {
-    const sources = features.filter((f) => f.calendarEvents);
+    const sources = features.filter((f) => f.calendarEvents && on(f));
     const results = await Promise.allSettled(
       // Wrapped so a source that throws before returning a promise is caught too.
       sources.map(async (f) => f.calendarEvents!(from, to)),
@@ -161,21 +189,28 @@ export function createRegistry(
 
   return {
     features,
-    navItems,
+    get navItems() {
+      return visible(navEntries);
+    },
     routes,
-    caseTabs,
-    caseListActions,
+    get caseTabs() {
+      return allCaseTabs.filter((tab) => isSectionOn(tab.section));
+    },
+    allCaseTabs,
+    get caseListActions() {
+      return visible(actionEntries);
+    },
     loadCalendarEvents,
     collectCalendarEvents: async (from, to) => (await loadCalendarEvents(from, to)).events,
     runCaseFileSavedHooks: (ctx) =>
       runHooks(
         'after-file-saved',
-        features.filter((f) => f.onCaseFileSaved).map((f) => ({ id: f.id, run: () => f.onCaseFileSaved!(ctx) })),
+        features.filter((f) => f.onCaseFileSaved && on(f)).map((f) => ({ id: f.id, run: () => f.onCaseFileSaved!(ctx) })),
       ),
     runAppStartHooks: () =>
       runHooks(
         'app-start',
-        features.filter((f) => f.onAppStart).map((f) => ({ id: f.id, run: () => f.onAppStart!() })),
+        features.filter((f) => f.onAppStart && on(f)).map((f) => ({ id: f.id, run: () => f.onAppStart!() })),
       ),
   };
 }
@@ -206,16 +241,18 @@ function registry(): Registry {
 
 /** Every feature found in src/features/. */
 export const getFeatures = () => registry().features;
-/** Sidebar items, by order. */
+/** Sidebar items of the sections that are on, by order. */
 export const getNavItems = () => registry().navItems;
-/** Every route, most specific pattern first. */
+/** Every route, most specific pattern first. A route of a section that is off has its `section`; the shell checks it. */
 export const getRoutes = () => registry().routes;
-/** Case tabs, by order. */
+/** Case tabs of the sections that are on, by order. */
 export const getCaseTabs = () => registry().caseTabs;
-/** Buttons beside "New case", by order. */
+/** Every case tab, including those of sections that are off, by order. */
+export const getAllCaseTabs = () => registry().allCaseTabs;
+/** Buttons beside "New case" of the sections that are on, by order. */
 export const getCaseListActions = () => registry().caseListActions;
 
-/** Every feature's dates between `from` and `to` (inclusive, `YYYY-MM-DD`), sorted. A failing feature is left out. */
+/** The dates of every feature whose section is on, between `from` and `to` (inclusive, `YYYY-MM-DD`), sorted. A failing feature is left out. */
 export function collectCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
   return registry().collectCalendarEvents(from, to);
 }
@@ -225,12 +262,12 @@ export function loadCalendarEvents(from: string, to: string): Promise<CalendarLo
   return registry().loadCalendarEvents(from, to);
 }
 
-/** Runs every feature's `onCaseFileSaved`. Never rejects; failures are logged. */
+/** Runs `onCaseFileSaved` of every feature whose section is on. Never rejects; failures are logged. */
 export function runCaseFileSavedHooks(ctx: CaseFileSavedContext): Promise<void> {
   return registry().runCaseFileSavedHooks(ctx);
 }
 
-/** Runs every feature's `onAppStart`. Never rejects; failures are logged. */
+/** Runs `onAppStart` of every feature whose section is on. Never rejects; failures are logged. */
 export function runAppStartHooks(): Promise<void> {
   return registry().runAppStartHooks();
 }

@@ -27,6 +27,23 @@ export const LAST_BACKUP_AT = 'last_backup_at';
 export const TEMPLATES_FOLDER = 'templates_folder';
 /** `"1"` or `"0"`: ask GitHub for a newer version when the app starts. Unset means on. */
 export const CHECK_UPDATES_AT_START = 'check_updates_at_start';
+/**
+ * The sections of the app the PI has switched off, as their ids separated by
+ * commas (`"billing,service"`). Only the ones that are off are stored, so a
+ * section added in a later version starts on. Read and write it through
+ * `src/lib/sections.ts`.
+ */
+export const SECTIONS_OFF = 'sections_off';
+/**
+ * The first-start guide. `"open"`: it shows when the app opens, until it is
+ * finished or skipped (set when it first appears, and by "Run the set-up
+ * guide again" in Settings). `"finished"`, `"skipped"` or `"not-needed"` (an
+ * install already in use when the guide arrived): it does not show. Unset:
+ * not decided yet; the guide decides the next time the records open.
+ */
+export const FIRST_START = 'first_start';
+/** The value of `FIRST_START` that makes the guide show. */
+export const FIRST_START_OPEN = 'open';
 
 export const SETTING_KEYS = [
   DEFAULT_PARENT_FOLDER,
@@ -44,6 +61,8 @@ export const SETTING_KEYS = [
   LAST_BACKUP_AT,
   TEMPLATES_FOLDER,
   CHECK_UPDATES_AT_START,
+  SECTIONS_OFF,
+  FIRST_START,
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];

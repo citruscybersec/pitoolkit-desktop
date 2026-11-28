@@ -127,8 +127,22 @@ export async function loadDefaults(): Promise<LoadedDefaults> {
  * saved, such as the INV- prefix, stays unsaved, so billing keeps applying
  * it.
  */
-export async function saveDefaults(values: DefaultsValues, loaded: LoadedDefaults): Promise<LoadedDefaults> {
-  const problems = validateDefaults(values, loaded.invoiceNext);
+export async function saveDefaults(
+  shown: DefaultsValues,
+  loaded: LoadedDefaults,
+  { billing = true }: { billing?: boolean } = {},
+): Promise<LoadedDefaults> {
+  // With the Billing section off its boxes are hidden: their settings are left exactly as they were.
+  const values: DefaultsValues = billing
+    ? shown
+    : {
+        ...shown,
+        hourlyRateCents: loaded.values.hourlyRateCents,
+        serviceFeeCents: loaded.values.serviceFeeCents,
+        invoicePrefix: loaded.values.invoicePrefix,
+        invoiceNext: loaded.values.invoiceNext,
+      };
+  const problems = validateDefaults(values, loaded.invoiceNext, { billing });
   if (hasProblems(problems)) throw new ValidationError(problems);
 
   const next = parseInvoiceNumber(values.invoiceNext);
@@ -161,6 +175,16 @@ export async function saveDefaults(values: DefaultsValues, loaded: LoadedDefault
     },
     invoiceNext: savedNext,
   };
+}
+
+/**
+ * Saves only where new case folders go, by the same rules as Save defaults
+ * (trimmed, the app's own folders refused, written only when it changed).
+ * Nothing else in Defaults is checked or written. An empty `folder` clears it.
+ */
+export async function saveCaseFolderLocation(folder: string): Promise<void> {
+  const loaded = await loadDefaults();
+  await saveDefaults({ ...loaded.values, parentFolder: folder }, loaded, { billing: false });
 }
 
 export interface BackupSettings {

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, formatMoney, todayIso } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { ContactPicker } from '../../shared/ContactPicker';
 import { InvoiceDocument } from '../documents';
 import { Button, Callout, Card, ConfirmDialog, DateInput, Dialog, EmptyState, Field, FieldRow, MoneyInput, More, PageHeader, Table, TextArea, TextInput } from '../../ui';
@@ -69,6 +70,8 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [notice, setNotice] = useState<Notice>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
+  // The Word invoice is made by Documents.
+  const documents = useSectionOn('documents');
   const [paying, setPaying] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addingLine, setAddingLine] = useState(false);
@@ -441,7 +444,7 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
         )}
       </div>
 
-      <InvoiceDocument invoiceId={invoice.id} refreshKey={detail} />
+      {documents && <InvoiceDocument invoiceId={invoice.id} refreshKey={detail} />}
 
       <ItemPickerDialog
         open={adding}

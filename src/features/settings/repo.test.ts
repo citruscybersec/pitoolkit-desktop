@@ -24,7 +24,7 @@ import { DEFAULT_INVOICE_NEXT_NUMBER, DEFAULT_INVOICE_PREFIX, createInvoice } fr
 import {
   BILLING_DEFAULT_NEXT_NUMBER,
   BILLING_DEFAULT_PREFIX,
-  loadBackupSettings, loadBusiness, loadDefaults, saveBackupFolder, saveBusiness, saveDefaults, ValidationError } from './repo';
+  loadBackupSettings, loadBusiness, loadDefaults, saveBackupFolder, saveBusiness, saveCaseFolderLocation, saveDefaults, ValidationError } from './repo';
 import { parseInvoiceNumber, validateDefaults, type DefaultsValues } from './values';
 
 // As if installed in the usual place.
@@ -142,6 +142,25 @@ describe('defaults', () => {
     const loaded = await loadDefaults();
     expect(loaded.values.hourlyRateCents).toBeNull();
     await expect(saveDefaults(loaded.values, loaded)).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('with Billing off, saves where new case folders go and leaves the hidden billing defaults exactly as they were', async () => {
+    await setSetting(INVOICE_NEXT_NUMBER, '1042');
+    const loaded = await loadDefaults();
+    // No rate or fee was ever set, which would stop a save with Billing on; the boxes are hidden, so it must not.
+    expect(loaded.values.hourlyRateCents).toBeNull();
+    const saved = await saveDefaults(
+      { ...loaded.values, parentFolder: 'Z:\\Cases', hourlyRateCents: 999, invoicePrefix: 'X-', invoiceNext: 'abc' },
+      loaded,
+      { billing: false },
+    );
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+    expect(await getSetting(DEFAULT_SERVICE_FEE_CENTS)).toBeNull();
+    expect(await getSetting(INVOICE_PREFIX)).toBeNull();
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBe('1042');
+    expect(saved.values.hourlyRateCents).toBeNull();
+    expect(validateDefaults({ ...goodDefaults, hourlyRateCents: null, invoiceNext: 'abc' }, 1042, { billing: false })).toEqual({});
   });
 
   it('rejects a blank invoice number once one exists, but accepts blank when none was ever set', () => {
@@ -269,5 +288,32 @@ describe('where new case folders go', () => {
     const loaded = await loadDefaults();
     await saveDefaults({ ...goodDefaults, hourlyRateCents: 12300, parentFolder: PROGRAM }, loaded);
     expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('12300');
+  });
+});
+
+describe('saving only where new case folders go', () => {
+  it('saves the folder trimmed on a fresh install, writing no billing default (none was ever set)', async () => {
+    await saveCaseFolderLocation('  Z:\\Cases ');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+    expect(await getSetting(DEFAULT_SERVICE_FEE_CENTS)).toBeNull();
+    expect(await getSetting(INVOICE_PREFIX)).toBeNull();
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBeNull();
+  });
+
+  it('leaves the other defaults exactly as saved, and clears the folder with an empty one', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '9500');
+    await setSetting(INVOICE_NEXT_NUMBER, '1042');
+    await saveCaseFolderLocation('Z:\\Cases');
+    await saveCaseFolderLocation('');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('9500');
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBe('1042');
+  });
+
+  it('refuses the program folder, as Save defaults does, and keeps the folder saved before', async () => {
+    await saveCaseFolderLocation('Z:\\Cases');
+    await expect(saveCaseFolderLocation(`${PROGRAM}\\Cases`)).rejects.toThrow(/Nothing was saved.*installed in/);
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
   });
 });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMoney } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_SERVICE_FEE_CENTS, getIntegerSetting } from '../../lib/settings';
 import { getCase } from '../../shared/cases';
 import { ContactPicker } from '../../shared/ContactPicker';
@@ -37,6 +38,8 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
   const [instructions, setInstructions] = useState('');
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [feeHint, setFeeHint] = useState<string | null>(null);
+  // The fee is for billing: with Billing off it is not asked for. A new job then has none, and a job keeps its own.
+  const billing = useSectionOn('billing');
   const [problems, setProblems] = useState<Problems<JobInput>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -148,7 +151,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       serviceAddress,
       deadline: deadline === '' ? null : deadline,
       instructions,
-      feeCents: feeCents ?? Number.NaN,
+      feeCents: billing ? (feeCents ?? Number.NaN) : (job?.feeCents ?? 0),
     };
     const found = jobProblems(input);
     setProblems(found);
@@ -262,23 +265,25 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
           >
             <DateInput value={deadline} onChange={setDeadline} disabled={saving} />
           </Field>
-          <Field
-            label="Flat fee"
-            required
-            error={problems.feeCents}
-            hint={
-              billed ? (
-                <>
-                  On invoice{job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the fee cannot be changed here.
-                  <More>While the invoice is a draft, take the job off it first.</More>
-                </>
-              ) : (
-                feeHint
-              )
-            }
-          >
-            <MoneyInput value={feeCents} onChange={setFeeCents} disabled={saving || billed} />
-          </Field>
+          {billing && (
+            <Field
+              label="Flat fee"
+              required
+              error={problems.feeCents}
+              hint={
+                billed ? (
+                  <>
+                    On invoice{job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the fee cannot be changed here.
+                    <More>While the invoice is a draft, take the job off it first.</More>
+                  </>
+                ) : (
+                  feeHint
+                )
+              }
+            >
+              <MoneyInput value={feeCents} onChange={setFeeCents} disabled={saving || billed} />
+            </Field>
+          )}
         </FieldRow>
         <Field label="Instructions from the client" error={problems.instructions}>
           <TextArea value={instructions} onChange={setInstructions} rows={3} disabled={saving} />

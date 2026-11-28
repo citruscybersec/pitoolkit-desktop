@@ -7,6 +7,7 @@ import './evidence.css';
 
 export const feature: FeatureModule = {
   id: 'evidence',
+  section: 'evidence',
   routes: [{ path: '/evidence/:evidenceId', render: (params) => createElement(EvidenceScreen, { evidenceId: params.evidenceId }) }],
   caseTabs: [{ id: 'evidence', label: 'Evidence', order: 60, render: ({ record }) => createElement(EvidenceTab, { record }) }],
 };

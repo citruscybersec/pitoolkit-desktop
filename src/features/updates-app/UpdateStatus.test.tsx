@@ -61,9 +61,9 @@ describe('the row', () => {
 
   it('says the state in words, with a dot that only supports them', () => {
     const cases: [UpdateState, string, string][] = [
-      [{ phase: 'available', update, hidden: false }, 'Update ready', 'green'],
+      [{ phase: 'available', update, hidden: false }, 'Update available', 'green'],
       // "Later" no longer hides anything.
-      [{ phase: 'available', update, hidden: true }, 'Update ready', 'green'],
+      [{ phase: 'available', update, hidden: true }, 'Update available', 'green'],
       [{ phase: 'downloading', update, progress: { downloaded: 40, total: 100 } }, 'Downloading update… 40%', 'green'],
       [{ phase: 'downloading', update, progress: { downloaded: 40, total: null } }, 'Downloading update…', 'green'],
       [{ phase: 'ready', update, hidden: false }, 'Update downloaded', 'green'],
@@ -167,16 +167,16 @@ describe('clicking the row', () => {
   it('opens the dialog; "Later" closes it and the row stays', async () => {
     const store = storeIn({ phase: 'available', update, hidden: false });
     await act(async () => root.render(<UpdateStatus store={store} />));
-    expect(textOf(container)).toBe('Update ready');
+    expect(textOf(container)).toBe('Update available');
 
-    await act(async () => findByText(container, 'button', 'Update ready')!.click());
+    await act(async () => findByText(container, 'button', 'Update available')!.click());
     expect(textOf(container)).toContain('PIToolkit 0.4.0 is available');
 
     await act(async () => findByText(container, 'button', 'Later')!.click());
     expect(store.laters).toBe(1);
     store.setState({ phase: 'available', update, hidden: true });
     await act(async () => undefined);
-    expect(textOf(container)).toBe('Update ready');
+    expect(textOf(container)).toBe('Update available');
   });
 
   it('opens again when Settings asks to show the update after "Later"', async () => {
@@ -192,7 +192,7 @@ describe('clicking the row', () => {
     await act(async () => root.render(<UpdateStatus store={store} />));
     expect(textOf(container)).toBe('');
     await act(async () => store.setState({ phase: 'available', update, hidden: false }));
-    expect(textOf(container)).toBe('Update ready');
+    expect(textOf(container)).toBe('Update available');
   });
 });
 

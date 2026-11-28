@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { ErrorBoundary } from '../../app/ErrorBoundary';
-import { getCaseTabs } from '../../app/registry';
+import { getAllCaseTabs, getCaseTabs } from '../../app/registry';
+import { SectionOffNote } from '../../app/SectionOff';
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { CASE_STATUS_LABELS, getCase, subscribeToCaseChanges, type CaseRecord } from '../../shared/cases';
@@ -9,7 +10,7 @@ import { getContact } from '../../shared/contacts';
 import { Button, Callout, PageHeader, Tabs } from '../../ui';
 import { jurisdictionText, openedText } from './caseRules';
 
-/** `/cases/:caseId` opens the case's first tab. */
+/** `/cases/:caseId` opens the case's first tab whose section is on: Overview. */
 export function CaseRedirect({ caseId }: { caseId: string }) {
   useEffect(() => {
     const first = getCaseTabs()[0];
@@ -83,6 +84,8 @@ export function CaseScreen({ caseId, tabId }: { caseId: string; tabId: string })
   const { record, clientName } = loaded;
   const tabs = getCaseTabs();
   const tab = tabs.find((candidate) => candidate.id === tabId);
+  // A tab of a section that is off: reached from an old link or a step back.
+  const offSection = tab ? undefined : getAllCaseTabs().find((candidate) => candidate.id === tabId)?.section;
   const opened = openedText(record);
   // A case that is not open says so first: it is easy to add work to a closed case without noticing.
   const meta = [
@@ -108,6 +111,8 @@ export function CaseScreen({ caseId, tabId }: { caseId: string; tabId: string })
           <ErrorBoundary key={`${record.id}/${tab.id}`} what={`The ${tab.label} section`}>
             {tab.render({ record })}
           </ErrorBoundary>
+        ) : offSection !== undefined ? (
+          <SectionOffNote section={offSection} />
         ) : (
           <p>
             This case has no section called “{tabId}”.{' '}

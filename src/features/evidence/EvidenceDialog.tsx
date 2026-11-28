@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { Button, Callout, DateTimeInput, Dialog, Field, FieldRow, Select, TextArea, TextInput } from '../../ui';
 import { formatDate } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import {
   createEvidence,
   EVIDENCE_KINDS,
@@ -43,6 +44,8 @@ export function EvidenceDialog({ open, onClose, caseId, item, onSaved }: Props) 
 
   const [sessions, setSessions] = useState<SessionOption[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  // With Surveillance off the link to a session is not offered; a link already made is kept as it is.
+  const surveillance = useSectionOn('surveillance');
   const [titleError, setTitleError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -174,16 +177,18 @@ export function EvidenceDialog({ open, onClose, caseId, item, onSaved }: Props) 
             <TextInput value={source} onChange={setSource} maxLength={TEXT_MAX} />
           </Field>
         </FieldRow>
-        <Field
-          label="Surveillance session"
-          hint={
-            sessionsError !== null
-              ? `The sessions could not be listed. ${sessionsError}`
-              : 'Optional. Link this to one of the case’s surveillance sessions.'
-          }
-        >
-          <Select value={sessionId} onChange={setSessionId} options={sessionOptions} placeholder="Not linked to a session" />
-        </Field>
+        {surveillance && (
+          <Field
+            label="Surveillance session"
+            hint={
+              sessionsError !== null
+                ? `The sessions could not be listed. ${sessionsError}`
+                : 'Optional. Link this to one of the case’s surveillance sessions.'
+            }
+          >
+            <Select value={sessionId} onChange={setSessionId} options={sessionOptions} placeholder="Not linked to a session" />
+          </Field>
+        )}
         {kind === 'site_survey' && (
           <fieldset className="evidence-survey">
             <legend>Site survey</legend>

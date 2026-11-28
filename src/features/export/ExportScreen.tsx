@@ -4,6 +4,7 @@ import { errorMessage } from '../../lib/errors';
 import { openFolder, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { todayIso } from '../../lib/format';
+import { useSectionsOff } from '../../lib/sections';
 import { listCases, type CaseRecord } from '../../shared/cases';
 import { Badge, Button, Callout, Card, DateInput, EmptyState, Field, FieldRow, More, PageHeader, Select, Table } from '../../ui';
 import { runExport, type ExportPlan, type ExportResult, type FileResult, type Progress } from './engine';
@@ -16,6 +17,8 @@ function firstOfMonth(): string {
 }
 
 export function ExportScreen() {
+  // A section that is off is only hidden: its records are still the PI's, and still exported.
+  const off = useSectionsOff();
   const [cases, setCases] = useState<CaseRecord[] | null>(null);
   const [casesError, setCasesError] = useState<string | null>(null);
   const [caseId, setCaseId] = useState('');
@@ -119,6 +122,7 @@ export function ExportScreen() {
         <Card className="export-card">
           <h2>Everything</h2>
           <p>One file for each kind of record: cases, contacts, tasks, service, surveillance, evidence, billing and more.</p>
+          {off.size > 0 && <p className="hint">Records in sections you turned off are included too.</p>}
           <div className="actions">
             <Button
               variant="primary"
@@ -173,39 +177,41 @@ export function ExportScreen() {
           </div>
         </Card>
 
-        <Card className="export-card">
-          <h2>Billing for a date range</h2>
-          <p>
-            Time, expenses, service fees and invoices between two dates, for your accountant.
-            <More label="More about the dates">
-              Both days are included. Time and expenses are chosen by their date, service fees by the day the papers
-              were served (or the job was added, if they have not been served), and invoices by the date they were
-              issued.
-            </More>
-          </p>
-          <div className="export-dates">
-            <FieldRow>
-              <Field label="From">
-                <DateInput value={from} onChange={setFrom} disabled={busy} />
-              </Field>
-              <Field label="To">
-                <DateInput value={to} onChange={setTo} disabled={busy} />
-              </Field>
-            </FieldRow>
-          </div>
-          {rangeProblem !== null && <p className="problem">{rangeProblem}</p>}
-          <div className="actions">
-            <Button
-              variant="primary"
-              disabled={busy || rangeProblem !== null}
-              busy={running?.plan === 'billing'}
-              busyLabel={progressText}
-              onClick={() => void start({ type: 'billing', from, to }, 'Billing')}
-            >
-              Export billing…
-            </Button>
-          </div>
-        </Card>
+        {!off.has('billing') && (
+          <Card className="export-card">
+            <h2>Billing for a date range</h2>
+            <p>
+              Time, expenses, service fees and invoices between two dates, for your accountant.
+              <More label="More about the dates">
+                Both days are included. Time and expenses are chosen by their date, service fees by the day the papers
+                were served (or the job was added, if they have not been served), and invoices by the date they were
+                issued.
+              </More>
+            </p>
+            <div className="export-dates">
+              <FieldRow>
+                <Field label="From">
+                  <DateInput value={from} onChange={setFrom} disabled={busy} />
+                </Field>
+                <Field label="To">
+                  <DateInput value={to} onChange={setTo} disabled={busy} />
+                </Field>
+              </FieldRow>
+            </div>
+            {rangeProblem !== null && <p className="problem">{rangeProblem}</p>}
+            <div className="actions">
+              <Button
+                variant="primary"
+                disabled={busy || rangeProblem !== null}
+                busy={running?.plan === 'billing'}
+                busyLabel={progressText}
+                onClick={() => void start({ type: 'billing', from, to }, 'Billing')}
+              >
+                Export billing…
+              </Button>
+            </div>
+          </Card>
+        )}
       </div>
 
       {result !== null && (
@@ -237,8 +243,8 @@ export function ExportScreen() {
       {result === null && !busy && (
         <div className="export-empty">
           <EmptyState title="Nothing exported yet">
-            Choose one of the three exports above. You pick a folder, and the export makes a new folder inside it with
-            the files and a README that explains them.
+            Choose one of the {off.has('billing') ? 'two' : 'three'} exports above. You pick a folder, and the export
+            makes a new folder inside it with the files and a README that explains them.
           </EmptyState>
         </div>
       )}

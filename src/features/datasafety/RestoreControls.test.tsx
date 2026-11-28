@@ -4,6 +4,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findByText, installTestDom, textOf, type TestElement, type TestWindow } from '../../app/testDom';
@@ -21,7 +22,7 @@ vi.mock('../../lib/files', async (importOriginal) => ({
   restartApp: () => (state.restartFails ? Promise.reject(new Error('The restart was refused.')) : Promise.resolve()),
 }));
 
-const { PendingRestore } = await import('./RestoreControls');
+const { PendingRestore, RestoreControls } = await import('./RestoreControls');
 
 let dom: { win: TestWindow; remove: () => void };
 let container: TestElement;
@@ -84,5 +85,15 @@ describe('a restore waiting for the next start', () => {
     await act(async () => root.render(<PendingRestore />));
     await settle();
     expect(textOf(container)).toBe('');
+  });
+});
+
+describe('the Restore part of Settings › Backup', () => {
+  it('links to the guide to moving to a new computer, beside the Restore button', () => {
+    const html = renderToStaticMarkup(<RestoreControls />);
+    const actions = /<div class="actions">(.*?)<\/div>/.exec(html)?.[1] ?? '';
+    expect(actions).toContain('Restore from a backup…');
+    expect(actions).toContain('href="#/settings/moving-to-a-new-computer"');
+    expect(actions).toContain('Moving to a new computer?');
   });
 });

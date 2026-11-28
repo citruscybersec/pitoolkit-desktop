@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMinutes, formatMoney } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_HOURLY_RATE_CENTS, getIntegerSetting } from '../../lib/settings';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, ButtonLink, Callout, Card, ConfirmDialog, EmptyState, Table } from '../../ui';
@@ -52,6 +53,7 @@ export function BillingTab({ record }: { record: CaseRecord }) {
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const [picking, setPicking] = useState(false);
   const [report, setReport] = useState<CreateInvoiceResult | null>(null);
+  const service = useSectionOn('service');
 
   const load = useCallback(async () => {
     try {
@@ -107,6 +109,9 @@ export function BillingTab({ record }: { record: CaseRecord }) {
     data.expenses.filter((expense) => expense.billable && expense.invoiceId === null).length +
     data.fees.filter((fee) => fee.invoiceId === null && fee.status !== 'cancelled').length;
   const unbilledCents = totals.unbilledTimeCents + totals.unbilledExpenseCents + totals.unbilledServiceCents;
+  // Service fees come from service jobs. With Service off, a case with none does not mention them; fees already
+  // recorded still show, because they are money to bill or already billed.
+  const showFees = service || data.fees.length > 0;
 
   return (
     <div className="billing-tab">
@@ -120,7 +125,7 @@ export function BillingTab({ record }: { record: CaseRecord }) {
         <dl className="billing-stats">
           <Stat label="Time not invoiced yet" value={formatMoney(totals.unbilledTimeCents)} detail={formatMinutes(totals.unbilledMinutes)} />
           <Stat label="Expenses not invoiced yet" value={formatMoney(totals.unbilledExpenseCents)} />
-          <Stat label="Service fees not invoiced yet" value={formatMoney(totals.unbilledServiceCents)} />
+          {showFees && <Stat label="Service fees not invoiced yet" value={formatMoney(totals.unbilledServiceCents)} />}
           <Stat label="On draft invoices" value={formatMoney(totals.draftCents)} />
           <Stat
             label="Invoiced"
@@ -217,38 +222,42 @@ export function BillingTab({ record }: { record: CaseRecord }) {
         )}
       </div>
 
-      <div className="section-header">
-        <h2>Service fees</h2>
-      </div>
-      <div className="billing-section">
-        {data.fees.length === 0 ? (
-          <EmptyState title="No service fees">
-            Each service job with a flat fee appears here, ready to bill. Add service jobs and their fees on the Service tab.
-          </EmptyState>
-        ) : (
-          <Table
-            caption="Service fees"
-            rows={data.fees}
-            rowKey={(fee) => fee.id}
-            columns={[
-              { key: 'who', header: 'Recipient', className: 'billing-wrap', render: (fee) => fee.recipientName },
-              { key: 'status', className: 'col-fit', header: 'Status', render: (fee) => SERVICE_STATUS_LABELS[fee.status] ?? fee.status },
-              { key: 'fee', header: 'Fee', numeric: true, render: (fee) => formatMoney(fee.feeCents) },
-              {
-                key: 'billed',
-                className: 'col-fit',
-                header: 'Invoice',
-                render: (fee) =>
-                  fee.status === 'cancelled' && fee.invoiceId === null ? (
-                    <span className="muted">Not billable: the job was cancelled</span>
-                  ) : (
-                    <ItemBillingCell item={fee} />
-                  ),
-              },
-            ]}
-          />
-        )}
-      </div>
+      {showFees && (
+        <>
+          <div className="section-header">
+            <h2>Service fees</h2>
+          </div>
+          <div className="billing-section">
+            {data.fees.length === 0 ? (
+              <EmptyState title="No service fees">
+                Each service job with a flat fee appears here, ready to bill. Add service jobs and their fees on the Service tab.
+              </EmptyState>
+            ) : (
+              <Table
+                caption="Service fees"
+                rows={data.fees}
+                rowKey={(fee) => fee.id}
+                columns={[
+                  { key: 'who', header: 'Recipient', className: 'billing-wrap', render: (fee) => fee.recipientName },
+                  { key: 'status', className: 'col-fit', header: 'Status', render: (fee) => SERVICE_STATUS_LABELS[fee.status] ?? fee.status },
+                  { key: 'fee', header: 'Fee', numeric: true, render: (fee) => formatMoney(fee.feeCents) },
+                  {
+                    key: 'billed',
+                    className: 'col-fit',
+                    header: 'Invoice',
+                    render: (fee) =>
+                      fee.status === 'cancelled' && fee.invoiceId === null ? (
+                        <span className="muted">Not billable: the job was cancelled</span>
+                      ) : (
+                        <ItemBillingCell item={fee} />
+                      ),
+                  },
+                ]}
+              />
+            )}
+          </div>
+        </>
+      )}
 
       <div className="section-header">
         <h2>Invoices</h2>
