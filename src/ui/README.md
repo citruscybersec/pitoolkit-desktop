@@ -13,7 +13,7 @@ Rules that apply to all of them:
 - Everything works by keyboard. The components handle this; do not add mouse-only behaviour around them.
 - Feature styles go in `src/features/<id>/<id>.css` with class names that start with the feature id. Use the CSS variables in `src/styles.css`. No new colours or fonts.
 
-Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
+Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [Switch](#switch) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
 
 ---
 
@@ -305,6 +305,24 @@ All inputs are controlled and their `onChange` receives the **value**, not the e
 </form>
 ```
 
+## Switch
+
+An on/off switch for a choice that applies at once, with no Save button: its name, one line of description under it, and the switch on the right with the word `On` or `Off` beside it. Underneath it is a real checkbox with `role="switch"`, labelled by the name and described by the line, so Tab reaches it, Space turns it on and off, and screen readers say whether it is on. Not inside `Field`. For a choice saved with a form, use `Checkbox`.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `label` | `ReactNode` | Required. The name of what it switches. |
+| `checked` | `boolean` | Required. |
+| `onChange` | `(checked: boolean) => void` | Required. Receives the new value. |
+| `hint` | `ReactNode` | One line under the name. |
+| everything else | | Passed to the `<input>` (`disabled`, `aria-*`, …). |
+
+```tsx
+<Switch label="Billing" hint="Time, expenses, service fees and invoices." checked={on} onChange={(next) => void change(next)} />
+```
+
+It always shows `checked`. If the change fails, keep the old value and say what happened in a warning `Callout` beside it.
+
 ## DropZone
 
 An area that accepts files dragged from Outlook or File Explorer. It copies the drop's data at once (the browser empties it when the event ends) and hands you a snapshot. Always offer a button alternative inside it.
@@ -447,10 +465,11 @@ From `src/styles.css`, for the few things that are not components:
 | File | What it gives you |
 | --- | --- |
 | `src/app/router.ts` | `Link` (`to` a route path), `navigate(path, { replace? })` (use `replace` after a delete, or after a form creates a record, so back does not return to the gone record or the empty form), `useRoute()` (`{ path, query }`), `matchPath(pattern, path)`. Routes are hash routes such as `/contacts/:id`. |
-| `src/app/registry.ts` | `collectCalendarEvents(from, to)`, `loadCalendarEvents(from, to)` (also says which features failed), `runCaseFileSavedHooks(ctx)`, `runAppStartHooks()`, and `getNavItems()`, `getRoutes()`, `getCaseTabs()`, `getCaseListActions()`, `getFeatures()`. Read lazily, so importing this file from your feature is safe. |
+| `src/app/registry.ts` | `collectCalendarEvents(from, to)`, `loadCalendarEvents(from, to)` (also says which features failed), `runCaseFileSavedHooks(ctx)`, `runAppStartHooks()`, and `getNavItems()`, `getRoutes()`, `getCaseTabs()`, `getAllCaseTabs()`, `getCaseListActions()`, `getFeatures()`. Each leaves out what belongs to a section that is off, except `getRoutes()` and `getAllCaseTabs()`, which mark it with `section`. Read lazily, so importing this file from your feature is safe. |
 | `src/lib/db.ts` | `getDb()`, `Db`, `DbError`, `isUniqueViolation(error)`, `isForeignKeyViolation(error)`, `isCheckViolation(error)`. |
 | `src/lib/files.ts` | `pickFolder`, `pickFiles`, `createCaseFolder`, `folderExists`, `saveDroppedFile`, `copyFilesIntoCase`, `listCaseFiles`, `openFolder`, `openFile` (says `'opened'`, `'askFirst'` or `'refused'`), `readFile` (up to 150 MB), `caseFilePath(folder, name)`; types `SavedFile`, `FileEntry`, `OpenOutcome`. To open a case file from a screen, use `useCaseFileOpener` instead of `openFile`. |
 | `src/lib/drop.ts` | `saveDrop`, `DropSnapshot`, `DropReport`, `savedCount`, `reportText`. |
+| `src/lib/sections.ts` | The sections a PI can switch off: `SECTIONS` (id, name, description, in Settings' order), `isSectionOn(id)`, `useSectionOn(id)` and `useSectionsOff()` for a component, `setSectionOn(id, on)`, `subscribeToSections(listener)`. A feature declares its section with `section` in its `FeatureModule`; the shell then hides it while it is off. A screen that offers something from another section (a button, a list) checks `useSectionOn` and leaves it out. |
 | `src/lib/settings.ts` | `getSetting(key)`, `setSetting(key, value)`, `getIntegerSetting(key, fallback)`, and the key constants (`INVESTIGATOR_NAME`, `DEFAULT_HOURLY_RATE_CENTS`, …). |
 | `src/lib/format.ts` | `formatMoney`, `parseMoney`, `formatMinutes`, `formatDate`, `formatDateTime`, `formatTime`, `formatDatabaseDate`, `formatBytes`, `formatTimestamp`, `todayIso`, `nowLocalIso`. |
 | `src/lib/errors.ts` | `errorMessage(error)`: whatever was thrown, as text to show. |
