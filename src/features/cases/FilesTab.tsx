@@ -4,10 +4,11 @@ import { runCaseFileSavedHooks } from '../../app/registry';
 import { reportText, saveDrop, savedCount, type DropReport, type DropSnapshot } from '../../lib/drop';
 import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
-import { copyFilesIntoCase, createSubfolder, listCaseFiles, pickFiles, type FileEntry } from '../../lib/files';
+import { copyFilesIntoCase, createSubfolder, folderExists, listCaseFiles, pickFiles, type FileEntry } from '../../lib/files';
 import { formatBytes, formatTimestamp } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
 import type { CaseRecord } from '../../shared/cases';
+import { FolderOffline, saysUnreachable } from '../../shared/FolderOffline';
 import { Button, Callout, Dialog, DropZone, Field, Table, TextInput, type TableColumn } from '../../ui';
 import {
   crumbs,
@@ -42,6 +43,8 @@ export function FilesTab({ record }: { record: CaseRecord }) {
   const [segments, setSegments] = useState<string[]>(() => rememberedPlace(caseId, caseFolder));
   const [files, setFiles] = useState<FileEntry[] | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  // The case folder itself cannot be reached (not just a subfolder gone).
+  const [offline, setOffline] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<DropReport | null>(null);
@@ -66,12 +69,18 @@ export function FilesTab({ record }: { record: CaseRecord }) {
       if (mine !== asked.current) return;
       setFiles(listed);
       setFolderError(null);
+      setOffline(false);
     } catch (error) {
+      const message = errorMessage(error);
+      // Inside a subfolder, the subfolder may simply have been renamed: ask about the case folder itself.
+      const caseFolderGone =
+        saysUnreachable(message) && (current === caseFolder || !(await folderExists(caseFolder)));
       if (mine !== asked.current) return;
       setFiles(null);
-      setFolderError(errorMessage(error));
+      setFolderError(message);
+      setOffline(caseFolderGone);
     }
-  }, [current]);
+  }, [current, caseFolder]);
 
   // Files saved into the folder from Outlook or File Explorer show up when
   // the PI comes back to this window.
@@ -183,7 +192,13 @@ export function FilesTab({ record }: { record: CaseRecord }) {
     <>
       <CaseFolderCard caseId={caseId} folder={caseFolder} />
 
-      {folderError !== null && (
+      {folderError !== null && offline && (
+        <FolderOffline folder={caseFolder} onRetry={refresh}>
+          <p>Files cannot be opened or added until it is back.</p>
+        </FolderOffline>
+      )}
+
+      {folderError !== null && !offline && (
         <Callout
           tone="warning"
           action={

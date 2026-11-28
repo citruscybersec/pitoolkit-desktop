@@ -6,6 +6,7 @@ import { errorMessage } from '../../lib/errors';
 import { listCaseFilesDeep, type FileEntry } from '../../lib/files';
 import { formatBytes } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
+import { FolderOffline, saysUnreachable } from '../../shared/FolderOffline';
 import { Badge, Button, Callout, Checkbox, ConfirmDialog, Dialog, DropZone, Table } from '../../ui';
 import { findMissingFiles, linkFiles, linkableFiles, listLinkedFiles, unlinkFile, type LinkResult } from './repo';
 
@@ -166,7 +167,12 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
         or moves a file.
       </p>
 
-      {folderError !== null && (
+      {folderError !== null && saysUnreachable(folderError) && (
+        <FolderOffline folder={folderPath} onRetry={loadFolder}>
+          <p>Files cannot be added or checked until it is back. The item’s details are unaffected.</p>
+        </FolderOffline>
+      )}
+      {folderError !== null && !saysUnreachable(folderError) && (
         <Callout tone="warning" action={<Button onClick={() => void loadFolder()}>Check again</Button>}>
           <p>
             The case folder could not be read, so files cannot be added or checked right now. The item’s details are
