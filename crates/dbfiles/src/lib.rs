@@ -44,7 +44,7 @@ pub use convert::{
     delete_unencrypted_copies, records_encrypted_on_disk, stage_decryption, stage_encryption, stage_restore_converted,
     unencrypted_copies,
 };
-pub use encryption::{open_records_pool, sqlcipher_version, SqlitePool};
+pub use encryption::{open_plain_pool, open_records_pool, sqlcipher_version, SqlitePool};
 pub use key::RecordsKey;
 pub use schema::Schema;
 

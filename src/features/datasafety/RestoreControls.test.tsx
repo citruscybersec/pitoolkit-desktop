@@ -22,7 +22,7 @@ vi.mock('../../lib/files', async (importOriginal) => ({
   restartApp: () => (state.restartFails ? Promise.reject(new Error('The restart was refused.')) : Promise.resolve()),
 }));
 
-const { PendingRestore, RestoreControls } = await import('./RestoreControls');
+const { keptAtMs, keptKindLabel, PendingRestore, RestoreControls } = await import('./RestoreControls');
 
 let dom: { win: TestWindow; remove: () => void };
 let container: TestElement;
@@ -95,5 +95,28 @@ describe('the Restore part of Settings › Backup', () => {
     expect(actions).toContain('Restore from a backup…');
     expect(actions).toContain('href="#/settings/moving-to-a-new-computer"');
     expect(actions).toContain('Moving to a new computer?');
+  });
+});
+
+describe('kept files', () => {
+  const file = (fileName: string, more: object = {}) => ({ fileName, path: `C:\\Data\\${fileName}`, modifiedMs: 0, size: 1, ...more });
+
+  it('are named by what they are, not by their file name', () => {
+    expect(keptKindLabel(file('pitoolkit-before-restore-20261127-140507.db'))).toBe('Records before a restore');
+    expect(keptKindLabel(file('pitoolkit-before-restore-20261127-140507.db', { kind: 'beforeRestore', encrypted: true }))).toBe(
+      'Records before a restore (protected)',
+    );
+    expect(keptKindLabel(file('pitoolkit-before-encryption-20261128-101500.db', { kind: 'beforeProtection' }))).toBe(
+      'Unprotected copy from before the password',
+    );
+    expect(keptKindLabel(file('pitoolkit-locked-20261128-101500.db', { kind: 'setAside' }))).toBe('Locked records, set aside');
+  });
+
+  it('have their date read from the name, whatever kept them', () => {
+    const when = new Date(2026, 10, 28, 10, 15, 0).getTime();
+    expect(keptAtMs('pitoolkit-before-encryption-20261128-101500.db')).toBe(when);
+    expect(keptAtMs('pitoolkit-locked-20261128-101500-2.db')).toBe(when);
+    expect(keptAtMs('pitoolkit-before-restore-20261128-101500.db')).toBe(when);
+    expect(keptAtMs('pitoolkit-locked-20261128-101500.db.key')).toBe(0);
   });
 });

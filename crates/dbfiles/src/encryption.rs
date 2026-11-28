@@ -120,3 +120,17 @@ pub async fn open_records_pool(
     }
     Ok(pool)
 }
+
+/// Opens plain records as the SQL plugin does (`sqlite:` and the path, with
+/// sqlx's own settings), for the shell to hand back to the plugin after it
+/// closed them to hold writes and the change it was holding them for failed.
+/// The file must already be there: nothing is made or migrated here.
+pub async fn open_plain_pool(path: &Path) -> Result<SqlitePool, String> {
+    if !crate::check::is_plain_sqlite(path) {
+        return Err("The records file is not a plain records file, so it was not opened. Nothing was changed.".into());
+    }
+    SqlitePoolOptions::new()
+        .connect_with(SqliteConnectOptions::new().filename(path))
+        .await
+        .map_err(|e| format!("The records could not be opened ({e})."))
+}

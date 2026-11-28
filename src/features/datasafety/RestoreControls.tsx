@@ -30,10 +30,22 @@ import { versionInWords } from './startup';
 
 /** `pitoolkit-before-restore-20261127-140507.db` → that local time in milliseconds, or 0. */
 export function keptAtMs(fileName: string): number {
-  const match = /^pitoolkit-before-restore-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?\.db$/.exec(fileName);
+  const match = /^pitoolkit-(?:before-restore|before-encryption|locked)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?\.db$/.exec(fileName);
   if (!match) return 0;
   const [y, mo, d, h, mi, s] = match.slice(1).map(Number);
   return new Date(y, mo - 1, d, h, mi, s).getTime();
+}
+
+/** What a kept file is, in words, rather than its file name (which is behind "Open folder"). */
+export function keptKindLabel(file: KeptDatabase): string {
+  switch (file.kind) {
+    case 'beforeProtection':
+      return 'Unprotected copy from before the password';
+    case 'setAside':
+      return 'Locked records, set aside';
+    default:
+      return file.encrypted ? 'Records before a restore (protected)' : 'Records before a restore';
+  }
 }
 
 /** How long to wait for the restart before saying it did not happen. */
@@ -377,7 +389,7 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
               header: 'Kept',
               render: (file) => formatTimestamp(keptAtMs(file.fileName)) || file.fileName,
             },
-            { key: 'name', header: 'File', className: 'datasafety-file', render: (file) => <span className="path">{file.fileName}</span> },
+            { key: 'kind', header: 'What it is', render: (file) => keptKindLabel(file) },
             { key: 'size', header: 'Size', numeric: true, render: (file) => formatBytes(file.size) },
             {
               key: 'action',

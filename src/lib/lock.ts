@@ -207,6 +207,33 @@ export function startAgain(): Promise<LockResult<never>> {
 }
 
 /**
+ * "Back up now" while protected: writes the records' key file beside the
+ * backup about to be made at `path` (`<path>.key`), so the password opens
+ * the backup on another PC. Answers `false`, writing nothing, when the
+ * records are not protected, and always in preview.
+ */
+export async function writeBackupKeyFile(path: string): Promise<boolean> {
+  if (!insideApp) return false;
+  try {
+    const written = (await invoke<unknown>('write_backup_key_file', { path })) === true;
+    if (written) log.info('Key file written beside a backup');
+    return written;
+  } catch (error) {
+    throw failure('writeBackupKeyFile', error, []);
+  }
+}
+
+/** Removes the key file written for a backup that then could not be made. Never throws. */
+export async function removeBackupKeyFile(path: string): Promise<void> {
+  if (!insideApp) return;
+  try {
+    await invoke('remove_backup_key_file', { path });
+  } catch {
+    log.warn('A backup key file could not be removed');
+  }
+}
+
+/**
  * Restarts the app to finish turning protection on or off. Inside the app it
  * closes and opens again; in preview the screens start again from the
  * beginning, with what is in memory.
@@ -583,8 +610,8 @@ const preview = (() => {
         Object.assign(m, { on: false, password: '', key: null, keptCopy: false, justSwitched: 'off' });
       } else if (next?.switchTo === 'started-again') {
         Object.assign(m, { on: false, password: '', key: null, keyFile: 'ok', keptCopy: false, justSwitched: 'started-again' });
-        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`);
-        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.key.json`);
+        // Its key file is kept beside it, under the same name with `.key`.
+        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`, 'setAside');
       }
       m.unlocked = false;
     },

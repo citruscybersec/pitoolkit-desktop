@@ -636,6 +636,14 @@ fn a_backup_made_while_protected_carries_its_key_file_and_restores() {
     assert!(error.is_err());
     assert_eq!(folder.names().len(), 2);
 
+    // "Back up now" (VACUUM INTO through the plugin) writes the key file
+    // first, and removes it again if the copy could not be made.
+    let later = folder.join("pitoolkit-backup-later.db");
+    write_backup_key_file(&dir.0, &later).unwrap();
+    assert!(write_backup_key_file(&dir.0, &later).is_err(), "never written over");
+    remove_backup_key_file(&dir.0, &later);
+    assert_eq!(folder.names().len(), 2);
+
     // Without a password, a backup is exactly as before: no key file.
     let plain_dir = TempFolder::new("backup-plain");
     plain_records(&plain_dir);
@@ -733,4 +741,35 @@ fn no_password_and_no_part_of_a_key_reaches_a_log_line_or_a_message() {
             assert!(!all.contains(&text[start..start + 8]), "part of the key was found in: {all}");
         }
     }
+}
+
+#[test]
+fn answers_have_the_shapes_the_screens_read() {
+    let json = |r: Result<Reply, String>| serde_json::to_value(r.unwrap()).unwrap();
+    assert_eq!(json(reply(Ok(()), |()| Reply::ok())), serde_json::json!({ "ok": true }));
+    assert_eq!(
+        json(reply::<()>(Err(Refused::Problem(Problem::NotForTheseRecords)), |()| Reply::ok())),
+        serde_json::json!({ "ok": false, "problem": "not-for-these-records" })
+    );
+    for (problem, word) in [
+        (Problem::WrongPassword, "wrong-password"),
+        (Problem::NotARecoveryKey, "not-a-recovery-key"),
+        (Problem::PasswordTooShort, "password-too-short"),
+        (Problem::GroupsDoNotMatch, "groups-do-not-match"),
+        (Problem::RecordsNotOpen, "records-not-open"),
+    ] {
+        assert_eq!(serde_json::to_value(problem).unwrap(), serde_json::json!(word));
+    }
+    assert_eq!(reply::<()>(Err(Refused::Failed("The disk is full.".into())), |()| Reply::ok()).unwrap_err(), "The disk is full.");
+    let prepared = prepare(PASSWORD, DATE).unwrap();
+    let key = json(Ok(Reply::key(prepared.recovery_key())));
+    assert_eq!(key["ok"], true);
+    assert_eq!(key["key"]["groups"].as_array().unwrap().len(), 16);
+    assert!(key["key"]["groups"].as_array().unwrap().iter().all(|g| g.as_str().unwrap().len() == 4));
+    assert_eq!(key["key"]["date"], DATE);
+    assert_eq!(key["key"]["keyId"].as_str().unwrap().len(), 19);
+    let state = LockState { state: "locked", key_id: Some("F35F-A2ED-BC3B-8D60".into()), key_file: Some(KeyFileState::Missing), just_switched: None };
+    assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "locked", "keyId": "F35F-A2ED-BC3B-8D60", "keyFile": "missing" }));
+    let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain) };
+    assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "off", "justSwitched": "started-again" }));
 }

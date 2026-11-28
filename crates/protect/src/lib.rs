@@ -154,6 +154,53 @@ impl From<String> for Refused {
 
 pub type Done<T> = Result<T, Refused>;
 
+/// An answer to the screens, in the shape `src/lib/lock.ts` reads:
+/// `{ ok: true }`, `{ ok: true, key }` or `{ ok: false, problem }`.
+#[derive(Debug, Serialize)]
+pub struct Reply {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Problem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<RecoveryKeyView>,
+}
+
+impl Reply {
+    pub fn ok() -> Reply {
+        Reply { ok: true, problem: None, key: None }
+    }
+    pub fn problem(problem: Problem) -> Reply {
+        Reply { ok: false, problem: Some(problem), key: None }
+    }
+    pub fn key(key: RecoveryKeyView) -> Reply {
+        Reply { ok: true, problem: None, key: Some(key) }
+    }
+}
+
+/// A step's result as the shell answers the screens: an expected problem is
+/// an answer; a failure is an error with its message.
+pub fn reply<T>(done: Done<T>, ok: impl FnOnce(T) -> Reply) -> Result<Reply, String> {
+    match done {
+        Ok(value) => Ok(ok(value)),
+        Err(Refused::Problem(problem)) => Ok(Reply::problem(problem)),
+        Err(Refused::Failed(message)) => Err(message),
+    }
+}
+
+/// The answer to `lock_state`, in the shape `src/lib/lock.ts` reads.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LockState {
+    /// `off`, `locked` or `unlocked`.
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_file: Option<KeyFileState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub just_switched: Option<Switched>,
+}
+
 /// The recovery key as it is shown and printed. Its groups are wiped when
 /// it is dropped, and `{:?}` does not show them.
 #[derive(Clone, Serialize)]
@@ -893,10 +940,7 @@ pub(crate) fn back_up_with(
             dbfiles::COMPANION_KEY_SUFFIX
         ));
     }
-    let file = keyfile::read(&key_path(dir)).map_err(|e| format!("{e} Nothing was copied."))?;
-    keyfile::write(&companion, &file).map_err(|e| {
-        format!("The backup's key file could not be written ({e}). If the folder is on a network drive, check that the drive is connected. Nothing was copied.")
-    })?;
+    write_backup_key_file(dir, &folder.join(file_name)).map_err(|e| format!("{e} Nothing was copied."))?;
     let copied = hook(Point::BackupKeyWritten)
         .map_err(|e| format!("The backup could not be written ({e}). Nothing was copied."))
         .and_then(|()| dbfiles::copy_database_to_folder(dir, folder, file_name, schema, Some(key)));
@@ -904,6 +948,32 @@ pub(crate) fn back_up_with(
         let _ = fs::remove_file(&companion);
     }
     copied
+}
+
+/// Writes the key file beside a backup about to be made at `backup`
+/// (`<backup>.key`): a copy of the records' key file, so the same password
+/// opens the backup. Refuses if anything is already there.
+pub fn write_backup_key_file(dir: &Path, backup: &Path) -> Result<(), String> {
+    let companion = companion_of(backup);
+    if companion.symlink_metadata().is_ok() {
+        return Err("A key file for a backup of that name is already in the folder.".into());
+    }
+    let file = keyfile::read(&key_path(dir)).map_err(|e| e.to_string())?;
+    keyfile::write(&companion, &file).map_err(|e| {
+        format!("The backup's key file could not be written ({e}). If the folder is on a network drive, check that the drive is connected.")
+    })?;
+    info!("Key file written beside a backup.");
+    Ok(())
+}
+
+/// Removes the key file written by `write_backup_key_file` when the backup
+/// itself could not be made. Only a key file for these records is removed.
+pub fn remove_backup_key_file(dir: &Path, backup: &Path) {
+    let companion = companion_of(backup);
+    let ours = keyfile::read(&key_path(dir)).ok().map(|f| f.key_id());
+    if ours.is_some() && keyfile::read(&companion).ok().map(|f| f.key_id()) == ours && !has_content(backup) {
+        let _ = fs::remove_file(&companion);
+    }
 }
 
 /// What restoring `source` would take, before anything is copied.

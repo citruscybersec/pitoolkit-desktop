@@ -119,7 +119,7 @@ export const WORDS = {
   },
   deleteCopy: {
     title: 'Delete the unprotected copy?',
-    body: 'The copy of your records from before you set a password is deleted. Your protected records are not touched.',
+    body: 'The unprotected copies of your records kept on this PC are deleted: the one from before you set a password, and any kept by an earlier restore. Your protected records are not touched.',
     confirm: 'Delete the copy',
     notYet: 'The copy can be deleted once your protected records have opened. Try again from Settings.',
   },

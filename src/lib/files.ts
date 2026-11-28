@@ -355,12 +355,21 @@ export interface DatabaseInfo {
   invoices: number;
 }
 
-/** A database moved aside by a restore. */
+/** Why a kept database was kept. */
+export type KeptKind = 'beforeRestore' | 'beforeProtection' | 'setAside';
+
+/** A database moved aside by a restore, by setting a password, or by starting again. */
 export interface KeptDatabase {
   fileName: string;
   path: string;
   modifiedMs: number;
   size: number;
+  /** Missing from versions before the password: then `beforeRestore`. */
+  kind?: KeptKind;
+  /** Protected by a password (it does not start like plain SQLite). */
+  encrypted?: boolean;
+  /** A key file is kept beside it. */
+  hasKeyFile?: boolean;
 }
 
 /**
@@ -714,10 +723,18 @@ const previewSetAside: KeptDatabase[] = [];
  * Preview only: lists a file as kept, as the shell does for records it sets
  * aside (starting again without locked records). Does nothing inside the app.
  */
-export function addPreviewKeptDatabase(fileName: string): void {
+export function addPreviewKeptDatabase(fileName: string, kind: KeptKind = 'setAside'): void {
   if (insideApp) return;
   const folder = 'C:\\Users\\Preview\\AppData\\Roaming\\com.pitoolkit.desktop';
-  previewSetAside.unshift({ fileName, path: `${folder}\\${fileName}`, modifiedMs: Date.now(), size: 262_144 });
+  previewSetAside.unshift({
+    fileName,
+    path: `${folder}\\${fileName}`,
+    modifiedMs: Date.now(),
+    size: 262_144,
+    kind,
+    encrypted: kind === 'setAside',
+    hasKeyFile: kind === 'setAside',
+  });
 }
 
 /** Preview's stand-ins for the database-file calls. */

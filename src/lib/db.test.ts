@@ -134,3 +134,11 @@ describe('the in-memory database', () => {
     expect(await db.select('SELECT * FROM tasks')).toEqual([]);
   });
 });
+
+describe('heldMessage', () => {
+  it('says plainly that the app waits to restart when the shell has closed the records', async () => {
+    const { heldMessage } = await import('./db');
+    expect(heldMessage('database sqlite:pitoolkit.db not loaded')).toMatch(/waiting to restart.*nothing was saved/);
+    expect(heldMessage(new Error('UNIQUE constraint failed: cases.id'))).toBe('UNIQUE constraint failed: cases.id');
+  });
+});

@@ -355,7 +355,8 @@ describe('the unlock screen', () => {
     expect(showsShell()).toBe(true);
     win.setHash('#/settings');
     await settle();
-    expect(text()).toMatch(/pitoolkit-locked-\d{8}-\d{6}\.db/);
+    // Listed by what it is and when, not by its file name.
+    expect(text()).toContain('Locked records, set aside');
     expect(text()).toContain('Set a password…');
     expectNothingLogged(['a forgotten password', 'abcd'.repeat(16), 'ABCD'.repeat(16)]);
   });

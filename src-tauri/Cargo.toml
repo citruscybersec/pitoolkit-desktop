@@ -21,9 +21,18 @@ tauri-plugin-log = "2"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 casefiles = { path = "../crates/casefiles" }
 dbfiles = { path = "../crates/dbfiles" }
+# The optional password's steps, over dbfiles and the key file crate.
+protect = { path = "../crates/protect" }
 serde = { version = "1", features = ["derive"] }
 # Already used by tauri; `generate_context!` needs it by name once tauri.conf.json has a `plugins` section.
 serde_json = "1"
+
+# Argon2 turns the password into a key. Unoptimised, as in a development
+# build, one unlock takes several seconds, so its two crates are always optimised.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 # Keep the installed app small.
@@ -39,3 +48,9 @@ tauri-plugin-single-instance = "2"
 # In-app updates. Without its "zip" feature: the update is the plain setup .exe,
 # not a zipped one, so the zip, tar and flate2 crates are not needed.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+
+[target.'cfg(windows)'.dependencies]
+# Already used by wry, the webview Tauri drives: named here only to turn off
+# WebView2's offer to save a password (see `no_password_saving` in lib.rs).
+webview2-com = "0.39"
+windows-core = "0.62"

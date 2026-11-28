@@ -3,8 +3,10 @@
 //! the `dbfiles` crate (restore, start-up checks). Those crates hold the real
 //! logic and its tests.
 //!
-//! The records may be encrypted (see `records.rs`). Plain records, which
-//! every install has today, are opened by the SQL plugin as they always were.
+//! The records may be protected by an optional password (see `records.rs`,
+//! and the `protect` crate for the steps). Plain records, which every
+//! install without a password has, are opened by the SQL plugin as they
+//! always were.
 //!
 //! It also keeps the log file (see "Logging" below and in AGENTS.md), and
 //! registers the updater (the screens check for, download and install an
@@ -130,9 +132,10 @@ struct RestoreReport(Mutex<Option<RestoreOutcome>>);
 
 /// Applies a restore staged before the last restart. It runs while the app
 /// is being built, before any window exists, so before the screens can ask
-/// the SQL plugin to open the database. It also decides whether the records
-/// need a key (`records::RecordsLock`). Encrypted records cannot be checked
-/// before they are unlocked, so a restore waiting beside them is applied by
+/// the SQL plugin to open the database. First it puts right a change to
+/// the password that stopped part-way and decides whether the records need
+/// a key (`protect::start_up`). Encrypted records cannot be checked before
+/// they are unlocked, so a restore waiting beside them is applied by
 /// `records::open_with_key` instead.
 fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("restore-on-start")
@@ -141,14 +144,17 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
             if folder.is_err() {
                 log::error!("The app's data folder could not be found, so no waiting restore could be looked for.");
             }
-            let lock = folder.as_deref().map_or(records::RecordsLock::NoKeyNeeded, records::RecordsLock::from_disk);
-            if lock.is_locked() {
-                log::info!("Records are encrypted; they wait for their key.");
-            }
-            let outcome = folder.ok().filter(|_| !lock.is_locked()).and_then(|folder| {
-                let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
-                dbfiles::apply_pending_restore(&folder, &schema(), &stamp, None)
+            let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
+            let lock = folder.as_deref().map_or(records::RecordsLock::NoKeyNeeded, |folder| {
+                records::RecordsLock::from_lock(protect::start_up(folder, &schema(), &stamp))
             });
+            if lock.is_locked() {
+                log::info!("Records are protected by a password; they wait for it.");
+            }
+            let outcome = folder
+                .ok()
+                .filter(|_| !lock.is_locked())
+                .and_then(|folder| dbfiles::apply_pending_restore(&folder, &schema(), &stamp, None));
             // Only what happened: the backup's path and the message can
             // contain names. The screens log the message after scrubbing it.
             match &outcome {
@@ -160,7 +166,7 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
                 None => {}
             }
             app.manage(RestoreReport(Mutex::new(outcome)));
-            app.manage(records::Records(Mutex::new(lock)));
+            app.manage(records::Records::new(lock));
             Ok(())
         })
         .build()
@@ -244,18 +250,20 @@ fn pending_restore(app: AppHandle) -> Result<Option<String>, String> {
 /// Checks a backup file without changing it, and says what it holds.
 #[tauri::command(async)]
 fn check_backup(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
-    dbfiles::check_backup(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
+    protect::check_backup(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
 /// Copies a checked backup into the data folder, to be put in place at the next start.
 #[tauri::command(async)]
 fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
-    dbfiles::stage_restore(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
+    records::refuse_while_held(&app)?;
+    protect::stage_restore(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
 /// Gives up a restore that is waiting. The backup it came from is not touched.
 #[tauri::command(async)]
 fn cancel_restore(app: AppHandle) -> Result<(), String> {
+    records::refuse_while_held(&app)?;
     dbfiles::cancel_pending_restore(&data_folder(&app)?)
 }
 
@@ -268,11 +276,16 @@ fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
     let Some(records) = app.try_state::<records::Records>() else {
         return Ok(false);
     };
-    let lock = records.0.lock().map_err(|_| "The records could not be opened because of an internal error.".to_string())?;
-    match &*lock {
+    let held = records.0.lock().map_err(|_| "The records could not be opened because of an internal error.".to_string())?;
+    if held.writes_held {
+        return Err(records::HELD.into());
+    }
+    match &held.lock {
         records::RecordsLock::NoKeyNeeded => Ok(false),
         records::RecordsLock::Unlocked(_) => Ok(true),
-        records::RecordsLock::Locked => Err("Your records are encrypted and have not been unlocked, so they cannot be opened yet.".into()),
+        records::RecordsLock::Locked { .. } => {
+            Err("Your records are protected by a password and have not been opened yet. Close PIToolkit and open it again.".into())
+        }
     }
 }
 
@@ -282,11 +295,12 @@ fn restart_app(app: AppHandle) {
     app.request_restart();
 }
 
-/// Copies the database, which nothing has open yet, into a folder the PI chose.
+/// Copies the records into a folder the PI chose. While protected, the copy
+/// is protected too, and its key file is written beside it.
 #[tauri::command(async)]
 fn copy_database_to_folder(app: AppHandle, folder: String) -> Result<SavedCopy, String> {
     let name = format!("pitoolkit-backup-{}.db", dbfiles::local_time("%Y-%m-%d-%H%M%S")?);
-    dbfiles::copy_database_to_folder(&data_folder(&app)?, Path::new(&folder), &name, &schema(), records::current_key(&app).as_ref())
+    protect::back_up(&data_folder(&app)?, Path::new(&folder), &name, &schema(), records::current_key(&app).as_ref())
 }
 
 #[derive(serde::Serialize)]
@@ -659,6 +673,12 @@ pub fn run() {
             .plugin(tauri_plugin_process::init());
     }
     let built = builder
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                no_password_saving(&window);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             create_case_folder,
             create_subfolder,
@@ -680,6 +700,20 @@ pub fn run() {
             copy_database_to_folder,
             list_kept_databases,
             records_opened_by_shell,
+            records::lock_state,
+            records::unlock_records,
+            records::unlock_with_recovery_key,
+            records::start_protecting,
+            records::finish_protecting,
+            records::cancel_protecting,
+            records::change_password,
+            records::show_recovery_key,
+            records::stop_protecting,
+            records::unprotected_copy,
+            records::delete_unprotected_copy,
+            records::start_again_without_records,
+            records::write_backup_key_file,
+            records::remove_backup_key_file,
             shell_info,
             email_problem_report,
         ])
@@ -690,6 +724,33 @@ pub fn run() {
         panic!("error while running PIToolkit: {error}");
     }
 }
+
+/// WebView2 must never offer to save the password typed into the password
+/// screens (in the browser profile it would sit beside the records, in the
+/// clear). Its own default is already off, and wry does not change it; this
+/// says so explicitly, so a later default cannot turn it on.
+#[cfg(windows)]
+fn no_password_saving(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    use windows_core::Interface;
+    let done = window.with_webview(|webview| unsafe {
+        let set = webview
+            .controller()
+            .CoreWebView2()
+            .and_then(|core| core.Settings())
+            .and_then(|settings| settings.cast::<ICoreWebView2Settings4>())
+            .and_then(|settings| settings.SetIsPasswordAutosaveEnabled(false));
+        if set.is_err() {
+            log::warn!("WebView2's password saving could not be turned off explicitly; its default is off.");
+        }
+    });
+    if done.is_err() {
+        log::warn!("WebView2's settings could not be reached to turn off password saving; its default is off.");
+    }
+}
+
+#[cfg(not(windows))]
+fn no_password_saving(_window: &tauri::WebviewWindow) {}
 
 /// What kind of start-up failure this was, in words that cannot contain a
 /// path: most of these errors' own messages can.

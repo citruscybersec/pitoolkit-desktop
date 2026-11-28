@@ -14,6 +14,7 @@ import { getDb } from '../../lib/db';
 import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import { folderExists } from '../../lib/files';
+import { removeBackupKeyFile, writeBackupKeyFile } from '../../lib/lock';
 import { BACKUP_FOLDER, LAST_BACKUP_AT, getSetting, setSetting } from '../../lib/settings';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -118,10 +119,19 @@ async function makeBackup(now: Date): Promise<BackupResult> {
 
   const fileName = backupFileName(now);
   const path = joinBackupPath(folder, fileName);
+  // While the records are protected, the copy is protected by the same key,
+  // and the key file goes beside it first. Without a password: nothing.
+  let keyFileWritten = false;
+  try {
+    keyFileWritten = await writeBackupKeyFile(path);
+  } catch (error) {
+    throw new BackupError(`The backup could not be made, because its key file could not be written. Nothing was copied. ${errorMessage(error)}`);
+  }
   try {
     const db = await getDb();
     await db.execute('VACUUM INTO $1', [path]);
   } catch (error) {
+    if (keyFileWritten) await removeBackupKeyFile(path);
     const detail = errorMessage(error);
     if (/already exists/i.test(detail)) {
       throw new BackupError(
