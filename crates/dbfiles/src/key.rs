@@ -1,24 +1,18 @@
-//! The key that unlocks encrypted records: a trial, behind the `encryption`
-//! feature, which is off by default.
+//! The key that unlocks encrypted records.
 //!
-//! With the feature on, SQLite is built as SQLCipher (by `libsqlite3-sys`),
-//! and a database opened with a key is encrypted page by page in SQLCipher 4's
-//! standard format: AES-256 in CBC mode, an HMAC-SHA512 on every page, and a
-//! random salt in the first 16 bytes of the file. The key is given as a raw
-//! 256-bit key, so SQLCipher's own password stretching is not used: the key
-//! is expected to be random, unwrapped elsewhere by the app.
+//! SQLite is built as SQLCipher 4 (by `libsqlite3-sys`, with OpenSSL), and a
+//! database opened with a key is encrypted page by page in SQLCipher 4's
+//! standard format, with its stock settings: AES-256 in CBC mode, an
+//! HMAC-SHA512 on every page, and a random salt in the first 16 bytes of the
+//! file. The key is given as a raw 256-bit key, so SQLCipher's own password
+//! stretching is not used: the key is expected to be random, and where it
+//! comes from (a password, a recovery key) is not this crate's business.
 //!
-//! Without the feature, no key can exist: the type has no values, so every
-//! `Option<&RecordsKey>` in this crate is `None` and the code behaves exactly
-//! as it did before the type was added.
+//! A database opened without a key is plain SQLite, exactly as before.
 
 /// A 256-bit records key. Its bytes are wiped when it is dropped, and it is
 /// never printed: `{:?}` shows only that it is hidden.
-#[cfg(feature = "encryption")]
 pub struct RecordsKey(zeroize::Zeroizing<[u8; 32]>);
-
-#[cfg(not(feature = "encryption"))]
-pub enum RecordsKey {}
 
 impl std::fmt::Debug for RecordsKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -26,43 +20,44 @@ impl std::fmt::Debug for RecordsKey {
     }
 }
 
-#[cfg(feature = "encryption")]
 impl RecordsKey {
-    /// A key from 32 bytes the caller already holds (unwrapped from the
-    /// password or the recovery key).
+    /// A key from 32 bytes the caller already holds.
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         RecordsKey(zeroize::Zeroizing::new(bytes))
     }
 
-    /// The fixed key of the trial build and of the tests. It is printed here,
-    /// in a public repository, so it protects nothing: a file encrypted with
-    /// it is as readable as a plain one to anyone who has this source. It
-    /// exists only to show that the app can open an encrypted file at all.
-    pub fn fixed_test_key() -> Self {
-        Self::from_bytes(*b"PIToolkit test key, not secret!!")
+    /// A copy of the key, wiped when dropped like the original.
+    pub fn duplicate(&self) -> Self {
+        Self::from_bytes(*self.0)
     }
 
-    /// The value for `PRAGMA key`: SQLCipher's raw-key form, `"x'<64 hex digits>'"`.
-    pub(crate) fn pragma_value(&self) -> KeyText {
-        let mut text = String::with_capacity(70);
-        text.push_str("\"x'");
+    /// SQLCipher's raw-key form, `x'<64 hex digits>'`. SQLCipher reads a key
+    /// in this form as the key itself rather than as a password.
+    fn raw_key_text(&self) -> String {
+        let mut text = String::with_capacity(67);
+        text.push_str("x'");
         for byte in self.0.iter() {
             text.push(char::from(b"0123456789ABCDEF"[usize::from(byte >> 4)]));
             text.push(char::from(b"0123456789ABCDEF"[usize::from(byte & 0x0f)]));
         }
-        text.push_str("'\"");
-        KeyText(text)
+        text.push('\'');
+        text
     }
-}
 
-#[cfg(not(feature = "encryption"))]
-impl RecordsKey {
+    /// The value for `PRAGMA key = …`: the raw-key form in double quotes.
     pub(crate) fn pragma_value(&self) -> KeyText {
-        match *self {}
+        let raw = KeyText(self.raw_key_text());
+        KeyText(format!("\"{}\"", raw.as_str()))
+    }
+
+    /// The value to bind to `ATTACH … KEY ?`: the raw-key form, unquoted.
+    /// Binding it keeps the key out of the statement's text.
+    pub(crate) fn attach_value(&self) -> KeyText {
+        KeyText(self.raw_key_text())
     }
 }
 
-/// The key as `PRAGMA key` text, wiped when dropped. It can be moved to the
+/// The key as text for SQLCipher, wiped when dropped. It can be moved to the
 /// thread that runs the SQLite work, which a borrowed key cannot.
 pub(crate) struct KeyText(String);
 
@@ -74,7 +69,6 @@ impl KeyText {
 
 impl Drop for KeyText {
     fn drop(&mut self) {
-        #[cfg(feature = "encryption")]
         zeroize::Zeroize::zeroize(&mut self.0);
     }
 }

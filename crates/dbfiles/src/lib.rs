@@ -14,10 +14,17 @@
 //! - The database being replaced is moved aside, never deleted, under a name
 //!   that is not already taken. Nothing is ever overwritten.
 //!
+//! The records can be encrypted (SQLCipher 4, see `RecordsKey`). Every
+//! function that opens a records file takes an optional key: `None` does
+//! exactly what was done before encryption existed, and a key is used only
+//! for a file that is encrypted. A file that starts like plain SQLite is
+//! always read as plain SQLite. Turning encryption on or off is in
+//! `convert.rs`: a checked copy is made and restored like a backup.
+//!
 //! No dependency on the app shell, so all of this is tested with `cargo test`.
 
 mod check;
-#[cfg(feature = "encryption")]
+mod convert;
 mod encryption;
 mod key;
 mod schema;
@@ -31,9 +38,12 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 
 pub use check::{Facts, Problem};
-use check::{check_file, fold_side_files, has_pending_side, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
-#[cfg(feature = "encryption")]
-pub use encryption::{database_status_with_key, open_records_pool, SqlitePool};
+use check::{check_file, fold_side_files, has_pending_side, is_plain_sqlite, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
+pub use convert::{
+    delete_unencrypted_copies, records_encrypted_on_disk, stage_decryption, stage_encryption, stage_restore_converted,
+    unencrypted_copies,
+};
+pub use encryption::{open_records_pool, sqlcipher_version, SqlitePool};
 pub use key::RecordsKey;
 pub use schema::Schema;
 
@@ -51,12 +61,18 @@ const CHECK_COPY: &str = "pitoolkit-restore-check.db";
 const BACKUP_COPY: &str = "pitoolkit-backup-check.db";
 /// The copy the start-up check reads when the live database still has a log or journal to finish.
 const STARTUP_COPY: &str = "pitoolkit-startup-check.db";
+/// The new file a conversion (encryption on or off) writes and checks before it is staged.
+const CONVERT_COPY: &str = "pitoolkit-converting.db";
 /// Written while a restore is being applied, before the current database is
 /// moved aside: the name it is being moved to. See `apply_pending_restore`.
 const RESTORE_MOVING: &str = "pitoolkit-restore-moving.txt";
 
 /// Kept databases are named `pitoolkit-before-restore-YYYYMMDD-HHMMSS.db`.
 pub const KEPT_PREFIX: &str = "pitoolkit-before-restore-";
+/// Unencrypted records moved aside when encrypted ones were put in their
+/// place: `pitoolkit-before-encryption-YYYYMMDD-HHMMSS.db`. Kept until the PI
+/// deletes them (`delete_unencrypted_copies`).
+pub const UNENCRYPTED_KEPT_PREFIX: &str = "pitoolkit-before-encryption-";
 
 /// Errors are returned as messages a person can act on.
 pub type Result<T> = std::result::Result<T, String>;
@@ -113,6 +129,8 @@ pub fn local_time(format: &'static str) -> Result<String> {
 pub struct DatabaseInfo {
     pub file_name: String,
     pub path: String,
+    /// The file is encrypted (it was read with the key).
+    pub encrypted: bool,
     /// Last modified, in milliseconds since 1970 (0 if unknown).
     pub modified_ms: u64,
     pub size: u64,
@@ -161,8 +179,8 @@ fn remove_own(path: &Path) {
 /// copy sees exactly what opening the original would. The original is only
 /// read. SQLite then finishes the copy's log or journal, so the copy stands
 /// alone, and only then is it checked, header first, with `mode`.
-fn copy_and_check(source: &Path, dest: &Path, schema: &Schema) -> std::result::Result<Facts, String> {
-    copy_and_check_as(source, dest, schema, Mode::OwnCopy, None).map_err(|p| p.message())
+fn copy_and_check(source: &Path, dest: &Path, schema: &Schema, key: Option<&RecordsKey>) -> std::result::Result<Facts, String> {
+    copy_and_check_as(source, dest, schema, Mode::OwnCopy, key).map_err(|p| p.message())
 }
 
 fn copy_and_check_as(
@@ -210,6 +228,7 @@ fn info_for(source: &Path, facts: &Facts, schema: &Schema) -> Result<DatabaseInf
     Ok(DatabaseInfo {
         file_name: file_name_of(source),
         path: source.to_string_lossy().into_owned(),
+        encrypted: facts.encrypted,
         modified_ms: modified_ms(&meta),
         size: meta.len(),
         schema_version: facts.version,
@@ -225,7 +244,7 @@ fn refuse_live_database(data_dir: &Path, source: &Path) -> Result<()> {
     if same_file(source, &live) {
         return Err("That is the database PIToolkit is using now, not a backup. Choose a backup file.".into());
     }
-    for own in [STAGED_FILE, STAGING_PARTIAL, CHECK_COPY, BACKUP_COPY, STARTUP_COPY] {
+    for own in [STAGED_FILE, STAGING_PARTIAL, CHECK_COPY, BACKUP_COPY, STARTUP_COPY, CONVERT_COPY] {
         if same_file(source, &data_dir.join(own)) {
             return Err("That is one of PIToolkit's own working files, not a backup. Choose a backup file.".into());
         }
@@ -236,7 +255,11 @@ fn refuse_live_database(data_dir: &Path, source: &Path) -> Result<()> {
 /// Checks a backup the PI chose, without changing it: it is copied into the
 /// data folder, the copy is checked and then removed. Returns what it holds,
 /// or a plain message saying why it cannot be restored.
-pub fn check_backup(data_dir: &Path, source: &Path, schema: &Schema) -> Result<DatabaseInfo> {
+///
+/// `key` is tried on a backup that is encrypted; a plain backup is checked
+/// as plain whether or not there is a key. `DatabaseInfo::encrypted` says
+/// which it was. Without a key an encrypted backup is "not a database file".
+pub fn check_backup(data_dir: &Path, source: &Path, schema: &Schema, key: Option<&RecordsKey>) -> Result<DatabaseInfo> {
     refuse_live_database(data_dir, source)?;
     // Problems that need no copy are reported straight away, from the original.
     match fs::metadata(source) {
@@ -248,7 +271,7 @@ pub fn check_backup(data_dir: &Path, source: &Path, schema: &Schema) -> Result<D
     }
     fs::create_dir_all(data_dir).map_err(|e| format!("The app's data folder could not be used ({e})."))?;
     let copy = data_dir.join(CHECK_COPY);
-    let facts = copy_and_check(source, &copy, schema)?;
+    let facts = copy_and_check(source, &copy, schema, key)?;
     remove_own(&copy);
     info_for(source, &facts, schema)
 }
@@ -260,28 +283,45 @@ pub fn check_backup(data_dir: &Path, source: &Path, schema: &Schema) -> Result<D
 /// leaves it waiting to be put in place at the next start. The chosen file
 /// is never changed or moved. Any earlier restore still waiting is replaced
 /// by this one. The current database is not touched.
-pub fn stage_restore(data_dir: &Path, source: &Path, schema: &Schema) -> Result<DatabaseInfo> {
-    let info = check_backup(data_dir, source, schema)?;
+///
+/// The staged copy is the backup's own bytes, so it is encrypted exactly as
+/// the backup is. With a `key` (the records are encrypted) the backup must
+/// be encrypted with that key; a plain backup is refused, so the records are
+/// never quietly left unencrypted. Without a key the backup must be plain.
+/// To restore a backup in another key, or a plain one onto encrypted
+/// records, use `stage_restore_converted`.
+pub fn stage_restore(data_dir: &Path, source: &Path, schema: &Schema, key: Option<&RecordsKey>) -> Result<DatabaseInfo> {
+    let info = check_backup(data_dir, source, schema, key)?;
+    if key.is_some() && !info.encrypted {
+        return Err("This backup is not encrypted, and your records are. It has to be encrypted before it can be restored. Nothing was changed.".into());
+    }
     let partial = data_dir.join(STAGING_PARTIAL);
-    let facts = copy_and_check(source, &partial, schema)?;
+    let facts = copy_and_check(source, &partial, schema, key)?;
     // The copy must be the very file that was checked a moment ago.
-    if facts.version != info.schema_version || facts.cases != info.cases {
+    if facts.version != info.schema_version || facts.cases != info.cases || facts.encrypted != info.encrypted {
         remove_own(&partial);
         return Err("The backup changed while it was being read. Nothing was changed. Try again.".into());
     }
+    stage_checked(data_dir, &partial, &source.to_string_lossy())
+        .map_err(|e| format!("The backup could not be prepared for restoring ({e}). Nothing was changed."))?;
+    Ok(info)
+}
+
+/// Makes `partial`, one of our own checked copies in the data folder, the
+/// restore waiting for the next start, noting `came_from` for the message
+/// after the restart. On failure nothing is left staged.
+fn stage_checked(data_dir: &Path, partial: &Path, came_from: &str) -> io::Result<()> {
     let staged = data_dir.join(STAGED_FILE);
     let note = data_dir.join(STAGED_INFO);
-    let result = fs::write(&note, format!("{}\n", source.to_string_lossy()))
-        .and_then(|_| {
-            remove_own(&staged);
-            fs::rename(&partial, &staged)
-        })
-        .map_err(|e| format!("The backup could not be prepared for restoring ({e}). Nothing was changed."));
+    let result = fs::write(&note, format!("{came_from}\n")).and_then(|_| {
+        remove_own(&staged);
+        fs::rename(partial, &staged)
+    });
     if result.is_err() {
-        remove_own(&partial);
+        remove_own(partial);
         let _ = fs::remove_file(&note);
     }
-    result.map(|_| info)
+    result
 }
 
 /// Whether a restore is waiting for the next start.
@@ -343,16 +383,21 @@ pub enum RestoreOutcome {
 /// The first name `pitoolkit-before-restore-<stamp>.db`, then `…-2.db`, `…-3.db`,
 /// that is free together with all of its side-file names.
 pub fn kept_name(data_dir: &Path, stamp: &str) -> String {
+    kept_name_with(data_dir, KEPT_PREFIX, stamp)
+}
+
+/// `kept_name` with the given prefix (`KEPT_PREFIX` or `UNENCRYPTED_KEPT_PREFIX`).
+fn kept_name_with(data_dir: &Path, prefix: &str, stamp: &str) -> String {
     let taken = |name: &str| {
         let path = data_dir.join(name);
         path.symlink_metadata().is_ok() || SIDE_SUFFIXES.iter().any(|s| side_file(&path, s).symlink_metadata().is_ok())
     };
-    let first = format!("{KEPT_PREFIX}{stamp}.db");
+    let first = format!("{prefix}{stamp}.db");
     if !taken(&first) {
         return first;
     }
     (2..)
-        .map(|n| format!("{KEPT_PREFIX}{stamp}-{n}.db"))
+        .map(|n| format!("{prefix}{stamp}-{n}.db"))
         .find(|name| !taken(name))
         .expect("an unused name")
 }
@@ -384,13 +429,22 @@ pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 /// | 6 | Rename `staged` to `live`. | finds no `staged`, `live` in place and `note`: it reports the restore as applied, naming `kept`, and goes to 7. |
 /// | 7 | Remove `note` and the note of the backup's name. | finds nothing waiting: `None`. |
 ///
+/// `key` is used for whichever of the two files is encrypted; a plain file is
+/// read as plain. So the staged copy and the current records need not be
+/// alike: turning encryption on or off stages a copy that is not. When plain
+/// records are moved aside for encrypted ones, `kept` is named
+/// `pitoolkit-before-encryption-…` instead, so the unencrypted copy is easy
+/// to see and to delete (`delete_unencrypted_copies`). With no key, an
+/// encrypted staged copy cannot be checked, so nothing is changed and the
+/// restore stays waiting.
+///
 /// If step 4 or 6 fails, the moves already made are undone, so the previous
 /// database is where it was and working, and `staged` is kept, so the
 /// restore is tried again at the next start. If the undo itself fails,
 /// `note` is left in place, so the next start (or "Finish the restore")
 /// picks up at step 5 instead of moving anything apart.
-pub fn apply_pending_restore(data_dir: &Path, schema: &Schema, stamp: &str) -> Option<RestoreOutcome> {
-    apply_with(data_dir, schema, stamp, &mut |from, to| move_new(from, to))
+pub fn apply_pending_restore(data_dir: &Path, schema: &Schema, stamp: &str, key: Option<&RecordsKey>) -> Option<RestoreOutcome> {
+    apply_with(data_dir, schema, stamp, key, &mut |from, to| move_new(from, to))
 }
 
 /// The kept file named in the note written at step 3, when that file is there.
@@ -439,6 +493,7 @@ pub(crate) fn apply_with(
     data_dir: &Path,
     schema: &Schema,
     stamp: &str,
+    key: Option<&RecordsKey>,
     mover: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
 ) -> Option<RestoreOutcome> {
     let staged = data_dir.join(STAGED_FILE);
@@ -469,7 +524,8 @@ pub(crate) fn apply_with(
 
     // 1. The staged copy was checked when it was made; check it again, since
     // it has sat on disk since then.
-    if let Err(problem) = check_file(&staged, schema, Mode::OwnCopy, None) {
+    let staged_facts = check_file(&staged, schema, Mode::OwnCopy, key);
+    if let Err(problem) = &staged_facts {
         let problem = problem.message();
         return failed(match &resumed {
             None => format!(
@@ -489,7 +545,7 @@ pub(crate) fn apply_with(
         Some(kept) => Some(kept),
         None if live.symlink_metadata().is_ok() && live_has_records(&live) => {
             // 2. One self-contained file to keep: anything still in its log goes into it first.
-            if let Err(e) = fold_side_files(&live, None) {
+            if let Err(e) = fold_side_files(&live, key) {
                 return failed(format!(
                     "The restore could not be started, because PIToolkit could not finish saving the records you have now into one file ({e}). Nothing was changed: your records are as they were. Ask for help, and give them this message."
                 ));
@@ -500,7 +556,9 @@ pub(crate) fn apply_with(
                 ));
             }
             // 3. Say where the records are going, before they go.
-            let name = kept_name(data_dir, stamp);
+            let unencrypted_for_encrypted = is_plain_sqlite(&live) && staged_facts.as_ref().is_ok_and(|f| f.encrypted);
+            let prefix = if unencrypted_for_encrypted { UNENCRYPTED_KEPT_PREFIX } else { KEPT_PREFIX };
+            let name = kept_name_with(data_dir, prefix, stamp);
             if let Err(e) = write_synced(&note, &format!("{name}\n")) {
                 return failed(format!(
                     "The restore could not be started, because PIToolkit could not write in its own folder ({e}). Nothing was changed: your records are as they were. Check that the disk is not full, then try again."
@@ -690,12 +748,13 @@ pub enum DatabaseStatus {
 ///   app opens it (committed changes are kept, a cut-off write is undone),
 ///   and the file, now standing alone, is checked as above. If SQLite cannot
 ///   finish it, the copy's answer is given, since that is what SQLite sees.
-pub fn database_status(data_dir: &Path, schema: &Schema) -> DatabaseStatus {
-    status_with(data_dir, schema, None)
-}
-
-/// `database_status`, for a database encrypted with `key` when there is one.
-pub(crate) fn status_with(data_dir: &Path, schema: &Schema, key: Option<&RecordsKey>) -> DatabaseStatus {
+///
+/// With a `key`, encrypted records are read with it (a log left beside them
+/// is encrypted too, and is finished with the key). Plain records are read
+/// as plain either way. Without a key, encrypted records are "not a
+/// database PIToolkit can read", as they were before encryption existed; a
+/// wrong key, or a damaged file, gives the same answer.
+pub fn database_status(data_dir: &Path, schema: &Schema, key: Option<&RecordsKey>) -> DatabaseStatus {
     let live = data_dir.join(DATABASE_FILE);
     match fs::metadata(&live) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return DatabaseStatus::Fresh,
@@ -707,6 +766,12 @@ pub(crate) fn status_with(data_dir: &Path, schema: &Schema, key: Option<&Records
         let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion, key);
         remove_own(&copy);
         if matches!(seen, Err(Problem::Newer { .. })) {
+            return status_of(seen, schema);
+        }
+        // Encrypted records the key did not open (a wrong key, or damage) are
+        // left exactly as found: SQLite would otherwise still fold the log
+        // into the file as it closed, and the PI may yet type the right key.
+        if seen.is_err() && check::key_for(&live, key).is_some() {
             return status_of(seen, schema);
         }
         if fold_side_files(&live, key).is_err() || has_pending_side(&live) {
@@ -724,7 +789,8 @@ pub(crate) fn status_with(data_dir: &Path, schema: &Schema, key: Option<&Records
 /// `database_status` for when the app may already have the database open
 /// (the support file asks for it from Settings): nothing is ever written,
 /// finished or removed. A database with a log to finish is read through a copy.
-pub fn database_status_while_open(data_dir: &Path, schema: &Schema) -> DatabaseStatus {
+/// `key` as for `database_status`.
+pub fn database_status_while_open(data_dir: &Path, schema: &Schema, key: Option<&RecordsKey>) -> DatabaseStatus {
     let live = data_dir.join(DATABASE_FILE);
     match fs::metadata(&live) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return DatabaseStatus::Fresh,
@@ -733,11 +799,11 @@ pub fn database_status_while_open(data_dir: &Path, schema: &Schema) -> DatabaseS
     }
     if has_pending_side(&live) {
         let copy = data_dir.join(STARTUP_COPY);
-        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion, None);
+        let seen = copy_and_check_as(&live, &copy, schema, Mode::CopyVersion, key);
         remove_own(&copy);
         return status_of(seen, schema);
     }
-    status_of(check_file(&live, schema, Mode::Live, None), schema)
+    status_of(check_file(&live, schema, Mode::Live, key), schema)
 }
 
 fn status_of(found: std::result::Result<Facts, Problem>, schema: &Schema) -> DatabaseStatus {
@@ -776,17 +842,16 @@ fn join_name(folder: &Path, name: &str) -> PathBuf {
 
 /// Switches one of our own working copies out of write-ahead-log mode, so
 /// the file is complete on its own and opening it never adds files beside it.
-fn use_rollback_journal(path: &Path) -> Result<()> {
+fn use_rollback_journal(path: &Path, key: Option<&RecordsKey>) -> Result<()> {
+    let key = check::key_for(path, key).map(RecordsKey::pragma_value);
     let path = path.to_path_buf();
     run_sqlite(async move {
         use sqlx::{ConnectOptions, Connection};
-        let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(false)
-            .disable_statement_logging()
-            .connect()
-            .await
-            .map_err(|e| e.to_string())?;
+            .disable_statement_logging();
+        let mut conn = check::connect_keyed(options, key.as_ref()).await.map_err(|e| e.to_string())?;
         let result = sqlx::query("PRAGMA journal_mode = DELETE").execute(&mut conn).await.map(|_| ());
         let closed = conn.close().await;
         result.and(closed).map_err(|e| e.to_string())
@@ -796,8 +861,15 @@ fn use_rollback_journal(path: &Path) -> Result<()> {
 /// Copies the app's database (which nothing has open) into `folder` as
 /// `file_name`, never replacing a file that is there. The copy is checked
 /// before it is given its final name, so a file with that name is always a
-/// whole, usable backup.
-pub fn copy_database_to_folder(data_dir: &Path, folder: &Path, file_name: &str, schema: &Schema) -> Result<SavedCopy> {
+/// whole, usable backup. Encrypted records give a copy encrypted with the
+/// same key (it is the same bytes); `key` is needed to check it.
+pub fn copy_database_to_folder(
+    data_dir: &Path,
+    folder: &Path,
+    file_name: &str,
+    schema: &Schema,
+    key: Option<&RecordsKey>,
+) -> Result<SavedCopy> {
     let folder_text = folder.to_string_lossy();
     if !folder.is_dir() {
         return Err(format!(
@@ -818,9 +890,9 @@ pub fn copy_database_to_folder(data_dir: &Path, folder: &Path, file_name: &str, 
     // A whole copy, with anything still in a journal folded in, made and
     // checked in the app's own folder first.
     let checked = data_dir.join(BACKUP_COPY);
-    copy_and_check(&live, &checked, schema)?;
+    copy_and_check(&live, &checked, schema, key)?;
     // Like a copy made by "Back up now", it should need no files beside it.
-    if let Err(e) = use_rollback_journal(&checked) {
+    if let Err(e) = use_rollback_journal(&checked, key) {
         remove_own(&checked);
         return Err(format!("The backup could not be prepared ({e}). Nothing was copied. Try again."));
     }
@@ -862,13 +934,16 @@ pub fn copy_database_to_folder(data_dir: &Path, folder: &Path, file_name: &str, 
 pub struct KeptFile {
     pub file_name: String,
     pub path: String,
+    /// The file is encrypted: it does not start like plain SQLite.
+    pub encrypted: bool,
     pub modified_ms: u64,
     pub size: u64,
 }
 
-/// True for `pitoolkit-before-restore-YYYYMMDD-HHMMSS.db` and `…-N.db`.
+/// True for `pitoolkit-before-restore-YYYYMMDD-HHMMSS.db` and `…-N.db`, and
+/// the same with `pitoolkit-before-encryption-`.
 pub fn is_kept_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix(KEPT_PREFIX).and_then(|r| r.strip_suffix(".db")) else {
+    let Some(rest) = kept_rest(name) else {
         return false;
     };
     let bytes = rest.as_bytes();
@@ -886,8 +961,16 @@ pub fn is_kept_name(name: &str) -> bool {
     }
 }
 
+/// The part of a kept name between its prefix and `.db`.
+fn kept_rest(name: &str) -> Option<&str> {
+    [KEPT_PREFIX, UNENCRYPTED_KEPT_PREFIX]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .and_then(|r| r.strip_suffix(".db"))
+}
+
 fn kept_order(name: &str) -> (String, u64) {
-    let rest = &name[KEPT_PREFIX.len()..name.len() - 3];
+    let rest = kept_rest(name).unwrap_or_default();
     let stamp = rest[..15].to_string();
     let n = rest.get(16..).and_then(|n| n.parse().ok()).unwrap_or(1);
     (stamp, n)
@@ -912,6 +995,7 @@ pub fn list_kept(data_dir: &Path) -> Result<Vec<KeptFile>> {
         }
         kept.push(KeptFile {
             file_name: name,
+            encrypted: !is_plain_sqlite(&entry.path()),
             path: entry.path().to_string_lossy().into_owned(),
             modified_ms: modified_ms(&meta),
             size: meta.len(),

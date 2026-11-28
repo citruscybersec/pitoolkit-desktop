@@ -161,9 +161,10 @@ async function openAnyDb(): Promise<Db> {
 }
 
 async function openDesktopDb(): Promise<Db> {
-  // A normal build answers false and the plugin loads the records, as
-  // always. Only a trial build of encrypted records opens them in the shell
-  // (with the key on every connection), and then they are used as they are.
+  // For plain records (every install today) the shell answers false and the
+  // plugin loads them, as always. Encrypted records are opened by the shell,
+  // with the key on every connection, once they are unlocked; they are then
+  // used as they are. Locked records are refused here with a message.
   const openedByShell = await invoke<boolean>('records_opened_by_shell');
   const sqlite = openedByShell ? Database.get(DATABASE) : await Database.load(DATABASE);
   // Not awaited: the screens do not wait for the log.

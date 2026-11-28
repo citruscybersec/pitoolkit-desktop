@@ -25,14 +25,6 @@ serde = { version = "1", features = ["derive"] }
 # Already used by tauri; `generate_context!` needs it by name once tauri.conf.json has a `plugins` section.
 serde_json = "1"
 
-[features]
-# Off by default, and never for a release: a trial build that keeps its
-# records in a separate folder, encrypted with a fixed test key that is
-# printed in the source and so protects nothing. It exists to show that the
-# app can open encrypted records at all (`npm run tauri build -- --features
-# encrypted-records-trial`).
-encrypted-records-trial = ["dbfiles/encryption"]
-
 [profile.release]
 # Keep the installed app small.
 opt-level = "s"

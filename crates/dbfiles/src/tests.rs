@@ -205,7 +205,7 @@ fn check_accepts_a_real_backup_and_reports_what_it_holds() {
     let before = fs::read(&backup).unwrap();
     let schema = app_schema();
 
-    let info = check_backup(&data.0, &backup, &schema).unwrap();
+    let info = check_backup(&data.0, &backup, &schema, None).unwrap();
     assert_eq!(info.file_name, "pitoolkit-backup-2026-11-27-140507.db");
     assert_eq!(info.schema_version, schema.latest());
     assert_eq!(info.app_schema_version, schema.latest());
@@ -225,7 +225,7 @@ fn check_accepts_an_older_backup_and_says_so() {
     let elsewhere = TempFolder::new("check-old-elsewhere");
     // Test build 0.1.0 had only versions 1 and 2: no contacts or invoices.
     let backup = make_backup(&elsewhere, "old.db", 2, 2);
-    let info = check_backup(&data.0, &backup, &app_schema()).unwrap();
+    let info = check_backup(&data.0, &backup, &app_schema(), None).unwrap();
     assert_eq!(info.schema_version, 2);
     assert!(info.app_schema_version > 2);
     assert_eq!((info.cases, info.contacts, info.invoices), (2, 0, 0));
@@ -239,16 +239,16 @@ fn check_rejects_files_that_are_not_backups_each_with_its_own_message() {
 
     let text = elsewhere.join("notes.db");
     fs::write(&text, "This is a text file that someone named .db\n".repeat(20)).unwrap();
-    let not_sqlite = check_backup(&data.0, &text, &schema).unwrap_err();
+    let not_sqlite = check_backup(&data.0, &text, &schema, None).unwrap_err();
     assert_eq!(not_sqlite, Problem::NotSqlite.message());
 
     let empty = elsewhere.join("empty.db");
     fs::write(&empty, "").unwrap();
-    assert_eq!(check_backup(&data.0, &empty, &schema).unwrap_err(), Problem::Empty.message());
+    assert_eq!(check_backup(&data.0, &empty, &schema, None).unwrap_err(), Problem::Empty.message());
 
-    assert_eq!(check_backup(&data.0, &elsewhere.0, &schema).unwrap_err(), Problem::NotAFile.message());
+    assert_eq!(check_backup(&data.0, &elsewhere.0, &schema, None).unwrap_err(), Problem::NotAFile.message());
     assert_eq!(
-        check_backup(&data.0, &elsewhere.join("gone.db"), &schema).unwrap_err(),
+        check_backup(&data.0, &elsewhere.join("gone.db"), &schema, None).unwrap_err(),
         Problem::Missing.message()
     );
 
@@ -257,7 +257,7 @@ fn check_rejects_files_that_are_not_backups_each_with_its_own_message() {
     let bytes = fs::read(&whole).unwrap();
     let truncated = elsewhere.join("truncated.db");
     fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
-    let damaged = check_backup(&data.0, &truncated, &schema).unwrap_err();
+    let damaged = check_backup(&data.0, &truncated, &schema, None).unwrap_err();
     assert!(damaged.starts_with("This backup is damaged or incomplete"), "{damaged}");
 
     // Overwrite pages in the middle: the header is fine but the content is not.
@@ -267,7 +267,7 @@ fn check_rejects_files_that_are_not_backups_each_with_its_own_message() {
     }
     let scrambled_path = elsewhere.join("scrambled.db");
     fs::write(&scrambled_path, &scrambled).unwrap();
-    let damaged = check_backup(&data.0, &scrambled_path, &schema).unwrap_err();
+    let damaged = check_backup(&data.0, &scrambled_path, &schema, None).unwrap_err();
     assert!(damaged.starts_with("This backup is damaged or incomplete"), "{damaged}");
 
     // A SQLite database some other program made.
@@ -280,7 +280,7 @@ fn check_rejects_files_that_are_not_backups_each_with_its_own_message() {
             conn.close().await.unwrap();
         }
     });
-    assert_eq!(check_backup(&data.0, &other, &schema).unwrap_err(), Problem::NotPitoolkit.message());
+    assert_eq!(check_backup(&data.0, &other, &schema, None).unwrap_err(), Problem::NotPitoolkit.message());
 
     // Nothing is left in the data folder after any of these.
     assert!(data.names().is_empty(), "left behind: {:?}", data.names());
@@ -313,7 +313,7 @@ fn check_rejects_a_backup_from_a_newer_version() {
     build_db(&source, &newer_list(), 999, 1);
     let backup = elsewhere.join("from-newer.db");
     vacuum_into(&source, &backup);
-    let error = check_backup(&data.0, &backup, &app_schema()).unwrap_err();
+    let error = check_backup(&data.0, &backup, &app_schema(), None).unwrap_err();
     assert_eq!(error, Problem::Newer { found: 0, supported: 0 }.message());
     assert!(error.contains("Install the latest version"));
 }
@@ -328,7 +328,7 @@ fn check_rejects_a_backup_whose_steps_were_changed_or_are_missing_tables() {
     let source = elsewhere.join("altered.db");
     build_db(&source, &altered, 99, 1);
     assert_eq!(
-        check_backup(&data.0, &source, &app_schema()).unwrap_err(),
+        check_backup(&data.0, &source, &app_schema(), None).unwrap_err(),
         Problem::Changed { version: 3 }.message()
     );
 
@@ -342,7 +342,7 @@ fn check_rejects_a_backup_whose_steps_were_changed_or_are_missing_tables() {
             conn.close().await.unwrap();
         }
     });
-    assert_eq!(check_backup(&data.0, &dropped, &app_schema()).unwrap_err(), Problem::NotPitoolkit.message());
+    assert_eq!(check_backup(&data.0, &dropped, &app_schema(), None).unwrap_err(), Problem::NotPitoolkit.message());
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn check_refuses_the_live_database_and_reads_a_journal_left_beside_a_backup() {
     let schema = app_schema();
     let live = data.join(DATABASE_FILE);
     build_db(&live, &migration_files(), 99, 1);
-    assert!(check_backup(&data.0, &live, &schema).unwrap_err().contains("using now"));
+    assert!(check_backup(&data.0, &live, &schema, None).unwrap_err().contains("using now"));
 
     // A database whose last change is still only in its write-ahead log (a
     // program closed without tidying up). The copy must include that change,
@@ -361,7 +361,7 @@ fn check_refuses_the_live_database_and_reads_a_journal_left_beside_a_backup() {
     let main_before = fs::read(&crashed).unwrap();
     let wal_before = fs::read(check::side_file(&crashed, "-wal")).unwrap();
     assert!(!wal_before.is_empty());
-    let info = check_backup(&data.0, &crashed, &schema).unwrap();
+    let info = check_backup(&data.0, &crashed, &schema, None).unwrap();
     assert_eq!(info.cases, 2);
     assert_eq!(fs::read(&crashed).unwrap(), main_before);
     assert_eq!(fs::read(check::side_file(&crashed, "-wal")).unwrap(), wal_before);
@@ -409,20 +409,20 @@ fn status_for_each_state() {
     let schema = app_schema();
 
     let fresh = TempFolder::new("status-fresh");
-    assert_eq!(database_status(&fresh.0, &schema), DatabaseStatus::Fresh);
+    assert_eq!(database_status(&fresh.0, &schema, None), DatabaseStatus::Fresh);
     fs::write(fresh.join(DATABASE_FILE), "").unwrap();
-    assert_eq!(database_status(&fresh.0, &schema), DatabaseStatus::Fresh);
+    assert_eq!(database_status(&fresh.0, &schema, None), DatabaseStatus::Fresh);
 
     let current = TempFolder::new("status-current");
     build_db(&current.join(DATABASE_FILE), &migration_files(), 99, 1);
     let before = fs::read(current.join(DATABASE_FILE)).unwrap();
-    assert_eq!(database_status(&current.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&current.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert_eq!(fs::read(current.join(DATABASE_FILE)).unwrap(), before, "the status check changed the database");
 
     let older = TempFolder::new("status-older");
     build_db(&older.join(DATABASE_FILE), &migration_files(), 2, 1);
     assert_eq!(
-        database_status(&older.0, &schema),
+        database_status(&older.0, &schema, None),
         DatabaseStatus::Older { version: 2, app_version: schema.latest() }
     );
 
@@ -430,7 +430,7 @@ fn status_for_each_state() {
     build_db(&newer.join(DATABASE_FILE), &newer_list(), 999, 1);
     let before = fs::read(newer.join(DATABASE_FILE)).unwrap();
     assert_eq!(
-        database_status(&newer.0, &schema),
+        database_status(&newer.0, &schema, None),
         DatabaseStatus::Newer { version: schema.latest() + 1, app_version: schema.latest() }
     );
     assert_eq!(fs::read(newer.join(DATABASE_FILE)).unwrap(), before, "the status check changed a newer database");
@@ -439,11 +439,11 @@ fn status_for_each_state() {
     let mut altered = migration_files();
     altered[4].1.push_str("\n-- a different build\n");
     build_db(&changed.join(DATABASE_FILE), &altered, 99, 1);
-    assert_eq!(database_status(&changed.0, &schema), DatabaseStatus::Changed { version: 5 });
+    assert_eq!(database_status(&changed.0, &schema, None), DatabaseStatus::Changed { version: 5 });
 
     let unreadable = TempFolder::new("status-unreadable");
     fs::write(unreadable.join(DATABASE_FILE), "not a database at all, just some text").unwrap();
-    assert!(matches!(database_status(&unreadable.0, &schema), DatabaseStatus::Unreadable { .. }));
+    assert!(matches!(database_status(&unreadable.0, &schema, None), DatabaseStatus::Unreadable { .. }));
 }
 
 // ---------------------------------------------------------------------------
@@ -469,7 +469,7 @@ fn staging_copies_the_backup_and_leaves_everything_else_alone() {
     let live_before = fs::read(data.join(DATABASE_FILE)).unwrap();
 
     assert!(!restore_pending(&data.0));
-    let info = stage_restore(&data.0, &backup, &schema).unwrap();
+    let info = stage_restore(&data.0, &backup, &schema, None).unwrap();
     assert_eq!(info.cases, 4);
     assert!(restore_pending(&data.0));
     assert_eq!(fs::read(data.join(STAGED_FILE)).unwrap(), backup_before);
@@ -481,7 +481,7 @@ fn staging_copies_the_backup_and_leaves_everything_else_alone() {
     // A bad file is refused and a restore already waiting is kept.
     let text = data.join("../not-a-backup.txt");
     fs::write(&text, "hello").unwrap();
-    assert!(stage_restore(&data.0, &text, &schema).is_err());
+    assert!(stage_restore(&data.0, &text, &schema, None).is_err());
     assert!(restore_pending(&data.0));
     let _ = fs::remove_file(&text);
 
@@ -496,9 +496,9 @@ fn applying_puts_the_backup_in_place_and_keeps_the_previous_records() {
     let (data, _elsewhere, backup) = restore_setup("apply", 2, 5);
     let schema = app_schema();
     add_case(&data.join(DATABASE_FILE), "Added after the backup");
-    stage_restore(&data.0, &backup, &schema).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
 
-    let outcome = apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     let kept = format!("{KEPT_PREFIX}{STAMP}.db");
     assert_eq!(
         outcome,
@@ -513,9 +513,9 @@ fn applying_puts_the_backup_in_place_and_keeps_the_previous_records() {
     assert_eq!(kept_titles.len(), 3);
     assert_eq!(kept_titles[2], "Added after the backup");
     assert!(!restore_pending(&data.0));
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     // Nothing more happens at the next start.
-    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP), None);
+    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP, None), None);
     assert!(data.join(&kept).exists());
 }
 
@@ -529,9 +529,9 @@ fn applying_folds_the_log_in_so_the_kept_file_stands_alone() {
     assert_eq!(crashed, data.join(DATABASE_FILE));
     fs::write(check::side_file(&crashed, "-shm"), vec![0u8; 32768]).unwrap();
     let backup = make_backup(&elsewhere, "b.db", 99, 1);
-    stage_restore(&data.0, &backup, &schema).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
 
-    let outcome = apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     let kept_name = format!("{KEPT_PREFIX}{STAMP}.db");
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept_name), "{outcome:?}");
     // Two files, each standing alone: no side file was moved or left behind.
@@ -547,7 +547,7 @@ fn applying_folds_the_log_in_so_the_kept_file_stands_alone() {
 fn applying_stops_before_changing_anything_if_the_log_cannot_be_folded_in() {
     let (data, _elsewhere, backup) = restore_setup("apply-nofold", 2, 7);
     let schema = app_schema();
-    stage_restore(&data.0, &backup, &schema).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
     // A log beside records that SQLite cannot open at all (here, because
     // something odd has taken the records file's name), so it cannot be folded in.
     let live = data.join(DATABASE_FILE);
@@ -555,7 +555,7 @@ fn applying_stops_before_changing_anything_if_the_log_cannot_be_folded_in() {
     fs::create_dir(&live).unwrap();
     fs::write(check::side_file(&live, "-wal"), vec![0x5a_u8; 5000]).unwrap();
     let before = folder_hash(&data);
-    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP) else { panic!() };
+    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(message.contains("could not finish saving the records you have now into one file"), "{message}");
     assert!(message.contains("Nothing was changed"), "{message}");
     assert_eq!(folder_hash(&data), before);
@@ -568,11 +568,11 @@ fn applying_into_a_folder_with_no_database_keeps_nothing() {
     let elsewhere = TempFolder::new("apply-empty-elsewhere");
     let schema = app_schema();
     let backup = make_backup(&elsewhere, "b.db", 2, 3);
-    stage_restore(&data.0, &backup, &schema).unwrap();
-    let outcome = apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     assert!(matches!(outcome, RestoreOutcome::Applied { kept_as: None, .. }));
     // An older backup is restored as it is; the app brings it up to date when it opens it.
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Older { version: 2, app_version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Older { version: 2, app_version: schema.latest() });
 }
 
 /// Every move `apply` makes, in order: the live database aside, the staged
@@ -583,11 +583,11 @@ fn a_failure_at_any_step_leaves_the_original_database_intact_and_readable() {
     for fail_at in 0..2 {
         let (data, _elsewhere, backup) = restore_setup(&format!("fail-{fail_at}"), 2, 7);
         let live = data.join(DATABASE_FILE);
-        stage_restore(&data.0, &backup, &schema).unwrap();
+        stage_restore(&data.0, &backup, &schema, None).unwrap();
         let before = data.names();
 
         let mut calls = 0;
-        let outcome = apply_with(&data.0, &schema, STAMP, &mut |from, to| {
+        let outcome = apply_with(&data.0, &schema, STAMP, None, &mut |from, to| {
             let n = calls;
             calls += 1;
             if n == fail_at {
@@ -609,11 +609,11 @@ fn a_failure_at_any_step_leaves_the_original_database_intact_and_readable() {
 fn a_failure_that_cannot_be_undone_says_where_everything_is_and_the_next_start_finishes() {
     let schema = app_schema();
     let (data, _elsewhere, backup) = restore_setup("stuck", 2, 7);
-    stage_restore(&data.0, &backup, &schema).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
     let kept = format!("{KEPT_PREFIX}{STAMP}.db");
     let mut calls = 0;
     // The first move works, then every move fails, including the undo.
-    let outcome = apply_with(&data.0, &schema, STAMP, &mut |from, to| {
+    let outcome = apply_with(&data.0, &schema, STAMP, None, &mut |from, to| {
         calls += 1;
         if calls == 1 { move_new(from, to) } else { Err(io::Error::new(io::ErrorKind::PermissionDenied, "locked")) }
     });
@@ -623,13 +623,13 @@ fn a_failure_that_cannot_be_undone_says_where_everything_is_and_the_next_start_f
     assert_eq!(case_titles(&data.join(&kept)).len(), 2);
     assert!(restore_pending(&data.0));
     // The app must not open onto an empty database: the start-up screen offers both ways out.
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Fresh);
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Fresh);
     assert_eq!(unfinished_restore(&data.0), Some(UnfinishedRestore { kept: Some(kept.clone()), can_finish: true }));
     assert!(cancel_pending_restore(&data.0).is_err(), "cancelling now would leave no records in place");
     assert!(restore_pending(&data.0));
 
     // The retry carries on from where it stopped: nothing is moved apart or renamed again.
-    let outcome = apply_pending_restore(&data.0, &schema, "20261127-150000").unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, "20261127-150000", None).unwrap();
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept), "{outcome:?}");
     assert_eq!(data.names(), vec![kept.clone(), DATABASE_FILE.to_string()]);
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 7);
@@ -640,12 +640,12 @@ fn a_failure_that_cannot_be_undone_says_where_everything_is_and_the_next_start_f
 fn a_damaged_staged_copy_changes_nothing() {
     let schema = app_schema();
     let (data, _elsewhere, backup) = restore_setup("damaged-staged", 2, 7);
-    stage_restore(&data.0, &backup, &schema).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
     let staged = data.join(STAGED_FILE);
     let bytes = fs::read(&staged).unwrap();
     fs::write(&staged, &bytes[..bytes.len() / 3]).unwrap();
     let before = data.names();
-    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP) else { panic!() };
+    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(message.contains("nothing was changed"), "{message}");
     assert_eq!(data.names(), before);
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 2);
@@ -674,8 +674,8 @@ fn kept_names_never_collide_and_nothing_is_overwritten() {
     // Two restores in the same second keep both earlier databases.
     let (data, _elsewhere, backup) = restore_setup("twice", 1, 2);
     for _ in 0..2 {
-        stage_restore(&data.0, &backup, &schema).unwrap();
-        assert!(matches!(apply_pending_restore(&data.0, &schema, STAMP), Some(RestoreOutcome::Applied { .. })));
+        stage_restore(&data.0, &backup, &schema, None).unwrap();
+        assert!(matches!(apply_pending_restore(&data.0, &schema, STAMP, None), Some(RestoreOutcome::Applied { .. })));
     }
     let kept: Vec<String> = list_kept(&data.0).unwrap().into_iter().map(|k| k.file_name).collect();
     assert_eq!(kept, vec![format!("{KEPT_PREFIX}{STAMP}-2.db"), format!("{KEPT_PREFIX}{STAMP}.db")]);
@@ -687,15 +687,15 @@ fn kept_names_never_collide_and_nothing_is_overwritten() {
 fn a_kept_database_can_itself_be_restored() {
     let schema = app_schema();
     let (data, _elsewhere, backup) = restore_setup("undo", 3, 1);
-    stage_restore(&data.0, &backup, &schema).unwrap();
-    apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
+    apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     let kept = list_kept(&data.0).unwrap();
     assert_eq!(kept.len(), 1);
     let kept_path = PathBuf::from(&kept[0].path);
     let kept_bytes = fs::read(&kept_path).unwrap();
-    let info = stage_restore(&data.0, &kept_path, &schema).unwrap();
+    let info = stage_restore(&data.0, &kept_path, &schema, None).unwrap();
     assert_eq!(info.cases, 3);
-    apply_pending_restore(&data.0, &schema, "20261127-150000").unwrap();
+    apply_pending_restore(&data.0, &schema, "20261127-150000", None).unwrap();
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 3);
     // The kept file is still there, unchanged, and the one-case database was kept too.
     assert_eq!(fs::read(&kept_path).unwrap(), kept_bytes);
@@ -745,7 +745,7 @@ fn copy_to_folder_writes_a_checked_copy_and_never_overwrites() {
     let live_before = fs::read(data.join(DATABASE_FILE)).unwrap();
 
     let name = "pitoolkit-backup-2026-11-27-140507.db";
-    let saved = copy_database_to_folder(&data.0, &folder.0, name, &schema).unwrap();
+    let saved = copy_database_to_folder(&data.0, &folder.0, name, &schema, None).unwrap();
     assert_eq!(saved.file_name, name);
     assert_eq!(PathBuf::from(&saved.path), folder.join(name));
     assert_eq!(folder.names(), vec![name.to_string()]);
@@ -753,19 +753,19 @@ fn copy_to_folder_writes_a_checked_copy_and_never_overwrites() {
     assert_eq!(fs::read(data.join(DATABASE_FILE)).unwrap(), live_before);
     // The copy is a usable backup.
     let empty = TempFolder::new("copy-check");
-    assert_eq!(check_backup(&empty.0, &folder.join(name), &schema).unwrap().cases, 3);
+    assert_eq!(check_backup(&empty.0, &folder.join(name), &schema, None).unwrap().cases, 3);
 
     // The same name again: refused, and the first copy is left as it was.
     let first = fs::read(folder.join(name)).unwrap();
     add_case(&data.join(DATABASE_FILE), "Another");
-    let error = copy_database_to_folder(&data.0, &folder.0, name, &schema).unwrap_err();
+    let error = copy_database_to_folder(&data.0, &folder.0, name, &schema, None).unwrap_err();
     assert!(error.contains("already in that folder"), "{error}");
     assert_eq!(fs::read(folder.join(name)).unwrap(), first);
 
-    let error = copy_database_to_folder(&data.0, &folder.join("offline"), "x.db", &schema).unwrap_err();
+    let error = copy_database_to_folder(&data.0, &folder.join("offline"), "x.db", &schema, None).unwrap_err();
     assert!(error.contains("cannot be reached"), "{error}");
     let nothing = TempFolder::new("copy-nothing");
-    assert!(copy_database_to_folder(&nothing.0, &folder.0, "y.db", &schema).unwrap_err().contains("nothing to back up"));
+    assert!(copy_database_to_folder(&nothing.0, &folder.0, "y.db", &schema, None).unwrap_err().contains("nothing to back up"));
 }
 
 #[test]
@@ -775,7 +775,7 @@ fn copy_to_folder_includes_changes_still_in_the_log() {
     let folder = TempFolder::new("copy-wal-folder");
     let live = crash_copy_with_wal(&data, DATABASE_FILE, "Only in the log");
     let wal_before = fs::read(check::side_file(&live, "-wal")).unwrap();
-    let saved = copy_database_to_folder(&data.0, &folder.0, "b.db", &schema).unwrap();
+    let saved = copy_database_to_folder(&data.0, &folder.0, "b.db", &schema, None).unwrap();
     assert_eq!(folder.names(), vec!["b.db".to_string()]);
     // The copy stands alone, like one made by "Back up now": no log is needed
     // beside it, so opening it read-only adds no files.
@@ -797,9 +797,9 @@ fn local_time_is_formatted() {
 #[test]
 fn the_staged_info_names_the_chosen_backup() {
     let (data, _elsewhere, backup) = restore_setup("info", 1, 1);
-    stage_restore(&data.0, &backup, &app_schema()).unwrap();
+    stage_restore(&data.0, &backup, &app_schema(), None).unwrap();
     fs::remove_file(data.join(STAGED_INFO)).unwrap();
-    let Some(RestoreOutcome::Applied { backup: named, .. }) = apply_pending_restore(&data.0, &app_schema(), STAMP) else {
+    let Some(RestoreOutcome::Applied { backup: named, .. }) = apply_pending_restore(&data.0, &app_schema(), STAMP, None) else {
         panic!()
     };
     assert_eq!(named, "the backup you chose");
@@ -888,7 +888,7 @@ fn status_lets_sqlite_undo_a_write_cut_off_after_a_restore() {
     let schema = app_schema();
     let data = TempFolder::new("status-hot-journal");
     let live = hot_journal_state(&data, 3);
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     // Every committed case is there and the cut-off write is gone, in the main file on its own.
     assert_eq!(case_titles(&live), vec!["Case 0".to_string(), "Case 1".to_string(), "Case 2".to_string()]);
     assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
@@ -899,7 +899,7 @@ fn status_keeps_committed_changes_still_in_the_log() {
     let schema = app_schema();
     let data = TempFolder::new("status-wal");
     let live = crash_copy_with_wal(&data, DATABASE_FILE, "Only in the log");
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     // The change is now in the main file itself, and nothing is left beside it.
     assert_eq!(case_titles(&live), vec!["Case 0".to_string(), "Only in the log".to_string()]);
     assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
@@ -913,7 +913,7 @@ fn status_trusts_sqlite_over_the_header_after_a_checkpoint_was_cut_off() {
 
     // "Back up first…" on this state: the copy has every case.
     let folder = TempFolder::new("status-cut-backup");
-    let saved = copy_database_to_folder(&data.0, &folder.0, "b.db", &schema).unwrap();
+    let saved = copy_database_to_folder(&data.0, &folder.0, "b.db", &schema, None).unwrap();
     assert_eq!(case_titles(Path::new(&saved.path)).len(), 301);
     // A backup the PI picks in this state, with its log beside it, is read
     // through a copy and accepted, and its files are left exactly as they were.
@@ -922,10 +922,10 @@ fn status_trusts_sqlite_over_the_header_after_a_checkpoint_was_cut_off() {
     fs::copy(check::side_file(&live, "-wal"), picked.join("pick.db-wal")).unwrap();
     let picked_before = folder_hash(&picked);
     let elsewhere = TempFolder::new("status-cut-check");
-    assert_eq!(check_backup(&elsewhere.0, &picked.join("pick.db"), &schema).unwrap().cases, 301);
+    assert_eq!(check_backup(&elsewhere.0, &picked.join("pick.db"), &schema, None).unwrap().cases, 301);
     assert_eq!(folder_hash(&picked), picked_before);
 
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     let titles = case_titles(&live);
     assert_eq!(titles.len(), 301, "no committed case may be lost");
     assert!(titles[300].starts_with("Logged 299 "));
@@ -939,13 +939,13 @@ fn status_on_a_clean_database_changes_nothing_and_adds_no_files() {
     build_db(&data.join(DATABASE_FILE), &migration_files(), 99, 2);
     let before = folder_hash(&data);
     assert_eq!(before.len(), 1);
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert_eq!(folder_hash(&data), before);
 
     // Empty side files an earlier version of the check left behind are tidied away.
     fs::write(data.join("pitoolkit.db-wal"), "").unwrap();
     fs::write(data.join("pitoolkit.db-shm"), vec![0u8; 32768]).unwrap();
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert_eq!(folder_hash(&data), before);
 }
 
@@ -958,7 +958,7 @@ fn status_leaves_a_database_from_a_newer_version_exactly_as_found() {
     let clean = TempFolder::new("newer-clean");
     build_db(&clean.join(DATABASE_FILE), &newer_list(), 999, 1);
     let before = folder_hash(&clean);
-    assert_eq!(database_status(&clean.0, &schema), expect);
+    assert_eq!(database_status(&clean.0, &schema, None), expect);
     assert_eq!(folder_hash(&clean), before, "nothing changed and no file added");
 
     // Closed part-way, with the newer version's last change still in its log and the log's index beside it.
@@ -967,7 +967,7 @@ fn status_leaves_a_database_from_a_newer_version_exactly_as_found() {
     fs::write(check::side_file(&live, "-shm"), vec![7u8; 32768]).unwrap();
     let before = folder_hash(&crashed);
     assert_eq!(before.len(), 3);
-    assert_eq!(database_status(&crashed.0, &schema), expect);
+    assert_eq!(database_status(&crashed.0, &schema, None), expect);
     assert_eq!(folder_hash(&crashed), before, "nothing changed and no file added");
 
     // The newer version's schema step only in the log: still found, still untouched.
@@ -996,7 +996,7 @@ fn status_leaves_a_database_from_a_newer_version_exactly_as_found() {
     });
     let snapshot = TempFolder(copy_to);
     let before = folder_hash(&snapshot);
-    assert_eq!(database_status(&snapshot.0, &schema), expect);
+    assert_eq!(database_status(&snapshot.0, &schema, None), expect);
     assert_eq!(folder_hash(&snapshot), before);
 }
 
@@ -1006,12 +1006,12 @@ fn status_while_the_app_has_the_database_open_changes_nothing() {
     let data = TempFolder::new("status-while-open");
     crash_copy_with_wal(&data, DATABASE_FILE, "Only in the log");
     let before = folder_hash(&data);
-    assert_eq!(database_status_while_open(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status_while_open(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert_eq!(folder_hash(&data), before);
     let hot = TempFolder::new("status-while-open-hot");
     hot_journal_state(&hot, 3);
     let before = folder_hash(&hot);
-    assert_eq!(database_status_while_open(&hot.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status_while_open(&hot.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert_eq!(folder_hash(&hot), before);
 }
 
@@ -1023,7 +1023,7 @@ fn status_still_reports_a_cut_short_database_with_no_log_as_damaged() {
     build_db(&live, &migration_files(), 99, 50);
     let bytes = fs::read(&live).unwrap();
     fs::write(&live, &bytes[..bytes.len() / 2]).unwrap();
-    let DatabaseStatus::Unreadable { message } = database_status(&data.0, &schema) else { panic!() };
+    let DatabaseStatus::Unreadable { message } = database_status(&data.0, &schema, None) else { panic!() };
     assert!(message.starts_with("The records file is damaged"), "{message}");
     assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
 }
@@ -1036,7 +1036,7 @@ const NOTE: &str = "pitoolkit-restore-moving.txt";
 /// A data folder with a live database of 2 cases and a staged restore of 7.
 fn staged_setup(label: &str) -> (TempFolder, TempFolder) {
     let (data, elsewhere, backup) = restore_setup(label, 2, 7);
-    stage_restore(&data.0, &backup, &app_schema()).unwrap();
+    stage_restore(&data.0, &backup, &app_schema(), None).unwrap();
     (data, elsewhere)
 }
 
@@ -1051,8 +1051,8 @@ fn stopped_during_step_2_the_next_start_finishes_the_log_and_keeps_one_whole_fil
     let elsewhere = TempFolder::new("stop2-elsewhere");
     // A checkpoint cut off part-way is what a stop in the middle of step 2 leaves.
     cut_checkpoint_state(&data);
-    stage_restore(&data.0, &make_backup(&elsewhere, "b.db", 99, 1), &schema).unwrap();
-    let outcome = apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    stage_restore(&data.0, &make_backup(&elsewhere, "b.db", 99, 1), &schema, None).unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept_here()), "{outcome:?}");
     assert_eq!(data.names(), vec![kept_here(), DATABASE_FILE.to_string()]);
     assert_eq!(case_titles(&data.join(&kept_here())).len(), 301);
@@ -1067,7 +1067,7 @@ fn stopped_after_step_3_the_out_of_date_note_is_replaced() {
     fs::write(data.join(older), "an earlier kept file").unwrap();
     fs::write(data.join(NOTE), format!("{older}\n")).unwrap();
     assert_eq!(unfinished_restore(&data.0), None, "the records are in place");
-    let outcome = apply_pending_restore(&data.0, &schema, STAMP).unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, STAMP, None).unwrap();
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept_here()), "{outcome:?}");
     assert_eq!(fs::read_to_string(data.join(older)).unwrap(), "an earlier kept file");
     assert_eq!(case_titles(&data.join(&kept_here())).len(), 2);
@@ -1086,12 +1086,12 @@ fn after_step_4(label: &str) -> (TempFolder, TempFolder) {
 fn stopped_after_step_4_the_app_does_not_open_and_the_next_start_finishes() {
     let schema = app_schema();
     let (data, _elsewhere) = after_step_4("stop4");
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Fresh);
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Fresh);
     assert_eq!(unfinished_restore(&data.0), Some(UnfinishedRestore { kept: Some(kept_here()), can_finish: true }));
     assert!(cancel_pending_restore(&data.0).is_err());
     assert!(restore_pending(&data.0));
 
-    let outcome = apply_pending_restore(&data.0, &schema, "20261127-150000").unwrap();
+    let outcome = apply_pending_restore(&data.0, &schema, "20261127-150000", None).unwrap();
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept_here()), "{outcome:?}");
     assert_eq!(data.names(), vec![kept_here(), DATABASE_FILE.to_string()]);
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 7);
@@ -1105,7 +1105,7 @@ fn stopped_after_step_5_empty_leftovers_are_cleared_and_a_stray_log_is_never_app
     let (data, _elsewhere) = after_step_4("stop5");
     fs::write(data.join("pitoolkit.db-shm"), vec![0u8; 32768]).unwrap();
     fs::write(data.join("pitoolkit.db-wal"), "").unwrap();
-    assert!(matches!(apply_pending_restore(&data.0, &schema, STAMP), Some(RestoreOutcome::Applied { .. })));
+    assert!(matches!(apply_pending_restore(&data.0, &schema, STAMP, None), Some(RestoreOutcome::Applied { .. })));
     assert_eq!(data.names(), vec![kept_here(), DATABASE_FILE.to_string()]);
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 7);
 
@@ -1115,7 +1115,7 @@ fn stopped_after_step_5_empty_leftovers_are_cleared_and_a_stray_log_is_never_app
     let (data, _elsewhere) = after_step_4("stop5-stray");
     fs::write(data.join("pitoolkit.db-wal"), vec![1u8; 5000]).unwrap();
     let before = folder_hash(&data);
-    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP) else { panic!() };
+    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(message.contains("\"pitoolkit.db-wal\""), "{message}");
     assert!(message.contains("Nothing has been deleted"), "{message}");
     assert_eq!(folder_hash(&data), before);
@@ -1127,13 +1127,13 @@ fn stopped_after_step_6_the_next_start_reports_the_restore_once() {
     let schema = app_schema();
     let (data, _elsewhere) = after_step_4("stop6");
     fs::rename(data.join(STAGED_FILE), data.join(DATABASE_FILE)).unwrap();
-    let Some(RestoreOutcome::Applied { backup, kept_as, .. }) = apply_pending_restore(&data.0, &schema, STAMP) else { panic!() };
+    let Some(RestoreOutcome::Applied { backup, kept_as, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(backup.ends_with("pitoolkit-backup-2026-11-20-090000.db"), "{backup}");
     assert_eq!(kept_as, Some(kept_here()));
     assert_eq!(data.names(), vec![kept_here(), DATABASE_FILE.to_string()]);
     // Step 7 done: nothing more at the start after.
-    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP), None);
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP, None), None);
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
 }
 
 #[test]
@@ -1144,10 +1144,10 @@ fn an_earlier_versions_half_finished_restore_is_not_moved_further_apart() {
     let data = TempFolder::new("old-split-data");
     let elsewhere = TempFolder::new("old-split-elsewhere");
     crash_copy_with_wal(&data, DATABASE_FILE, "Only in the log");
-    stage_restore(&data.0, &make_backup(&elsewhere, "b.db", 99, 1), &schema).unwrap();
+    stage_restore(&data.0, &make_backup(&elsewhere, "b.db", 99, 1), &schema, None).unwrap();
     fs::rename(data.join(DATABASE_FILE), data.join(&kept_here())).unwrap();
     let before = folder_hash(&data);
-    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP) else { panic!() };
+    let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(message.contains("\"pitoolkit.db-wal\""), "{message}");
     // Nothing renamed: no "-2.db-wal" without its database.
     assert_eq!(folder_hash(&data), before);
@@ -1163,7 +1163,7 @@ fn putting_the_previous_records_back_ends_with_them_in_place() {
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 2);
     assert!(!restore_pending(&data.0));
     assert_eq!(unfinished_restore(&data.0), None);
-    assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
     assert!(put_back_previous(&data.0).is_err(), "nothing to put back now");
 
     // Stopped part-way through putting back (the restore given up, the file
@@ -1171,7 +1171,7 @@ fn putting_the_previous_records_back_ends_with_them_in_place() {
     let (data, _elsewhere) = after_step_4("put-back-stopped");
     fs::remove_file(data.join(STAGED_FILE)).unwrap();
     assert_eq!(unfinished_restore(&data.0), Some(UnfinishedRestore { kept: Some(kept_here()), can_finish: false }));
-    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP), None);
+    assert_eq!(apply_pending_restore(&data.0, &schema, STAMP, None), None);
     assert_eq!(put_back_previous(&data.0).unwrap(), kept_here());
     assert_eq!(case_titles(&data.join(DATABASE_FILE)).len(), 2);
 
@@ -1218,5 +1218,4 @@ fn every_table_a_migration_creates_is_still_there_after_all_of_them() {
     }
 }
 
-#[cfg(feature = "encryption")]
 mod encrypted;

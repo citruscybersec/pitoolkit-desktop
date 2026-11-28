@@ -141,6 +141,7 @@ name = "dbfiles"
 version = "0.1.0"
 dependencies = [
  "libsqlite3-sys",
+ "log",
  "serde",
  "serde_json",
  "sqlx",

@@ -1,0 +1,333 @@
+//! Turning encryption on and off, restoring a backup into another key, and
+//! the unencrypted copy that turning encryption on leaves behind.
+//!
+//! The records are never encrypted or decrypted in place. SQLCipher's own
+//! `sqlcipher_export` copies every table, index, trigger and view into a new
+//! file, with the new key or none. The new file is checked (SQLite's
+//! integrity check, SQLCipher's check of every page, the schema check, and
+//! the same number of rows in every table as the original) before anything
+//! is staged. It is then restored like a backup: the app restarts and
+//! `apply_pending_restore` puts it in place, keeping the previous file under
+//! a new name. Until the restart nothing but our own working file has
+//! changed, so a failure at any step leaves the records as they were.
+//!
+//! The caller holds the screens' writes while a conversion of the live
+//! records runs (each statement through the SQL plugin is its own write, and
+//! one made after the copy would be lost at the restart). The copy is also
+//! compared against the records once more after it is made, so a write that
+//! slipped through is noticed and nothing is staged.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{ConnectOptions, Connection, Row, SqliteConnection};
+
+use crate::check::{check_file, connect_keyed, is_plain_sqlite, key_for, Mode};
+use crate::key::RecordsKey;
+use crate::schema::Schema;
+use crate::{
+    copy_and_check, database_status_while_open, info_for, list_kept, live_has_records, refuse_live_database,
+    remove_own, restore_pending, run_sqlite, stage_checked, unfinished_restore, DatabaseInfo, DatabaseStatus, KeptFile,
+    Result, CHECK_COPY, CONVERT_COPY, DATABASE_FILE, STAGED_FILE, STAGING_PARTIAL,
+};
+
+/// The steps of a conversion, so tests can make each one fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    /// Copying a chosen backup into the data folder and checking the copy.
+    Copy,
+    /// `sqlcipher_export` into the new file.
+    Export,
+    /// Checking the new file on its own.
+    Check,
+    /// Comparing the new file's contents with the original's.
+    Compare,
+    /// Making the new file the restore waiting for the next start.
+    Stage,
+}
+
+/// Lets every step go ahead.
+fn no_failures(_: Step) -> io::Result<()> {
+    Ok(())
+}
+
+/// Turning encryption on: makes an encrypted copy of the app's plain records
+/// with `key`, checks it, and stages it as a restore. At the next start
+/// (`apply_pending_restore` with the key) it is put in place and the plain
+/// records are kept as `pitoolkit-before-encryption-….db` until the PI
+/// deletes them. The plain records are only read.
+pub fn stage_encryption(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<DatabaseInfo> {
+    convert_live_with(data_dir, schema, None, Some(key), &mut no_failures)
+}
+
+/// Turning encryption off: makes a plain copy of the app's records, which
+/// are encrypted with `key`, checks it with today's checks, and stages it as
+/// a restore. The encrypted records are kept as an ordinary
+/// `pitoolkit-before-restore-….db` at the next start.
+pub fn stage_decryption(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<DatabaseInfo> {
+    convert_live_with(data_dir, schema, Some(key), None, &mut no_failures)
+}
+
+pub(crate) fn convert_live_with(
+    data_dir: &Path,
+    schema: &Schema,
+    from: Option<&RecordsKey>,
+    to: Option<&RecordsKey>,
+    fail: &mut dyn FnMut(Step) -> io::Result<()>,
+) -> Result<DatabaseInfo> {
+    let (doing, done) = if to.is_some() { ("encrypted", "encrypted") } else { ("decrypted", "not encrypted") };
+    let live = data_dir.join(DATABASE_FILE);
+    if !live.is_file() || !live_has_records(&live) {
+        return Err(format!("There are no records on this computer yet, so there is nothing to be {doing}."));
+    }
+    if restore_pending(data_dir) || unfinished_restore(data_dir).is_some() {
+        return Err("A restore is waiting to be finished. Close PIToolkit and open it again, then try again. Nothing was changed.".into());
+    }
+    if is_plain_sqlite(&live) == to.is_none() {
+        return Err(format!("Your records are already {done}. Nothing was changed."));
+    }
+    let copy = data_dir.join(CONVERT_COPY);
+    let facts = export_checked(&live, from, &copy, to, schema, fail)
+        .map_err(|e| format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were."))?;
+    fail(Step::Stage)
+        .and_then(|()| stage_checked(data_dir, &copy, DATABASE_FILE))
+        .map_err(|e| {
+            remove_own(&copy);
+            format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were.")
+        })?;
+    info_for(&data_dir.join(STAGED_FILE), &facts, schema)
+}
+
+/// Restores a backup into the records' own key: the backup (plain, or
+/// encrypted with `backup_key`) is copied into the data folder and checked,
+/// then exported into a new file encrypted with `records_key` (or plain when
+/// it is `None`), which is checked and staged. This is how a backup made
+/// with another key, or a plain backup, is restored onto encrypted records
+/// without the records ever being plain on disk. The chosen backup is only
+/// read. Returns what the backup holds; `encrypted` says how it will be
+/// restored.
+pub fn stage_restore_converted(
+    data_dir: &Path,
+    source: &Path,
+    backup_key: Option<&RecordsKey>,
+    schema: &Schema,
+    records_key: Option<&RecordsKey>,
+) -> Result<DatabaseInfo> {
+    stage_converted_with(data_dir, source, backup_key, schema, records_key, &mut no_failures)
+}
+
+pub(crate) fn stage_converted_with(
+    data_dir: &Path,
+    source: &Path,
+    backup_key: Option<&RecordsKey>,
+    schema: &Schema,
+    records_key: Option<&RecordsKey>,
+    fail: &mut dyn FnMut(Step) -> io::Result<()>,
+) -> Result<DatabaseInfo> {
+    refuse_live_database(data_dir, source)?;
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("The app's data folder could not be used ({e})."))?;
+    let copy = data_dir.join(CHECK_COPY);
+    let partial = data_dir.join(STAGING_PARTIAL);
+    let outcome = (|| -> Result<crate::Facts> {
+        fail(Step::Copy).map_err(|e| format!("The backup could not be read ({e}). Nothing was changed."))?;
+        copy_and_check(source, &copy, schema, backup_key)?;
+        let facts = export_checked(&copy, backup_key, &partial, records_key, schema, fail)
+            .map_err(|e| format!("The backup could not be prepared for restoring ({e}). Nothing was changed."))?;
+        fail(Step::Stage)
+            .and_then(|()| stage_checked(data_dir, &partial, &source.to_string_lossy()))
+            .map_err(|e| format!("The backup could not be prepared for restoring ({e}). Nothing was changed."))?;
+        Ok(facts)
+    })();
+    remove_own(&copy);
+    if outcome.is_err() {
+        remove_own(&partial);
+    }
+    info_for(source, &outcome?, schema)
+}
+
+/// What a database holds, for comparing a converted copy with its original:
+/// every entry in its schema, and for each table its number of rows.
+type Contents = BTreeMap<String, i64>;
+
+/// Exports `source` (read with `source_key` if it is encrypted) into a new
+/// file at `dest`, encrypted with `dest_key` or plain, and checks the new
+/// file before returning. On failure `dest` is removed. `source` is only read.
+pub(crate) fn export_checked(
+    source: &Path,
+    source_key: Option<&RecordsKey>,
+    dest: &Path,
+    dest_key: Option<&RecordsKey>,
+    schema: &Schema,
+    fail: &mut dyn FnMut(Step) -> io::Result<()>,
+) -> std::result::Result<crate::Facts, String> {
+    remove_own(dest);
+    let outcome = (|| {
+        fail(Step::Export).map_err(|e| e.to_string())?;
+        let source_text = key_for(source, source_key).map(RecordsKey::pragma_value);
+        let dest_text = dest_key.map(RecordsKey::attach_value);
+        let (from, to) = (source.to_path_buf(), dest.to_path_buf());
+        let original = run_sqlite(async move { export(&from, source_text.as_ref(), &to, dest_text.as_ref()).await })??;
+
+        fail(Step::Check).map_err(|e| e.to_string())?;
+        let facts = check_file(dest, schema, Mode::OwnCopy, dest_key).map_err(|p| p.message())?;
+        if facts.encrypted != dest_key.is_some() || is_plain_sqlite(dest) == dest_key.is_some() {
+            return Err("the new copy is not encrypted as it should be".to_string());
+        }
+
+        fail(Step::Compare).map_err(|e| e.to_string())?;
+        if contents_now(dest, dest_key)? != original {
+            return Err("the new copy does not hold the same records as the original".to_string());
+        }
+        // And the original still holds what was copied: a write that slipped
+        // in after the export would be lost when the copy is put in place.
+        if contents_now(source, source_key)? != original {
+            return Err("the records changed while they were being copied; try again".to_string());
+        }
+        Ok(facts)
+    })();
+    if outcome.is_err() {
+        remove_own(dest);
+    }
+    outcome
+}
+
+/// `contents_of` the file at `path`, read on a connection of its own.
+fn contents_now(path: &Path, key: Option<&RecordsKey>) -> std::result::Result<Contents, String> {
+    let text = key_for(path, key).map(RecordsKey::pragma_value);
+    let path = path.to_path_buf();
+    run_sqlite(async move {
+        let mut conn = open(&path, false, text.as_ref()).await.map_err(|e| e.to_string())?;
+        let contents = contents_of(&mut conn, "main").await;
+        let _ = conn.close().await;
+        contents
+    })?
+}
+
+async fn open(path: &Path, create: bool, key: Option<&crate::key::KeyText>) -> std::result::Result<SqliteConnection, sqlx::Error> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        // Only so that ATTACH may make the new file: SQLite lets an attached
+        // database be created only on a connection allowed to create files.
+        .create_if_missing(create)
+        .foreign_keys(false)
+        .disable_statement_logging();
+    connect_keyed(options, key).await
+}
+
+/// The export itself, on one connection: the original's contents, the new
+/// file attached with its key (an empty key means a plain file), every
+/// object copied by `sqlcipher_export`, and the original's contents again,
+/// which must not have changed meanwhile. The key is bound as a parameter,
+/// so it is never part of a statement's text.
+async fn export(
+    source: &Path,
+    source_key: Option<&crate::key::KeyText>,
+    dest: &Path,
+    dest_key: Option<&crate::key::KeyText>,
+) -> std::result::Result<Contents, String> {
+    let mut conn = open(source, true, source_key).await.map_err(|e| e.to_string())?;
+    let result = async {
+        let before = contents_of(&mut conn, "main").await?;
+        sqlx::query("ATTACH DATABASE ?1 AS converted KEY ?2")
+            .bind(dest.to_string_lossy().into_owned())
+            .bind(dest_key.map_or("", |k| k.as_str()))
+            .execute(&mut conn)
+            .await
+            .map_err(|e| e.to_string())?;
+        let exported = sqlx::query("SELECT sqlcipher_export('converted')").fetch_all(&mut conn).await.map(|_| ());
+        let detached = sqlx::query("DETACH DATABASE converted").execute(&mut conn).await.map(|_| ());
+        exported.and(detached).map_err(|e| e.to_string())?;
+        let after = contents_of(&mut conn, "main").await?;
+        if before != after {
+            return Err("the records changed while they were being copied; try again".to_string());
+        }
+        Ok(before)
+    }
+    .await;
+    let closed = conn.close().await.map_err(|e| e.to_string());
+    let contents = result?;
+    closed?;
+    Ok(contents)
+}
+
+/// Every entry in the schema of `database`, as `type name`, with the row
+/// count of each table (-1 for anything that is not a table).
+async fn contents_of(conn: &mut SqliteConnection, database: &str) -> std::result::Result<Contents, String> {
+    let rows = sqlx::query(&format!("SELECT type, name FROM {database}.sqlite_schema ORDER BY type, name"))
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut contents = Contents::new();
+    for row in rows {
+        let kind: String = row.try_get(0).map_err(|e| e.to_string())?;
+        let name: String = row.try_get(1).map_err(|e| e.to_string())?;
+        let count = if kind == "table" {
+            let quoted = name.replace('"', "\"\"");
+            sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {database}.\"{quoted}\""))
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            -1
+        };
+        contents.insert(format!("{kind} {name}"), count);
+    }
+    Ok(contents)
+}
+
+// ---------------------------------------------------------------------------
+// What is on disk.
+
+/// True when a key is needed to open or check what is in the data folder:
+/// the records file, or a restore waiting to be put in place, has something
+/// in it and does not start like plain SQLite. (A damaged plain file looks
+/// the same; the caller decides with what else is there, such as a key file.)
+pub fn records_encrypted_on_disk(data_dir: &Path) -> bool {
+    [DATABASE_FILE, STAGED_FILE].iter().any(|name| {
+        let path = data_dir.join(name);
+        std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) && !is_plain_sqlite(&path)
+    })
+}
+
+/// The unencrypted copies of the records kept in the data folder, newest
+/// first: the `pitoolkit-before-encryption-….db` left when encryption was
+/// turned on, and any older kept file that is plain. Empty when there are none.
+pub fn unencrypted_copies(data_dir: &Path) -> Result<Vec<KeptFile>> {
+    Ok(list_kept(data_dir)?.into_iter().filter(|k| !k.encrypted).collect())
+}
+
+/// Deletes the unencrypted copies `unencrypted_copies` lists, and returns
+/// their names. Only once the records are encrypted and open with `key`, and
+/// no restore is waiting or part-way, so this can never delete the only
+/// copy of the records. Nothing else is touched.
+///
+/// Deleting a file does not reliably wipe it from an SSD; the PI should
+/// keep the disk itself encrypted (BitLocker).
+pub fn delete_unencrypted_copies(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<Vec<String>> {
+    if restore_pending(data_dir) || unfinished_restore(data_dir).is_some() {
+        return Err("A restore is waiting to be finished, so nothing was deleted. Close PIToolkit and open it again, then try again.".into());
+    }
+    let live = data_dir.join(DATABASE_FILE);
+    let usable = matches!(
+        database_status_while_open(data_dir, schema, Some(key)),
+        DatabaseStatus::Current { .. } | DatabaseStatus::Older { .. }
+    );
+    if is_plain_sqlite(&live) || !live_has_records(&live) || !usable {
+        return Err("Your records are not encrypted, or could not be opened with the key, so the unencrypted copy was not deleted. Nothing was changed.".into());
+    }
+    let mut deleted = Vec::new();
+    for kept in unencrypted_copies(data_dir)? {
+        let path = data_dir.join(&kept.file_name);
+        if let Err(e) = std::fs::remove_file(&path) {
+            return Err(format!(
+                "The unencrypted copy \"{}\" could not be deleted ({e}). Close any other program that might be using PIToolkit's files, then try again.",
+                kept.file_name
+            ));
+        }
+        remove_own(&path);
+        deleted.push(kept.file_name);
+    }
+    Ok(deleted)
+}

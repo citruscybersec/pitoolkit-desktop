@@ -1,11 +1,12 @@
-//! Encrypted records: a trial, built only with the `encryption` feature.
+//! Opening encrypted records for the app.
 //!
-//! It shows that the app's records can live in a SQLCipher file and be used
-//! through the same connection pool the SQL plugin uses: every connection the
-//! pool opens is given the key before any other statement (sqlx sends the
-//! `key` pragma first), so the "each statement may run on a different
-//! connection" rule still holds. Key handling (password, recovery key) is not
-//! here; see `RecordsKey`.
+//! The SQL plugin cannot be given a key, so for encrypted records the shell
+//! opens the connection pool here and hands it to the plugin. Every
+//! connection the pool opens is given the key before any other statement
+//! (sqlx sends the `key` pragma first), so the "each statement may run on a
+//! different connection" rule still holds. Plain records are not opened
+//! here: the SQL plugin opens them itself, as it always has. Where the key
+//! comes from (password, recovery key) is not here; see `RecordsKey`.
 
 use std::fs;
 use std::path::Path;
@@ -19,12 +20,19 @@ pub use sqlx::SqlitePool;
 
 use crate::check::{confirm_sqlcipher, connect_keyed};
 use crate::key::RecordsKey;
-use crate::schema::Schema;
-use crate::DatabaseStatus;
 
-/// `database_status` for records encrypted with `key`.
-pub fn database_status_with_key(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> DatabaseStatus {
-    crate::status_with(data_dir, schema, Some(key))
+/// The version of SQLCipher this program is built with, as SQLCipher gives
+/// it (`4.5.7 community`), or `None` if it is plain SQLite after all.
+pub fn sqlcipher_version() -> Option<String> {
+    crate::run_sqlite(async {
+        use sqlx::Connection;
+        let mut conn = SqliteConnectOptions::new().filename(":memory:").disable_statement_logging().connect().await.ok()?;
+        let version: Option<String> = sqlx::query_scalar("PRAGMA cipher_version").fetch_optional(&mut conn).await.ok().flatten();
+        let _ = conn.close().await;
+        version.filter(|v| !v.is_empty())
+    })
+    .ok()
+    .flatten()
 }
 
 /// The options every connection to the encrypted records is opened with.
@@ -62,9 +70,8 @@ pub async fn open_records_pool(
     key: &RecordsKey,
     migrations: Vec<(i64, &'static str, &'static str)>,
 ) -> Result<SqlitePool, String> {
-    let plain = fs::read(path).ok().is_some_and(|bytes| bytes.starts_with(b"SQLite format 3\0"));
-    if plain {
-        return Err("The records file is not encrypted, so this build will not open it. Nothing was changed.".into());
+    if crate::check::is_plain_sqlite(path) {
+        return Err("The records file is not encrypted, so it is not opened with a key. Nothing was changed.".into());
     }
     let exists = fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
     if !exists {
