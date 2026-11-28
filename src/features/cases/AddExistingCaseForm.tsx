@@ -13,7 +13,7 @@ import {
   type CaseRecord,
   type CaseStatus,
 } from '../../shared/cases';
-import { Button, ButtonLink, Callout, DateInput, Field, FieldRow, PageHeader, Select, TextInput } from '../../ui';
+import { Button, ButtonLink, Callout, DateInput, Field, FieldRow, More, PageHeader, Select, TextInput } from '../../ui';
 import { CaseDetailsFields, CaseSummaryField, emptyCaseDetails, type CaseDetailsValues } from './CaseDetailsFields';
 import { closedAtForExisting, folderNameOf } from './existing';
 
@@ -128,8 +128,8 @@ export function AddExistingCaseForm() {
     <section className="narrow">
       <PageHeader title="Add an existing case" back={{ to: '/cases', label: 'All cases' }} />
       <p className="hint">
-        For work that already has a folder, from before PIToolkit. The case is linked to the folder as it is: nothing in
-        it is copied, moved, renamed or changed, and its files appear on the case’s Files tab.
+        For work that already has a folder. Nothing in the folder is copied, moved, renamed or changed.
+        <More>The case is linked to the folder as it is, and its files appear on the case’s Files tab.</More>
       </p>
 
       <form className="card form" onSubmit={(event) => void submit(event)} noValidate>

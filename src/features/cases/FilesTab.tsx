@@ -8,7 +8,7 @@ import { copyFilesIntoCase, createSubfolder, listCaseFiles, pickFiles, type File
 import { formatBytes, formatTimestamp } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
 import type { CaseRecord } from '../../shared/cases';
-import { Button, Callout, Dialog, DropZone, Field, Table, TextInput, type TableColumn } from '../../ui';
+import { Button, Callout, Dialog, DropZone, Field, More, Table, TextInput, type TableColumn } from '../../ui';
 import {
   crumbs,
   DEFAULT_SORT,
@@ -242,8 +242,10 @@ export function FilesTab({ record }: { record: CaseRecord }) {
         </div>
       </div>
       <p className="hint">
-        Select a folder to look inside it, or a file to open it. Anything saved here from Outlook or File Explorer
-        appears too. To rename, move or delete, use File Explorer: PIToolkit never changes a file that is already here.
+        Select a folder to look inside it, or a file to open it. PIToolkit never changes a file already here.
+        <More>
+          To rename, move or delete a file, use File Explorer. Anything saved here from Outlook or File Explorer appears too.
+        </More>
       </p>
 
       <nav className="cases-path" aria-label="Folder path">

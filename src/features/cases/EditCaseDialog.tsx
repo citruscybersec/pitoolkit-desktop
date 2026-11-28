@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { CASE_STATUS_LABELS, CASE_STATUSES, countOpenTasks, updateCase, type CaseRecord, type CaseStatus } from '../../shared/cases';
-import { Button, Dialog, Field, Select, TextInput } from '../../ui';
+import { Button, Dialog, Field, More, Select, TextInput } from '../../ui';
 import { CaseDetailsFields, CaseSummaryField, type CaseDetailsValues } from './CaseDetailsFields';
 import { closedAtFor } from './caseRules';
 
@@ -123,8 +123,8 @@ export function EditCaseDialog({ record, open, onClose }: { record: CaseRecord; 
         {status === 'closed' && record.status !== 'closed' && openTasks > 0 && (
           <p className="callout callout-info" role="status">
             This case has {openTasks === 1 ? '1 task that is not done' : `${openTasks} tasks that are not done`}. Once the
-            case is closed {openTasks === 1 ? 'it no longer shows' : 'they no longer show'} on Today or the calendar. You
-            can still see {openTasks === 1 ? 'it' : 'them'} on the case’s Tasks tab.
+            case is closed, {openTasks === 1 ? 'it no longer shows' : 'they no longer show'} on Today or the calendar.
+            <More>You can still see {openTasks === 1 ? 'it' : 'them'} on the case’s Tasks tab.</More>
           </p>
         )}
         <CaseSummaryField value={summary} onChange={setSummary} disabled={saving} />
