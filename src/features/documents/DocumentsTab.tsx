@@ -42,6 +42,13 @@ const REPORT_SECTION_SOURCES: Partial<Record<(typeof REPORT_SECTIONS)[number], S
   service: 'service',
 };
 
+/** The templates for documents made from a section of the app, not listed while it is off. */
+const TEMPLATE_SOURCES: Partial<Record<TemplateId, SectionId>> = {
+  invoice: 'billing',
+  'proof-of-service': 'service',
+  'surveillance-log': 'surveillance',
+};
+
 type Loaded<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; message: string };
 
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [Loaded<T>, () => void] {
@@ -88,6 +95,12 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
   const sectionsChosen: ReportSections = { ...sections };
   for (const section of REPORT_SECTIONS) if (!reportSections.includes(section)) sectionsChosen[section] = false;
 
+  // The same for the list of templates: one for a document this case cannot make is not named.
+  const templateIds = TEMPLATE_IDS.filter((id) => {
+    const source = TEMPLATE_SOURCES[id];
+    return source === undefined || !off.has(source);
+  });
+
   const checkFolder = useCallback(async () => {
     setFolderOk(await folderExists(record.folderPath));
   }, [record.folderPath]);
@@ -109,7 +122,7 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
         </FolderOffline>
       )}
 
-      <TemplatesInUse loaded={templates} onRetry={reloadTemplates} />
+      <TemplatesInUse loaded={templates} onRetry={reloadTemplates} ids={templateIds} />
 
       {settingsFacts.state === 'ready' && settingsFacts.value.length > 0 && (
         <Callout tone="warning">
@@ -296,7 +309,15 @@ function templateLine(id: TemplateId, choice: TemplateChoice | undefined) {
   );
 }
 
-function TemplatesInUse({ loaded, onRetry }: { loaded: Loaded<Record<TemplateId, TemplateChoice>>; onRetry: () => void }) {
+function TemplatesInUse({
+  loaded,
+  onRetry,
+  ids,
+}: {
+  loaded: Loaded<Record<TemplateId, TemplateChoice>>;
+  onRetry: () => void;
+  ids: readonly TemplateId[];
+}) {
   if (loaded.state === 'loading') return <p className="muted">Checking the templates…</p>;
   if (loaded.state === 'error') {
     return (
@@ -306,12 +327,12 @@ function TemplatesInUse({ loaded, onRetry }: { loaded: Loaded<Record<TemplateId,
     );
   }
   const choices = loaded.value;
-  const problems = [...new Set(TEMPLATE_IDS.map((id) => choices[id]).filter((c) => c.problem && c.note).map((c) => c.note as string))];
+  const problems = [...new Set(ids.map((id) => choices[id]).filter((c) => c.problem && c.note).map((c) => c.note as string))];
   return (
     <Card className="documents-templates">
       <h2 className="caps">Templates in use</h2>
       <ul>
-        {TEMPLATE_IDS.map((id) => (
+        {ids.map((id) => (
           <li key={id}>{templateLine(id, choices[id])}</li>
         ))}
       </ul>
@@ -323,7 +344,7 @@ function TemplatesInUse({ loaded, onRetry }: { loaded: Loaded<Record<TemplateId,
       <p className="hint">
         To use your own templates, choose a folder under Document templates in{' '}
         <Link to="/settings" className="link">Settings</Link>.
-        <More>Put Word files in it named {TEMPLATE_IDS.map((id) => TEMPLATE_FILES[id]).join(', ')}.</More>
+        <More>Put Word files in it named {ids.map((id) => TEMPLATE_FILES[id]).join(', ')}.</More>
       </p>
     </Card>
   );

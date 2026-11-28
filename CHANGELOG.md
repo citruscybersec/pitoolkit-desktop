@@ -14,6 +14,9 @@ PIToolkit fits itself to how you work.
 - The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
 - The Backup section in Settings links to the steps for moving to a new computer.
 
+### Fixed
+- The screens PIToolkit shows when it cannot open your records now scroll in a small window, so their buttons can always be reached.
+
 ## 0.3.1 (27 November 2026)
 
 A small release, made mostly to prove that updating from inside PIToolkit works.

@@ -189,6 +189,24 @@ describe('where one section meets another', () => {
     expect(text()).toContain('Case summary');
   });
 
+  it('the Documents tab names only the templates of documents it offers', async () => {
+    await open(`#/cases/${seeded.caseId}/documents`);
+    const templates = () => {
+      const card = container.descendants().find((el) => (el.getAttribute('class') ?? '').split(' ').includes('documents-templates'));
+      return card ? textOf(card) : '';
+    };
+    expect(templates()).toContain('Invoice:');
+    expect(templates()).toContain('proof-of-service.docx');
+    await turn('surveillance', false);
+    await turn('service', false);
+    await turn('billing', false);
+    expect(templates()).toContain('Investigation report:');
+    expect(templates()).not.toContain('Invoice:');
+    expect(templates()).not.toContain('Proof of service:');
+    expect(templates()).not.toContain('Surveillance log:');
+    expect(templates()).not.toContain('proof-of-service.docx');
+  });
+
   it('the Time & billing tab keeps service fees already recorded, and does not mention them on a case with none', async () => {
     await open(`#/cases/${seeded.caseId}/billing`, ['service']);
     // This case has a service fee on an invoice: it is a billing record, so it stays.
