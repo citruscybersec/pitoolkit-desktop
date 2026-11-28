@@ -171,3 +171,16 @@ jobs:
               --notes-file release-notes.md \
               "${flags[@]}"
           fi
+
+      # Last: read the published release back from GitHub, as installed copies
+      # and people downloading it will, and check its files fit together and
+      # the setup file's signature verifies with the key in tauri.conf.json.
+      # It only reads. If it fails, the run fails and the release stays as it
+      # is for the owner to look at (docs/RELEASING.md, "If a release goes
+      # wrong").
+      - name: Check the published release
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: node scripts/verify-release.mjs "$TAG"
