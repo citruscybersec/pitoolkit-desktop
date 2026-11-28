@@ -120,7 +120,7 @@ describe('preview: protected', () => {
     await turnOn('river stone lamp');
     await restartToSwitch();
     await unlock('river stone lamp');
-    expect((await lockState()).justSwitched).toBeUndefined();
+    expect(await lockState()).toMatchObject({ state: 'unlocked', justSwitched: undefined });
   });
 
   it('changes the password, keeping the recovery key', async () => {
@@ -177,7 +177,7 @@ describe('preview simulations', () => {
   it('a missing key file is replaced by opening with the recovery key', async () => {
     simulate('locked-no-key-file');
     expect(await unlockWithRecoveryKey(PREVIEW_RECOVERY_GROUPS.join(''), 'a new password')).toEqual({ ok: true });
-    expect((await lockState()).keyFile).toBe('ok');
+    expect(await lockState()).toMatchObject({ keyFile: 'ok' });
   });
 
   it('?simulate=protect-fails fails at the last step, leaving the records as they were', async () => {

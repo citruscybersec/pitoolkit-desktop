@@ -99,7 +99,7 @@ describe('the other calls', () => {
 
   it('never shows or logs a password, even if the shell puts it in a message', async () => {
     shell.invoke.mockRejectedValueOnce('Could not open with "river stone lamp"');
-    const error = await lock.unlock('river stone lamp').catch((e: unknown) => e as Error);
+    const error = (await lock.unlock('river stone lamp').catch((e: unknown) => e)) as Error;
     expect(error.message).not.toContain('river stone lamp');
     expect(error.message).toContain('Nothing was changed');
     shell.invoke.mockRejectedValueOnce('The disk is full.');
