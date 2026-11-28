@@ -1,0 +1,454 @@
+// Service jobs and their attempts: `service_jobs` and `service_attempts`.
+//
+// Text the PI typed is stored exactly as typed. Every write is a single
+// statement; where a rule depends on other rows (the first attempt, the
+// billed fee) it is written into that statement's WHERE clause, so the
+// check and the write cannot drift apart.
+//
+// `invoice_id` belongs to billing. This file reads it and never
+// writes it.
+
+import { getDb, isForeignKeyViolation } from '../../lib/db';
+import type { CalendarEvent } from '../../shared/feature';
+import {
+  ATTEMPT_OUTCOMES,
+  SERVICE_METHODS,
+  SERVICE_STATUSES,
+  attemptProblems,
+  cancelProblem,
+  describeDateTime,
+  firstProblem,
+  isIsoDate,
+  jobProblems,
+  notServedProblem,
+  serviceRecordProblems,
+  type AttemptInput,
+  type AttemptOutcome,
+  type JobInput,
+  type ServiceMethod,
+  type ServiceRecordInput,
+  type ServiceStatus,
+} from './rules';
+
+export interface ServiceJob {
+  id: number;
+  caseId: number;
+  /** The case's title, read alongside the job. */
+  caseTitle: string;
+  recipientName: string;
+  recipientContactId: number | null;
+  documents: string;
+  serviceAddress: string;
+  /** Serve-by date, `YYYY-MM-DD`. */
+  deadline: string | null;
+  instructions: string;
+  status: ServiceStatus;
+  /** Local `YYYY-MM-DDTHH:MM`, as typed. */
+  servedAt: string | null;
+  servedTo: string;
+  servedRelationship: string;
+  servedMethod: ServiceMethod | '';
+  servedAddress: string;
+  servedDescription: string;
+  outcomeNotes: string;
+  feeCents: number;
+  /** Set by billing only. A billed job's fee cannot change. */
+  invoiceId: number | null;
+  /** The invoice's number, read alongside the job. */
+  invoiceNumber: string | null;
+  /** UTC from SQLite, housekeeping only. */
+  createdAt: string;
+  attemptCount: number;
+  /** The earliest attempt's time, or null when there are none. */
+  firstAttemptAt: string | null;
+}
+
+export interface ServiceAttempt {
+  id: number;
+  jobId: number;
+  /** 1 for the earliest attempt, and so on. */
+  number: number;
+  /** Local `YYYY-MM-DDTHH:MM`, as typed. */
+  attemptedAt: string;
+  address: string;
+  outcome: AttemptOutcome;
+  notes: string;
+  createdAt: string;
+}
+
+/** Thrown when the job a screen is showing has been deleted. */
+export class ServiceJobMissingError extends Error {
+  constructor() {
+    super('This service job no longer exists. It may have been deleted in another window.');
+    this.name = 'ServiceJobMissingError';
+  }
+}
+
+/** Thrown when the attempt being changed has been deleted. */
+export class ServiceAttemptMissingError extends Error {
+  constructor() {
+    super('This attempt no longer exists. It may have been deleted in another window. The list has been refreshed.');
+    this.name = 'ServiceAttemptMissingError';
+  }
+}
+
+const SELECT_JOB = `SELECT j.id, j.case_id AS caseId, c.title AS caseTitle, j.recipient_name AS recipientName,
+  j.recipient_contact_id AS recipientContactId, j.documents, j.service_address AS serviceAddress, j.deadline,
+  j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
+  j.served_relationship AS servedRelationship, j.served_method AS servedMethod, j.served_address AS servedAddress,
+  j.served_description AS servedDescription, j.outcome_notes AS outcomeNotes, j.fee_cents AS feeCents,
+  j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt,
+  (SELECT COUNT(*) FROM service_attempts a WHERE a.job_id = j.id) AS attemptCount,
+  (SELECT MIN(a.attempted_at) FROM service_attempts a WHERE a.job_id = j.id) AS firstAttemptAt
+FROM service_jobs j
+JOIN cases c ON c.id = j.case_id
+LEFT JOIN invoices i ON i.id = j.invoice_id`;
+
+const SELECT_ATTEMPT = `SELECT id, job_id AS jobId, attempted_at AS attemptedAt, address, outcome, notes,
+  created_at AS createdAt
+FROM service_attempts`;
+
+/** Guards against values the schema allows but the types do not (a row written by hand). */
+function normaliseJob(row: ServiceJob): ServiceJob {
+  return {
+    ...row,
+    status: SERVICE_STATUSES.includes(row.status) ? row.status : 'open',
+    servedMethod: row.servedMethod === '' || SERVICE_METHODS.includes(row.servedMethod) ? row.servedMethod : 'other',
+    attemptCount: Number(row.attemptCount),
+  };
+}
+
+function checkId(id: number, what: string) {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`The ${what} number is not valid.`);
+}
+
+function requireValid(problem: string | null) {
+  if (problem !== null) throw new Error(problem);
+}
+
+// ---------------------------------------------------------------- Jobs
+
+/** A case's jobs: open ones first, soonest serve-by date first, then the rest newest first. */
+export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
+  checkId(caseId, 'case');
+  const db = await getDb();
+  const rows = await db.select<ServiceJob>(
+    `${SELECT_JOB} WHERE j.case_id = $1
+     ORDER BY CASE j.status WHEN 'open' THEN 0 ELSE 1 END,
+       CASE WHEN j.status = 'open' THEN j.deadline IS NULL END, CASE WHEN j.status = 'open' THEN j.deadline END,
+       j.id DESC`,
+    [caseId],
+  );
+  return rows.map(normaliseJob);
+}
+
+/**
+ * Every open job on every case that is not closed, soonest serve-by date
+ * first; jobs with no date last. Jobs on a closed case are left out, the
+ * same rule as the calendar and Today; the case's own Service tab still
+ * lists them (`listJobsForCase`).
+ */
+export async function listOpenJobs(): Promise<ServiceJob[]> {
+  const db = await getDb();
+  const rows = await db.select<ServiceJob>(
+    `${SELECT_JOB} WHERE j.status = 'open' AND c.status <> 'closed' ORDER BY j.deadline IS NULL, j.deadline, j.id`,
+  );
+  return rows.map(normaliseJob);
+}
+
+export async function getJob(id: number): Promise<ServiceJob | null> {
+  checkId(id, 'job');
+  const db = await getDb();
+  const rows = await db.select<ServiceJob>(`${SELECT_JOB} WHERE j.id = $1`, [id]);
+  return rows.length > 0 ? normaliseJob(rows[0]) : null;
+}
+
+async function mustGetJob(id: number): Promise<ServiceJob> {
+  const job = await getJob(id);
+  if (!job) throw new ServiceJobMissingError();
+  return job;
+}
+
+export async function createJob(caseId: number, input: JobInput): Promise<ServiceJob> {
+  checkId(caseId, 'case');
+  requireValid(firstProblem(jobProblems(input)));
+  const db = await getDb();
+  let result;
+  try {
+    result = await db.execute(
+      `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address,
+         deadline, instructions, fee_cents)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        caseId,
+        input.recipientName,
+        input.recipientContactId,
+        input.documents,
+        input.serviceAddress,
+        input.deadline,
+        input.instructions,
+        input.feeCents,
+      ],
+    );
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      throw new Error('The job was not saved: its case or the linked contact no longer exists. Reload the case and try again.');
+    }
+    throw error;
+  }
+  const created = await getJob(result.lastInsertId);
+  if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service tab to find it.');
+  return created;
+}
+
+/**
+ * Changes a job's details. A billed job keeps its fee and its recipient's
+ * name, both printed on the invoice: the statement only matches when the job
+ * is unbilled or both are unchanged.
+ */
+export async function updateJob(id: number, input: JobInput): Promise<ServiceJob> {
+  checkId(id, 'job');
+  requireValid(firstProblem(jobProblems(input)));
+  const db = await getDb();
+  let result;
+  try {
+    result = await db.execute(
+      `UPDATE service_jobs SET recipient_name = $1, recipient_contact_id = $2, documents = $3, service_address = $4,
+         deadline = $5, instructions = $6, fee_cents = $7
+       WHERE id = $8 AND (invoice_id IS NULL OR (fee_cents = $7 AND recipient_name = $1))`,
+      [
+        input.recipientName,
+        input.recipientContactId,
+        input.documents,
+        input.serviceAddress,
+        input.deadline,
+        input.instructions,
+        input.feeCents,
+        id,
+      ],
+    );
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      throw new Error('The changes were not saved: the linked contact no longer exists. Choose the contact again.');
+    }
+    throw error;
+  }
+  if (result.rowsAffected === 0) {
+    const job = await mustGetJob(id);
+    if (job.invoiceId !== null) {
+      const what =
+        job.feeCents !== input.feeCents && job.recipientName !== input.recipientName
+          ? 'its fee and the recipient’s name'
+          : job.recipientName !== input.recipientName
+            ? 'the recipient’s name'
+            : 'its fee';
+      throw new Error(
+        `This job is on invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so ${what} cannot be changed: they are printed on the invoice. None of your changes were saved. While the invoice is a draft, you can take the job off it and then change them.`,
+      );
+    }
+    throw new Error('The changes could not be saved. Please try again.');
+  }
+  return mustGetJob(id);
+}
+
+/** Deletes a job and its attempts. A billed job cannot be deleted. */
+export async function deleteJob(id: number): Promise<void> {
+  checkId(id, 'job');
+  const db = await getDb();
+  const result = await db.execute('DELETE FROM service_jobs WHERE id = $1 AND invoice_id IS NULL', [id]);
+  if (result.rowsAffected === 0) {
+    const job = await getJob(id);
+    if (!job) return; // Already gone, which is what was asked for.
+    throw new Error(
+      `This job is on invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so it cannot be deleted. While the invoice is a draft, you can take the job off it first.`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Status
+
+/**
+ * Records that the papers were served, in one statement. It only matches
+ * while the job is open or already served (to correct the record), and
+ * only when the served time is not earlier than the first attempt.
+ */
+export async function recordService(id: number, input: ServiceRecordInput): Promise<ServiceJob> {
+  checkId(id, 'job');
+  const before = await mustGetJob(id);
+  requireValid(firstProblem(serviceRecordProblems(input, before.firstAttemptAt)));
+  const db = await getDb();
+  const result = await db.execute(
+    `UPDATE service_jobs SET status = 'served', served_at = $2, served_to = $3, served_relationship = $4,
+       served_method = $5, served_address = $6, served_description = $7
+     WHERE id = $1 AND status IN ('open', 'served')
+       AND $2 >= COALESCE((SELECT MIN(attempted_at) FROM service_attempts WHERE job_id = $1), $2)`,
+    [
+      id,
+      input.servedAt,
+      input.servedTo,
+      input.servedRelationship,
+      input.servedMethod,
+      input.servedAddress,
+      input.servedDescription,
+    ],
+  );
+  if (result.rowsAffected === 0) {
+    const job = await mustGetJob(id);
+    if (job.status !== 'open' && job.status !== 'served') {
+      throw new Error('This job is no longer open, so service was not recorded. Reopen the job first.');
+    }
+    // An attempt was added in another window since the form opened.
+    requireValid(firstProblem(serviceRecordProblems(input, job.firstAttemptAt)));
+    throw new Error('Service could not be recorded. Please try again.');
+  }
+  return mustGetJob(id);
+}
+
+async function changeOpenJob(id: number, status: 'not_served' | 'cancelled', notes: string): Promise<ServiceJob> {
+  const db = await getDb();
+  const result = await db.execute(
+    `UPDATE service_jobs SET status = $2, outcome_notes = $3 WHERE id = $1 AND status = 'open'`,
+    [id, status, notes],
+  );
+  if (result.rowsAffected === 0) {
+    await mustGetJob(id);
+    throw new Error('This job is no longer open, so nothing was changed. The screen has been refreshed.');
+  }
+  return mustGetJob(id);
+}
+
+/** Closes an open job as not served. The notes describe the diligence shown and are required. */
+export async function markNotServed(id: number, notes: string): Promise<ServiceJob> {
+  checkId(id, 'job');
+  requireValid(notServedProblem(notes));
+  return changeOpenJob(id, 'not_served', notes);
+}
+
+/** Cancels an open job, for example when the client withdraws it. Notes are optional. */
+export async function cancelJob(id: number, notes: string): Promise<ServiceJob> {
+  checkId(id, 'job');
+  requireValid(cancelProblem(notes));
+  return changeOpenJob(id, 'cancelled', notes);
+}
+
+/** Opens a served, not-served or cancelled job again. Every recorded detail is kept. */
+export async function reopenJob(id: number): Promise<ServiceJob> {
+  checkId(id, 'job');
+  const db = await getDb();
+  const result = await db.execute(`UPDATE service_jobs SET status = 'open' WHERE id = $1 AND status <> 'open'`, [id]);
+  if (result.rowsAffected === 0) await mustGetJob(id);
+  return mustGetJob(id);
+}
+
+// ---------------------------------------------------------------- Attempts
+
+/** A job's attempts, oldest first, numbered from 1. */
+export async function listAttempts(jobId: number): Promise<ServiceAttempt[]> {
+  checkId(jobId, 'job');
+  const db = await getDb();
+  const rows = await db.select<Omit<ServiceAttempt, 'number'>>(
+    `${SELECT_ATTEMPT} WHERE job_id = $1 ORDER BY attempted_at, id`,
+    [jobId],
+  );
+  return rows.map((row, index) => ({
+    ...row,
+    outcome: ATTEMPT_OUTCOMES.includes(row.outcome) ? row.outcome : 'other',
+    number: index + 1,
+  }));
+}
+
+/**
+ * On a served job, the time of service must stay no earlier than the first
+ * attempt. Given the attempt times the job would have after a change, says
+ * what is wrong, or null.
+ */
+function servedOrderProblem(job: ServiceJob, timesAfter: string[]): string | null {
+  if (job.status !== 'served' || job.servedAt === null || timesAfter.length === 0) return null;
+  const first = timesAfter.reduce((a, b) => (b < a ? b : a));
+  if (job.servedAt >= first) return null;
+  return `Service is recorded at ${describeDateTime(job.servedAt)}, and this change would leave no attempt at or before that time. The time of service cannot be earlier than the first attempt. Check the attempt times, or correct the service details first.`;
+}
+
+async function attemptTimes(jobId: number, except: number | null): Promise<string[]> {
+  const attempts = await listAttempts(jobId);
+  return attempts.filter((attempt) => attempt.id !== except).map((attempt) => attempt.attemptedAt);
+}
+
+async function getAttemptRow(id: number): Promise<Omit<ServiceAttempt, 'number'> | null> {
+  const db = await getDb();
+  const rows = await db.select<Omit<ServiceAttempt, 'number'>>(`${SELECT_ATTEMPT} WHERE id = $1`, [id]);
+  return rows[0] ?? null;
+}
+
+export async function addAttempt(jobId: number, input: AttemptInput): Promise<ServiceAttempt> {
+  checkId(jobId, 'job');
+  requireValid(firstProblem(attemptProblems(input)));
+  const job = await mustGetJob(jobId);
+  requireValid(servedOrderProblem(job, [...(await attemptTimes(jobId, null)), input.attemptedAt]));
+  const db = await getDb();
+  let result;
+  try {
+    result = await db.execute(
+      'INSERT INTO service_attempts (job_id, attempted_at, address, outcome, notes) VALUES ($1, $2, $3, $4, $5)',
+      [jobId, input.attemptedAt, input.address, input.outcome, input.notes],
+    );
+  } catch (error) {
+    if (isForeignKeyViolation(error)) throw new ServiceJobMissingError();
+    throw error;
+  }
+  const saved = (await listAttempts(jobId)).find((attempt) => attempt.id === result.lastInsertId);
+  if (!saved) throw new Error('The attempt was saved but could not be read back. Reload the job to see it.');
+  return saved;
+}
+
+export async function updateAttempt(id: number, input: AttemptInput): Promise<ServiceAttempt> {
+  checkId(id, 'attempt');
+  requireValid(firstProblem(attemptProblems(input)));
+  const existing = await getAttemptRow(id);
+  if (!existing) throw new ServiceAttemptMissingError();
+  const job = await mustGetJob(existing.jobId);
+  requireValid(servedOrderProblem(job, [...(await attemptTimes(job.id, id)), input.attemptedAt]));
+  const db = await getDb();
+  const result = await db.execute(
+    'UPDATE service_attempts SET attempted_at = $1, address = $2, outcome = $3, notes = $4 WHERE id = $5',
+    [input.attemptedAt, input.address, input.outcome, input.notes, id],
+  );
+  if (result.rowsAffected === 0) throw new ServiceAttemptMissingError();
+  const saved = (await listAttempts(job.id)).find((attempt) => attempt.id === id);
+  if (!saved) throw new ServiceAttemptMissingError();
+  return saved;
+}
+
+export async function deleteAttempt(id: number): Promise<void> {
+  checkId(id, 'attempt');
+  const existing = await getAttemptRow(id);
+  if (!existing) return; // Already gone.
+  const job = await getJob(existing.jobId);
+  if (job) requireValid(servedOrderProblem(job, await attemptTimes(job.id, id)));
+  const db = await getDb();
+  await db.execute('DELETE FROM service_attempts WHERE id = $1', [id]);
+}
+
+// ---------------------------------------------------------------- Calendar
+
+/** Open jobs on cases that are not closed whose serve-by date falls between `from` and `to`, both included. */
+export async function serviceCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
+  if (!isIsoDate(from) || !isIsoDate(to)) throw new Error('The calendar asked for dates that are not real dates.');
+  const db = await getDb();
+  const rows = await db.select<{ id: number; caseId: number; recipientName: string; caseTitle: string; deadline: string }>(
+    `SELECT j.id, j.case_id AS caseId, j.recipient_name AS recipientName, c.title AS caseTitle, j.deadline
+     FROM service_jobs j JOIN cases c ON c.id = j.case_id
+     WHERE j.status = 'open' AND c.status <> 'closed' AND j.deadline IS NOT NULL AND j.deadline >= $1 AND j.deadline <= $2
+     ORDER BY j.deadline, j.id`,
+    [from, to],
+  );
+  return rows.map((row) => ({
+    id: `service-${row.id}`,
+    date: row.deadline,
+    title: `Serve-by date: ${row.recipientName} (${row.caseTitle})`,
+    kind: 'deadline' as const,
+    caseId: row.caseId,
+    link: `/service/${row.id}`,
+    done: false,
+  }));
+}

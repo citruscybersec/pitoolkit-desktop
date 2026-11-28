@@ -1,0 +1,28 @@
+/* The contacts feature: contact list, contact page and the case People tab. */
+
+.contacts-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(160px, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+
+.contacts-form {
+  margin-bottom: 24px;
+}
+
+.contacts-related {
+  margin-top: 24px;
+}
+
+.contacts-related > h2 {
+  margin-bottom: 12px;
+}
+
+.contacts-people {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}

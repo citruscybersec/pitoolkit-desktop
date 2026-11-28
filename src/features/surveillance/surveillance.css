@@ -1,0 +1,143 @@
+/* The surveillance feature: sessions list, session screen and the quick-add row. */
+
+.surveillance-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.surveillance-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.surveillance-summary {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.surveillance-summary p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+}
+
+.surveillance-col-time {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.surveillance-time {
+  display: block;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.surveillance-other-day {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+}
+
+.surveillance-observation {
+  margin-right: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.surveillance-col-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+tr.surveillance-out-of-range td {
+  background: var(--warning-surface);
+}
+
+.surveillance-quickadd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border-left: 4px solid var(--primary);
+}
+
+.surveillance-quickadd-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.surveillance-time-field {
+  flex: 0 0 96px;
+}
+
+.surveillance-observation-field {
+  flex: 3 1 0;
+}
+
+.surveillance-location-field {
+  flex: 1 1 0;
+}
+
+.surveillance-date-note {
+  margin: 0;
+}
+
+.surveillance-copy-text {
+  width: 100%;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+}
+
+.surveillance-row td {
+  vertical-align: middle;
+}
+
+.surveillance-back {
+  margin-top: 16px;
+}
+
+/* A date that differs from the session date, said plainly where it is decided. */
+.surveillance-day-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warning-border);
+  color: var(--warning-foreground);
+  background: var(--warning-surface);
+  font-weight: 600;
+}
+
+.surveillance-date-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+
+.surveillance-date-choice p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.surveillance-date-field {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.surveillance-nowrap {
+  white-space: nowrap;
+}
+
+.surveillance-total {
+  margin: 0 0 12px;
+}
+
+.surveillance-length {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}

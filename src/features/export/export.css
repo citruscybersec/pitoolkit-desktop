@@ -1,0 +1,42 @@
+/* The export feature. */
+
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.export-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.export-card .actions {
+  margin-top: auto;
+}
+
+.export-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+/* The two dates of the billing range: side by side when the card is wide
+   enough for both in full (11/01/2026), one above the other when it is not. */
+.export-dates .field-row {
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.export-dates .field-row > * {
+  flex: 1 1 11rem;
+  min-width: 11rem;
+}
+
+.export-dates input[type='date'] {
+  width: 100%;
+  min-width: 11rem;
+}

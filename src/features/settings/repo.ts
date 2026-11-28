@@ -1,0 +1,180 @@
+// Reading and saving the business details and defaults.
+
+import { errorMessage } from '../../lib/errors';
+import { appFolderRefusal } from '../../lib/folders';
+import {
+  BACKUP_FOLDER,
+  BUSINESS_ADDRESS,
+  BUSINESS_EMAIL,
+  BUSINESS_NAME,
+  BUSINESS_PHONE,
+  DEFAULT_HOURLY_RATE_CENTS,
+  DEFAULT_PARENT_FOLDER,
+  DEFAULT_SERVICE_FEE_CENTS,
+  INVESTIGATOR_NAME,
+  INVOICE_NEXT_NUMBER,
+  INVOICE_PREFIX,
+  LAST_BACKUP_AT,
+  LICENSE_NUMBER,
+  getIntegerSetting,
+  getSetting,
+  setSetting,
+} from '../../lib/settings';
+import {
+  cleanBusiness,
+  hasProblems,
+  parseInvoiceNumber,
+  validateBusiness,
+  validateDefaults,
+  type BusinessValues,
+  type DefaultsValues,
+  type Problems,
+} from './values';
+
+export class ValidationError<T> extends Error {
+  constructor(public readonly problems: Problems<T>) {
+    super('Some values need fixing.');
+    this.name = 'ValidationError';
+  }
+}
+
+const text = async (key: Parameters<typeof getSetting>[0]) => (await getSetting(key)) ?? '';
+
+export async function loadBusiness(): Promise<BusinessValues> {
+  return {
+    businessName: await text(BUSINESS_NAME),
+    investigatorName: await text(INVESTIGATOR_NAME),
+    licenseNumber: await text(LICENSE_NUMBER),
+    address: await text(BUSINESS_ADDRESS),
+    phone: await text(BUSINESS_PHONE),
+    email: await text(BUSINESS_EMAIL),
+  };
+}
+
+/** Writes several settings in turn. There are no transactions, so a failure says that some may be saved. */
+async function writeAll(entries: [Parameters<typeof setSetting>[0], string][]): Promise<void> {
+  let written = 0;
+  try {
+    for (const [key, value] of entries) {
+      await setSetting(key, value);
+      written += 1;
+    }
+  } catch (error) {
+    throw new Error(
+      `The settings could not be saved (${errorMessage(error)}). ` +
+        (written > 0 ? 'Some of the changes were saved. Open this screen again to see what was kept.' : 'Nothing was changed.'),
+    );
+  }
+}
+
+/** Saves the business details, trimmed. Throws `ValidationError` if a value is not acceptable. */
+export async function saveBusiness(values: BusinessValues): Promise<BusinessValues> {
+  const problems = validateBusiness(values);
+  if (hasProblems(problems)) throw new ValidationError(problems);
+  const clean = cleanBusiness(values);
+  await writeAll([
+    [BUSINESS_NAME, clean.businessName],
+    [INVESTIGATOR_NAME, clean.investigatorName],
+    [LICENSE_NUMBER, clean.licenseNumber],
+    [BUSINESS_ADDRESS, clean.address],
+    [BUSINESS_PHONE, clean.phone],
+    [BUSINESS_EMAIL, clean.email],
+  ]);
+  return clean;
+}
+
+/**
+ * What billing uses when the invoice settings have never been saved
+ * (`DEFAULT_INVOICE_PREFIX` and `DEFAULT_INVOICE_NEXT_NUMBER` in
+ * `src/features/billing/repo.ts`). The screen shows these so that what the PI
+ * sees is what the next invoice gets. A test checks they match billing.
+ */
+export const BILLING_DEFAULT_PREFIX = 'INV-';
+export const BILLING_DEFAULT_NEXT_NUMBER = 1001;
+
+export interface LoadedDefaults {
+  /** What the screen shows, including billing's defaults for settings never saved. */
+  values: DefaultsValues;
+  /** The next invoice number billing would use when loaded, for the "only write if changed" rule. */
+  invoiceNext: number | null;
+}
+
+export async function loadDefaults(): Promise<LoadedDefaults> {
+  const rate = await getSetting(DEFAULT_HOURLY_RATE_CENTS);
+  const fee = await getSetting(DEFAULT_SERVICE_FEE_CENTS);
+  const prefix = await getSetting(INVOICE_PREFIX);
+  // The same reading billing does: a missing, unreadable or zero number means 1001.
+  let invoiceNext = await getIntegerSetting(INVOICE_NEXT_NUMBER, BILLING_DEFAULT_NEXT_NUMBER);
+  if (invoiceNext < 1) invoiceNext = BILLING_DEFAULT_NEXT_NUMBER;
+  return {
+    values: {
+      hourlyRateCents: rate === null ? null : await getIntegerSetting(DEFAULT_HOURLY_RATE_CENTS, 0),
+      serviceFeeCents: fee === null ? null : await getIntegerSetting(DEFAULT_SERVICE_FEE_CENTS, 0),
+      parentFolder: await text(DEFAULT_PARENT_FOLDER),
+      invoicePrefix: prefix ?? BILLING_DEFAULT_PREFIX,
+      invoiceNext: String(invoiceNext),
+    },
+    invoiceNext,
+  };
+}
+
+/**
+ * Saves the defaults. Each setting is written only when the PI changed it
+ * from what the screen showed when it opened (`loaded`). Several are other
+ * features' settings too (billing advances the invoice number, the new-case
+ * form remembers the folder), so a stale value from when the screen opened
+ * could otherwise move the number backwards; and a default shown but never
+ * saved, such as the INV- prefix, stays unsaved, so billing keeps applying
+ * it.
+ */
+export async function saveDefaults(values: DefaultsValues, loaded: LoadedDefaults): Promise<LoadedDefaults> {
+  const problems = validateDefaults(values, loaded.invoiceNext);
+  if (hasProblems(problems)) throw new ValidationError(problems);
+
+  const next = parseInvoiceNumber(values.invoiceNext);
+  const prefix = values.invoicePrefix.trim();
+  const entries: [Parameters<typeof setSetting>[0], string][] = [];
+  if (values.hourlyRateCents !== loaded.values.hourlyRateCents) {
+    entries.push([DEFAULT_HOURLY_RATE_CENTS, String(values.hourlyRateCents)]);
+  }
+  if (values.serviceFeeCents !== loaded.values.serviceFeeCents) {
+    entries.push([DEFAULT_SERVICE_FEE_CENTS, String(values.serviceFeeCents)]);
+  }
+  if (prefix !== loaded.values.invoicePrefix.trim()) entries.push([INVOICE_PREFIX, prefix]);
+  if (values.parentFolder.trim() !== loaded.values.parentFolder.trim()) {
+    const refused = await appFolderRefusal(values.parentFolder);
+    if (refused) throw new Error(`Nothing was saved. ${refused}`);
+    entries.push([DEFAULT_PARENT_FOLDER, values.parentFolder.trim()]);
+  }
+  if (typeof next === 'number' && next !== loaded.invoiceNext) {
+    entries.push([INVOICE_NEXT_NUMBER, String(next)]);
+  }
+  await writeAll(entries);
+
+  const savedNext = typeof next === 'number' ? next : loaded.invoiceNext;
+  return {
+    values: {
+      ...values,
+      parentFolder: values.parentFolder.trim(),
+      invoicePrefix: prefix,
+      invoiceNext: typeof next === 'number' ? String(next) : loaded.values.invoiceNext,
+    },
+    invoiceNext: savedNext,
+  };
+}
+
+export interface BackupSettings {
+  folder: string;
+  lastBackupAt: string | null;
+}
+
+export async function loadBackupSettings(): Promise<BackupSettings> {
+  return { folder: (await text(BACKUP_FOLDER)).trim(), lastBackupAt: await getSetting(LAST_BACKUP_AT) };
+}
+
+/** Saves the backup folder. Refuses one of the app's own folders (`appFolderRefusal`). */
+export async function saveBackupFolder(folder: string): Promise<void> {
+  const refused = await appFolderRefusal(folder);
+  if (refused) throw new Error(`The backup folder was not changed. ${refused}`);
+  await setSetting(BACKUP_FOLDER, folder.trim());
+}

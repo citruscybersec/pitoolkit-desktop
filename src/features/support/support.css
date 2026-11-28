@@ -1,0 +1,27 @@
+/* Support: the support file's text and the Settings section. */
+
+.support-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.support-card p {
+  margin: 0;
+}
+
+.support-text {
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

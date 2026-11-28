@@ -1,0 +1,47 @@
+/* The "What's new" window and screen. */
+
+.whatsnew-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.whatsnew-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.whatsnew-entry p,
+.whatsnew-entry ul {
+  margin: 0 0 8px;
+}
+
+.whatsnew-entry ul {
+  padding-left: 20px;
+}
+
+.whatsnew-entry li + li {
+  margin-top: 6px;
+}
+
+.whatsnew-version {
+  margin: 0 0 8px;
+}
+
+.whatsnew-date {
+  margin-left: 8px;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.whatsnew-group {
+  margin-top: 16px;
+}
+
+.whatsnew-group h3,
+.whatsnew-group h4 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}

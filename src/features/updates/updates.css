@@ -1,0 +1,28 @@
+/* The updates feature: the case's Updates tab. */
+
+.updates-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.updates-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 48px;
+}
+
+.updates-summary h2 {
+  margin: 0 0 4px;
+}
+
+.updates-summary p {
+  margin: 0;
+}
+
+.updates-summary-cell {
+  max-width: 420px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

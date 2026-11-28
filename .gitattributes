@@ -1,0 +1,8 @@
+# The SQL text of each migration is checksummed by the database library
+# (sqlx) when it is applied, and the checksum is stored in every database.
+# These files hold that SQL text (src-tauri/src/lib.rs has versions 1 and 2
+# inline), so they must be byte-identical on every machine: a checkout with
+# Windows line endings would make every installed database look changed.
+*.sql text eol=lf
+migrations/** text eol=lf
+src-tauri/src/lib.rs text eol=lf

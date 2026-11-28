@@ -1,0 +1,15 @@
+[package]
+name = "dbfiles"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The PIToolkit database file: checking a backup, restoring it, and the start-up checks. No dependency on the app shell, so it can be tested on any platform."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# The same sqlx the SQL plugin brings in, so SQLite is linked once.
+sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "runtime-tokio", "migrate"] }
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,0 +1,110 @@
+import { getDb } from '../../lib/db';
+import { nowLocalIso } from '../../lib/format';
+import type { CalendarEvent } from '../../shared/feature';
+import { eventProblems, hasProblems, canBeDone, OWN_EVENT_KINDS, type OwnEvent, type OwnEventInput } from './logic';
+
+const SELECT = `SELECT id, case_id AS caseId, title, kind, event_date AS eventDate, start_time AS startTime,
+  end_time AS endTime, location, notes, done_at AS doneAt FROM calendar_events`;
+
+function clean(input: OwnEventInput): OwnEventInput {
+  if (!OWN_EVENT_KINDS.includes(input.kind)) throw new Error(`Unknown kind of event "${input.kind}".`);
+  const problems = eventProblems(input);
+  if (hasProblems(problems)) throw new Error(Object.values(problems)[0]);
+  return {
+    ...input,
+    title: input.title.trim(),
+    location: input.location.trim(),
+    notes: input.notes.trim(),
+    startTime: input.startTime === '' ? null : input.startTime,
+    endTime: input.endTime === '' ? null : input.endTime,
+  };
+}
+
+export async function getOwnEvent(id: number): Promise<OwnEvent | null> {
+  const db = await getDb();
+  const rows = await db.select<OwnEvent>(`${SELECT} WHERE id = $1`, [id]);
+  return rows[0] ?? null;
+}
+
+export async function createOwnEvent(input: OwnEventInput): Promise<void> {
+  const v = clean(input);
+  const db = await getDb();
+  await db.execute(
+    `INSERT INTO calendar_events (case_id, title, kind, event_date, start_time, end_time, location, notes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [v.caseId, v.title, v.kind, v.eventDate, v.startTime, v.endTime, v.location, v.notes],
+  );
+}
+
+/** Saves changes. A done mark is kept only while the event is a reminder or deadline. */
+export async function updateOwnEvent(id: number, input: OwnEventInput): Promise<void> {
+  const v = clean(input);
+  const db = await getDb();
+  const result = await db.execute(
+    `UPDATE calendar_events SET case_id = $1, title = $2, kind = $3, event_date = $4, start_time = $5,
+       end_time = $6, location = $7, notes = $8,
+       done_at = CASE WHEN $3 IN ('reminder', 'deadline') THEN done_at ELSE NULL END
+     WHERE id = $9`,
+    [v.caseId, v.title, v.kind, v.eventDate, v.startTime, v.endTime, v.location, v.notes, id],
+  );
+  if (result.rowsAffected === 0) throw new Error('This event no longer exists. It may have been deleted.');
+}
+
+export async function deleteOwnEvent(id: number): Promise<void> {
+  const db = await getDb();
+  await db.execute('DELETE FROM calendar_events WHERE id = $1', [id]);
+}
+
+/** Ticks a reminder or deadline done, or takes the tick off. */
+export async function setOwnEventDone(id: number, done: boolean): Promise<void> {
+  const db = await getDb();
+  const result = await db.execute(
+    `UPDATE calendar_events SET done_at = $1 WHERE id = $2 AND kind IN ('reminder', 'deadline')`,
+    [done ? nowLocalIso() : null, id],
+  );
+  if (result.rowsAffected === 0) throw new Error('This event no longer exists, or cannot be ticked done.');
+}
+
+/** The PI's own events dated from `from` to `to`, both inclusive. */
+export async function listOwnEventDates(from: string, to: string): Promise<CalendarEvent[]> {
+  const db = await getDb();
+  const rows = await db.select<OwnEvent>(
+    `${SELECT} WHERE event_date >= $1 AND event_date <= $2 ORDER BY event_date, start_time, id`,
+    [from, to],
+  );
+  return rows.map((row) => ({
+    id: `calendar-${row.id}`,
+    date: row.eventDate,
+    ...(row.startTime ? { time: row.startTime } : {}),
+    title: row.title,
+    kind: row.kind,
+    ...(row.caseId !== null ? { caseId: row.caseId } : {}),
+    link: `/calendar?date=${row.eventDate}`,
+    ...(canBeDone(row.kind) ? { done: row.doneAt !== null } : {}),
+  }));
+}
+
+/** The due date of each case that is not closed (open or on hold), from `from` to `to` inclusive, as deadlines. */
+export async function listCaseDueDates(from: string, to: string): Promise<CalendarEvent[]> {
+  const db = await getDb();
+  const rows = await db.select<{ id: number; title: string; dueDate: string }>(
+    `SELECT id, title, due_date AS dueDate FROM cases
+     WHERE status <> 'closed' AND due_date IS NOT NULL AND due_date >= $1 AND due_date <= $2
+     ORDER BY due_date, id`,
+    [from, to],
+  );
+  return rows.map((row) => ({
+    id: `case-due-${row.id}`,
+    date: row.dueDate,
+    title: 'Case due date',
+    kind: 'deadline' as const,
+    caseId: row.id,
+    link: `/cases/${row.id}/overview`,
+  }));
+}
+
+/** Everything this feature puts on the calendar. */
+export async function listCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
+  const [own, due] = await Promise.all([listOwnEventDates(from, to), listCaseDueDates(from, to)]);
+  return [...own, ...due];
+}

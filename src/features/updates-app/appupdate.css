@@ -1,0 +1,96 @@
+/* In-app updates: the notice above the screens, and the part of Settings › About. */
+
+.appupdate-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--info-border);
+  border-radius: var(--radius-lg);
+}
+
+.appupdate-notice-failed {
+  border-left-color: var(--warning-border);
+}
+
+.appupdate-notice h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.appupdate-notice p {
+  margin: 0;
+}
+
+.appupdate-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.appupdate-notes {
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+}
+
+.appupdate-notes h3 {
+  margin: 8px 0 4px;
+  font-size: 0.95rem;
+}
+
+.appupdate-notes h3:first-child {
+  margin-top: 0;
+}
+
+.appupdate-notes p,
+.appupdate-notes ul {
+  margin: 0 0 6px;
+}
+
+.appupdate-notes ul {
+  padding-left: 20px;
+}
+
+.appupdate-notes li + li {
+  margin-top: 4px;
+}
+
+.appupdate-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.appupdate-progress progress {
+  width: 100%;
+  max-width: 420px;
+  height: 10px;
+  accent-color: var(--primary);
+}
+
+.appupdate-copy input {
+  font-family: var(--font-mono);
+}
+
+.appupdate-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.appupdate-settings h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.appupdate-settings p {
+  margin: 0;
+}

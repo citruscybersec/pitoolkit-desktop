@@ -1,0 +1,19 @@
+name: Idea or request
+description: Something PIToolkit should do, or do differently.
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Describe the work, not a real case. The [roadmap](https://github.com/citruscybersec/pitoolkit-desktop/blob/main/ROADMAP.md) shows what is planned and what is deliberately left out.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The job to be done, in an investigator's words, before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

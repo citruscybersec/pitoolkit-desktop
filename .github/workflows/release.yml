@@ -1,0 +1,159 @@
+name: Release Windows installer
+
+# Runs when a version tag is pushed, for example v0.3.0 or v0.3.0-test.1.
+# It checks that the tag matches the version in the files, runs the same
+# checks as "Build Windows installer", builds the setup .exe, and creates a
+# GitHub Release for the tag with the .exe attached (not zipped) and that
+# version's section of CHANGELOG.md as the notes.
+#
+# It also makes the files in-app updates need: the setup file's signature
+# (.sig) and latest.json, which says what the newest version is and where its
+# setup file is. Installed copies read latest.json from the newest full
+# release only, so a pre-release is never offered to them.
+#
+# A tag ending in -test.N creates a pre-release: the test channel, for the
+# owner to try before the investigator gets the version. Any other tag
+# creates a normal release.
+#
+# The steps to follow are in docs/RELEASING.md.
+on:
+  push:
+    tags: ['v*']
+
+# Creating a release needs write access to the repository's contents, and
+# nothing else. The built-in token is used for that. Signing the update files
+# needs two repository secrets, TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (docs/RELEASING.md, "In-app updates:
+# one-time set-up").
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Stop early, before the long build, if the tag and the files disagree.
+      - name: Check the tag matches the version
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/check-release-tag.mjs "$TAG"
+
+      # Also before the build: the update files must be signed with the
+      # owner's key. Fails while tauri.conf.json still has the placeholder
+      # public key or a secret is missing, and names what to fix.
+      - name: Check the update files can be signed
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/check-release-signing.mjs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            crates/casefiles -> target
+
+      - name: Install screen dependencies
+        run: npm ci
+
+      - name: Type-check the screens
+        run: npm run typecheck
+
+      - name: Test the screens' data code and the migrations
+        run: npm test
+
+      - name: Test the case-folder file handling
+        run: cargo test --manifest-path crates/casefiles/Cargo.toml
+
+      - name: Test checking backups, restoring and the start-up checks
+        run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+
+      # LATER, needs the owner: code signing. When there is a certificate,
+      # its settings and secrets are added to the build step below (see
+      # docs/RELEASING.md, "Not done yet"). Until then Windows shows its
+      # "Windows protected your PC" warning when the setup file is run.
+      # Only here are the update files made ("createUpdaterArtifacts" is off
+      # in tauri.conf.json, so ordinary builds need no key). The CLI is run
+      # with node directly so the JSON reaches it unchanged on Windows.
+      - name: Build the app, its installer and the signed update files
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node node_modules/@tauri-apps/cli/tauri.js build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Check the built app starts
+        run: npm run check:start
+
+      - name: Find the installer
+        id: installer
+        shell: bash
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          shopt -s nullglob
+          files=(src-tauri/target/release/bundle/nsis/*_"$VERSION"_*-setup.exe)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one setup file for version $VERSION, found ${#files[@]}."
+            ls -l src-tauri/target/release/bundle/nsis/
+            exit 1
+          fi
+          if [ ! -s "${files[0]}.sig" ]; then
+            echo "::error::The build made no signature file beside the setup file, so in-app updates could not use it."
+            ls -l src-tauri/target/release/bundle/nsis/
+            exit 1
+          fi
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release, or add the setup and update files to an existing one
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
+          INSTALLER: ${{ steps.installer.outputs.path }}
+        run: |
+          node scripts/release-notes.mjs "$VERSION" release-notes.md
+          node scripts/update-manifest.mjs \
+            --version "$VERSION" \
+            --notes release-notes.md \
+            --installer "$INSTALLER" \
+            --repo "$GH_REPO" \
+            --tag "$TAG" \
+            --out latest.json
+          files=("$INSTALLER" "$INSTALLER.sig" latest.json)
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          # The tag may have been made on the GitHub website together with a
+          # release (see docs/RELEASING.md). In that case the release already
+          # exists: attach the setup file to it and fill in its title and notes.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" \
+              --title "PIToolkit $VERSION" \
+              --notes-file release-notes.md \
+              --prerelease="$PRERELEASE"
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --verify-tag \
+              --title "PIToolkit $VERSION" \
+              --notes-file release-notes.md \
+              "${flags[@]}"
+          fi

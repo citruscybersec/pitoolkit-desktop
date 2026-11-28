@@ -1,0 +1,124 @@
+/* The documents feature: the Documents tab and the Word document cards on other screens. */
+
+.documents-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.documents-intro {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--muted-foreground);
+}
+
+.documents-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.documents-section > h2 {
+  margin: 0;
+}
+
+.documents-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The card's own gap spaces its messages. */
+.documents-item .callout,
+.documents-templates .callout,
+.documents-tab > .callout {
+  margin-bottom: 0;
+}
+
+.documents-item-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.documents-item-title h2,
+.documents-item-title h3 {
+  margin: 0;
+}
+
+.documents-item-title p {
+  margin: 4px 0 0;
+}
+
+.documents-title-line {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.documents-flush {
+  margin: 0;
+}
+
+.documents-missing p {
+  margin: 0;
+}
+
+.documents-missing ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.documents-missing li + li {
+  margin-top: 2px;
+}
+
+.documents-missing ul + p {
+  margin-top: 8px;
+}
+
+.documents-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.documents-sections legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.documents-templates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.documents-templates h2 {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+.documents-templates ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.documents-templates p {
+  margin: 0;
+}
+
+.documents-templates .path,
+.documents-item .path {
+  overflow-wrap: anywhere;
+}
+
+.documents-on-screen {
+  margin-top: 24px;
+}

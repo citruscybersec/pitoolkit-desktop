@@ -1,0 +1,44 @@
+name: Bug report (for developers)
+description: Something in the code is wrong. If you use PIToolkit for your work, please email support@pitoolkit.com instead.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Do not include anything from a real case: no names, addresses, case titles, file names or screenshots of real records. Use made-up data.
+  - type: input
+    id: version
+    attributes:
+      label: PIToolkit version
+      description: Shown at the bottom of the sidebar and in Settings under About.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps, with made-up data.
+      placeholder: |
+        1. Open Cases and choose New case
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Anything from the support file
+      description: Settings has "Save a support file". It holds no names or typed text, but read it before you paste any of it here.
+      render: text
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Nothing private
+      options:
+        - label: Nothing in this report comes from a real case.
+          required: true

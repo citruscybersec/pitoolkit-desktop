@@ -1,0 +1,898 @@
+/*
+ * Colours, type and spacing follow PIToolkit's design document (the slate and
+ * indigo system from the web app), so the desktop app reads as the same product.
+ */
+:root {
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-foreground: #ffffff;
+  --accent: #eef2ff;
+  --accent-foreground: #4338ca;
+  --ring: #6366f1;
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --secondary-foreground: #334155;
+  --border: #e2e8f0;
+  --input: #64748b;
+  --destructive: #b91c1c;
+  --warning-surface: #fffbeb;
+  --warning-foreground: #78350f;
+  --warning-border: #d97706;
+  --success: #059669;
+  --info-surface: #f0f9ff;
+  --info-foreground: #075985;
+  --info-border: #0284c7;
+  --sidebar: #0f172a;
+  --sidebar-foreground: #cbd5e1;
+  --sidebar-accent: #1e293b;
+
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+
+  --font-sans: 'Geist Variable', system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.4286;
+  -webkit-font-smoothing: antialiased;
+  /* A pasted web address or any long text with no spaces must wrap, never
+     push the page sideways. Normal text still breaks at spaces first. */
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.333;
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Layout */
+
+.shell {
+  display: flex;
+  height: 100%;
+}
+
+/*
+ * One scrolling region: the main content area. The page itself never
+ * scrolls, and the sidebar stays put.
+ *
+ * `.main` is the containing block for anything absolutely positioned inside
+ * it. Without that, such an element (the hidden caption of every table, for
+ * one) is placed relative to the page instead, at its place in the content,
+ * and a table far down a long screen made the page itself taller than the
+ * window: a second scroll bar and a white strip under the sidebar. Screen
+ * only: printing the proof of service summary places its text on the page.
+ */
+@media screen {
+  html,
+  body {
+    overflow: hidden;
+  }
+
+  .main {
+    position: relative;
+  }
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 240px;
+  padding: 20px 12px;
+  background: var(--sidebar);
+  color: var(--sidebar-foreground);
+}
+
+.wordmark {
+  padding: 0 12px 20px;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.011em;
+}
+
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--sidebar-foreground);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-item:hover {
+  background: var(--sidebar-accent);
+  color: #f8fafc;
+}
+
+.sidebar-item[aria-current='page'] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.sidebar-note {
+  margin-top: auto;
+  padding: 0 12px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 32px;
+  overflow-y: auto;
+}
+
+.main > section {
+  max-width: 1040px;
+}
+
+.main > section.narrow {
+  max-width: 640px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* The title's side of the header gives way to the buttons, and wraps. */
+.page-header > div:first-child {
+  min-width: 0;
+}
+
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 32px;
+}
+
+/* Text */
+
+.meta {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.muted {
+  color: var(--muted-foreground);
+}
+
+.hint {
+  margin: 4px 0 12px;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.5385;
+}
+
+.caps {
+  margin-bottom: 2px;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.path {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.path-empty {
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+}
+
+.problem {
+  color: var(--destructive);
+}
+
+/* Buttons */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button-primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.button-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.button-secondary {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--secondary-foreground);
+}
+
+.button-secondary:hover:not(:disabled),
+.button-ghost:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.button-ghost {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-foreground);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+a.link,
+a.button,
+a.sidebar-item,
+a.tab {
+  text-decoration: none;
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 16px;
+}
+
+.button-danger {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+}
+
+.button-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+/* Cards and tables */
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+
+.card-padded {
+  padding: 20px 24px;
+}
+
+.table-card {
+  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* A tick box keeps its size beside text that wraps. */
+input[type='checkbox'],
+input[type='radio'] {
+  flex: none;
+}
+
+/* With `overflow-wrap: anywhere` a column could be squeezed to one letter
+   per line by its neighbours. Every column keeps room for a short word, and
+   at least its heading. */
+td {
+  /* Room for a word such as "Subpoena" plus the cell padding. */
+  min-width: calc(9ch + 32px);
+}
+
+/* Amounts and counts never wrap, so they need no floor of their own. */
+td.numeric {
+  min-width: 0;
+}
+
+th {
+  white-space: nowrap;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* In a narrow window, tables with many columns need the room more than the
+   cells need their padding. */
+@media (max-width: 1100px) {
+  th,
+  td {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  td {
+    min-width: calc(7ch + 20px);
+  }
+}
+
+.numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.file-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.file-name .badge {
+  margin-left: 8px;
+}
+
+.badge-accent {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.badge-success {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--success);
+  color: var(--success);
+}
+
+.badge-warning {
+  background: var(--warning-surface);
+  color: var(--warning-foreground);
+}
+
+.badge-danger {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--destructive);
+  color: var(--destructive);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 24px 28px;
+  border-radius: var(--radius-xl);
+  background: var(--muted);
+}
+
+.empty p {
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+}
+
+/* Callouts */
+
+.callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid;
+  border-radius: var(--radius-xl);
+}
+
+.callout-warning {
+  border-color: var(--warning-border);
+  background: var(--warning-surface);
+  color: var(--warning-foreground);
+}
+
+.callout-info {
+  border-color: var(--info-border);
+  background: var(--info-surface);
+  color: var(--info-foreground);
+}
+
+.callout-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Form */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+}
+
+.form .callout {
+  margin-bottom: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.field-row {
+  display: flex;
+  gap: 16px;
+}
+
+label,
+legend {
+  padding: 0;
+  font-weight: 500;
+}
+
+legend {
+  margin-bottom: 6px;
+}
+
+input:not([type='radio']):not([type='checkbox']),
+select,
+textarea {
+  width: 100%;
+  height: 40px;
+  padding: 4px 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+
+textarea {
+  height: auto;
+  min-height: 80px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8;
+}
+
+[aria-invalid='true'] {
+  border-color: var(--destructive) !important;
+}
+
+.field-hint {
+  margin: 0;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: 0.8125rem;
+}
+
+.input-affix {
+  position: relative;
+}
+
+.input-affix-text {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+
+/* Matches the specificity of the general input rule above, so the padding applies. */
+.input-affix input:not([type='radio']):not([type='checkbox']) {
+  padding-left: 26px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.checkbox .checkbox-hint {
+  margin: 0 0 0 24px;
+}
+
+.choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.choice-detail {
+  margin: 0 0 8px 24px;
+}
+
+.choice-detail .hint {
+  margin-bottom: 0;
+}
+
+.path-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Drop area */
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 24px;
+  border: 2px dashed #94a3b8;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  text-align: center;
+}
+
+.dropzone p {
+  max-width: 520px;
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+}
+
+.dropzone-over {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+
+.dropzone-busy {
+  opacity: 0.7;
+}
+
+details summary {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+pre {
+  margin: 8px 0 0;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .sidebar-item,
+  .dropzone {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+}
+
+/* Tabs */
+
+.tabs {
+  display: flex;
+  /* Every tab stays in view: a row too long for the window wraps onto a
+     second line rather than scrolling (a scrolling row also scrolled up and
+     down by the 1px each tab overlaps the line under it). */
+  flex-wrap: wrap;
+  gap: 0 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted-foreground);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--foreground);
+}
+
+.tab[aria-current='page'],
+.tab[aria-selected='true'] {
+  border-bottom-color: var(--primary);
+  color: var(--foreground);
+}
+
+/* Dialog */
+
+.dialog {
+  width: calc(100% - 48px);
+  max-height: calc(100% - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 20px 40px rgb(15 23 42 / 0.2);
+}
+
+.dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
+}
+
+.dialog-small {
+  max-width: 440px;
+}
+
+.dialog-medium {
+  max-width: 600px;
+}
+
+.dialog-large {
+  max-width: 840px;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 0 24px;
+}
+
+.dialog-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dialog-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 24px;
+}
+
+.dialog-body .callout {
+  margin-bottom: 0;
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 8px;
+  padding: 0 24px 20px;
+}
+
+/* Contact picker */
+
+.picker-search {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.picker-list {
+  position: absolute;
+  top: 44px;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  max-height: 280px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+  list-style: none;
+}
+
+.picker-option,
+.picker-message {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+}
+
+.picker-option {
+  cursor: pointer;
+}
+
+.picker-option[aria-selected='true'] {
+  background: var(--accent);
+}
+
+.picker-option-create {
+  color: var(--accent-foreground);
+  font-weight: 500;
+}
+
+.picker-name {
+  font-weight: 500;
+}
+
+.picker-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.picker-create {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+
+.picker-create .callout {
+  margin-bottom: 0;
+}
+
+/* Utilities */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.not-found p {
+  margin-bottom: 16px;
+}
+
+.dialog-body form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}

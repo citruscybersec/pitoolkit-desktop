@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: I use PIToolkit and something went wrong
+    url: mailto:support@pitoolkit.com
+    about: Please email instead of opening an issue. In the app, Settings has "Report a problem", which saves a support file to attach. Issues are public, and a case's details must never be posted here.
+  - name: Report a security weakness
+    url: mailto:support@pitoolkit.com
+    about: Please email. Do not open a public issue for a security problem.

@@ -1,0 +1,198 @@
+/* The service feature: case tab, open-jobs list, job screen and its dialogs. */
+
+.service-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.service-form .callout {
+  margin-bottom: 0;
+}
+
+.service-flush {
+  margin: 0;
+}
+
+/* Text the PI typed keeps its line breaks and spacing. */
+.service-typed {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.service-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.service-header-status {
+  display: inline-flex;
+  align-items: center;
+}
+
+.service-nowrap {
+  white-space: nowrap;
+}
+
+.service-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.service-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-tab-header,
+.service-card-header,
+.service-proof-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.service-tab-header {
+  margin-bottom: 16px;
+}
+
+.service-card-header {
+  margin-bottom: 16px;
+}
+
+.service-card-header h2,
+.service-proof-header h2,
+.service-tab-header h2 {
+  margin: 0;
+}
+
+.service-proof-header {
+  align-items: flex-start;
+}
+
+.service-proof-header .actions,
+.service-card-header .actions {
+  flex-wrap: wrap;
+}
+
+.service-outcome {
+  margin-top: 16px;
+}
+
+.service-attempts {
+  margin-top: 16px;
+}
+
+.service-row-actions {
+  justify-content: flex-end;
+  gap: 4px;
+  /* Keeps the buttons level with the first line of text in the row. */
+  margin: -10px 0;
+}
+
+.service-overdue td:first-child {
+  box-shadow: inset 3px 0 0 var(--destructive);
+}
+
+.service-summary-area {
+  margin-top: 32px;
+}
+
+.service-proof .callout {
+  margin: 12px 0 0;
+}
+
+.service-copy-status {
+  min-height: 1.25rem;
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+}
+
+.service-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.service-checklist li {
+  overflow-wrap: anywhere;
+}
+
+.service-checklist-action {
+  margin-left: 8px;
+}
+
+.service-needed h2 {
+  margin: 0 0 4px;
+}
+
+.service-proof-text {
+  margin-top: 16px;
+  font-size: 0.8125rem;
+}
+
+/* Printing the summary: only the summary text is printed. */
+@media print {
+  body.service-printing-summary * {
+    visibility: hidden;
+  }
+
+  body.service-printing-summary .service-proof-text,
+  body.service-printing-summary .service-proof-text * {
+    visibility: visible;
+  }
+
+  body.service-printing-summary .service-proof-text {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: var(--foreground);
+    font-size: 11pt;
+  }
+}
+
+/* The people on the case, offered as recipients in the new-job form. */
+.service-people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.service-people-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.service-person {
+  max-width: 100%;
+  min-height: 40px;
+  height: auto;
+  padding: 6px 14px;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+
+.service-person-name {
+  overflow-wrap: anywhere;
+}
+
+.service-person-role {
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+  font-weight: 400;
+}

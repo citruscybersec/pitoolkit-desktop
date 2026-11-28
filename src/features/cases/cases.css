@@ -1,0 +1,190 @@
+/* The cases feature: the case screen's folder card, drop report and overview. */
+
+.cases-tab-panel {
+  margin-top: 24px;
+}
+
+.cases-folder-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 16px 20px;
+}
+
+.cases-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border-left-width: 4px;
+}
+
+.cases-result-ok {
+  border-left-color: var(--success);
+}
+
+.cases-result-problem {
+  border-left-color: var(--warning-border);
+}
+
+.cases-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.cases-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.cases-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+}
+
+.cases-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cases-summary {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.cases-summary p {
+  white-space: pre-wrap;
+}
+
+.cases-tab-panel > .card-padded {
+  margin-bottom: 16px;
+}
+
+.cases-overview-header {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+
+.cases-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.cases-filters .field {
+  min-width: 200px;
+}
+
+.cases-search {
+  flex: 1 1 280px;
+}
+
+/* A file's name on the Files tab opens it; a folder's goes into it. */
+.cases-file-open {
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.cases-entry-icon {
+  flex: none;
+  margin-right: 8px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.cases-entry-icon-folder {
+  fill: var(--muted);
+}
+
+.cases-files-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* The path bar: Up, then the case folder and each subfolder on the way down. */
+.cases-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.cases-path ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cases-path li + li::before {
+  content: '›';
+  margin: 0 8px;
+  color: var(--muted-foreground);
+}
+
+.cases-path .link {
+  font: inherit;
+}
+
+.cases-path-here {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* A column heading that sorts the list. */
+.cases-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cases-sort:hover {
+  text-decoration: underline;
+}
+
+.cases-sort-mark {
+  display: inline-block;
+  width: 0.8em;
+  font-size: 0.7em;
+}
+
+/* "Use the folder's name" under the title on Add an existing case. */
+.cases-use-name {
+  margin-top: -8px;
+}
+
+.cases-use-name .button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

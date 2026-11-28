@@ -1,0 +1,187 @@
+/* Data safety: restore, case folder locations, and the start-up screens. */
+
+.datasafety-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.datasafety-card p,
+.datasafety-kept p,
+.datasafety-move p {
+  margin: 0;
+}
+
+.datasafety-card h3,
+.datasafety-kept h3,
+.datasafety-move h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.datasafety-subheader {
+  margin: 0;
+}
+
+.datasafety-move,
+.datasafety-kept,
+.datasafety-restore {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.datasafety-restore-intro {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.datasafety-restore-intro h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.datasafety-restore-intro p {
+  margin: 0;
+}
+
+.datasafety-move {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.datasafety-pick {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 26px;
+  flex: 0 0 auto;
+}
+
+.datasafety-file .path,
+.datasafety-facts .path,
+.datasafety-list .path {
+  overflow-wrap: anywhere;
+}
+
+.datasafety-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.datasafety-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.datasafety-facts dd {
+  margin: 4px 0 0;
+}
+
+.datasafety-folder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* The start-up screens stand alone, before the app's own screens. */
+.datasafety-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  min-height: 100vh;
+  padding: 48px 24px;
+  background: var(--background);
+}
+
+.datasafety-gate > .callout {
+  width: 100%;
+  max-width: 640px;
+}
+
+.datasafety-gate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 640px;
+}
+
+.datasafety-gate-card h1 {
+  margin: 0;
+}
+
+.datasafety-gate-card p {
+  margin: 0;
+}
+
+.datasafety-wordmark {
+  padding: 0;
+  color: var(--primary);
+}
+
+.datasafety-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 16px 0 0;
+  padding-left: 24px;
+}
+
+.datasafety-steps h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.datasafety-steps p {
+  margin: 0;
+}
+
+/* The support file's text, on the start-up screens. */
+.datasafety-support-text {
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A restore waiting for the next start, in Settings. */
+.datasafety-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Settings, at the top: folders kept inside the app's own folders. */
+.datasafety-appfolders .callout-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.datasafety-appfolders p,
+.datasafety-appfolders ol {
+  margin: 0;
+}
+
+.datasafety-appfolders ol {
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

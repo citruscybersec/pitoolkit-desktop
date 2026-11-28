@@ -1,0 +1,129 @@
+/* Email intake: the email summary, the step-by-step outcome, and the Emails tab. */
+
+.intake-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.intake-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.intake-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.intake-subheading {
+  margin: 4px 0 0;
+}
+
+.intake-attachments,
+.intake-steps,
+.intake-byhand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.intake-attachments .file-name,
+.intake-details dd,
+.intake-steps span,
+.intake-byhand li {
+  overflow-wrap: anywhere;
+}
+
+.intake-attachments .badge {
+  margin-left: 8px;
+}
+
+.intake-steps {
+  list-style: none;
+  padding-left: 0;
+  gap: 8px;
+}
+
+.intake-preview {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.intake-summary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.intake-summary-header h2 {
+  margin: 0;
+}
+
+.intake-summary + .card,
+.intake-summary + form {
+  margin-top: 16px;
+}
+
+.intake-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-left: 4px solid var(--warning-border);
+}
+
+.intake-outcome h2,
+.intake-outcome p {
+  margin: 0;
+}
+
+.intake-outcome .actions {
+  align-items: center;
+}
+
+.intake-client {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.intake-client .hint {
+  margin: 0;
+}
+
+.intake-email-address {
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+/* The Emails tab: a subject opens the email. */
+.intake-email-open {
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+/* The email dialog: the message as plain text, kept as it was written. */
+.intake-viewer-body {
+  max-height: 50vh;
+  overflow: auto;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.intake-viewer-details dt {
+  margin: 0;
+}

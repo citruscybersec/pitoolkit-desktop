@@ -1,0 +1,61 @@
+/* The tasks feature: the case's task list. */
+
+.tasks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tasks-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tasks-item:last-child {
+  border-bottom: 0;
+}
+
+.tasks-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tasks-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0 28px;
+}
+
+.tasks-notes {
+  margin: 4px 0 0 28px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tasks-done .tasks-title {
+  text-decoration: line-through;
+}
+
+.tasks-done {
+  color: var(--muted-foreground);
+}
+
+.tasks-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.tasks-heading {
+  margin: 24px 0 8px;
+}
+
+.tasks-header {
+  margin-top: 0;
+  margin-bottom: 12px;
+}

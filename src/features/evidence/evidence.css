@@ -1,0 +1,66 @@
+/* The evidence feature: the case tab, the item screen and its file list. */
+
+.evidence-filter {
+  max-width: 260px;
+  margin-bottom: 16px;
+}
+
+.evidence-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px 24px;
+  margin: 0 0 16px;
+}
+
+.evidence-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.evidence-text {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.evidence-survey-details {
+  margin: 16px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.evidence-survey {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.evidence-files {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.evidence-files .section-header {
+  margin-top: 0;
+}
+
+.evidence-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* A linked file's name opens it. */
+.evidence-file-open {
+  font: inherit;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}

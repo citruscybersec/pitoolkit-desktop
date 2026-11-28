@@ -1,0 +1,49 @@
+/* The settings feature: business details, defaults, backup and about. */
+
+.settings-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.settings-section h2 {
+  margin-bottom: 12px;
+}
+
+.settings-backup,
+.settings-about {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-backup p,
+.settings-about p {
+  margin: 0;
+}
+
+.settings-folder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-folder p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The shared money box lets its typed text start under the "$" inside a form. */
+.settings-section .input-affix input {
+  padding-left: 26px;
+}
+
+.settings-template-list {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.settings-template-list .path {
+  overflow-wrap: anywhere;
+}

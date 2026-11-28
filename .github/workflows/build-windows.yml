@@ -1,0 +1,63 @@
+name: Build Windows installer
+
+# Builds the setup .exe on a Windows machine. Download it from the run's
+# "Artifacts" section.
+on:
+  push:
+    branches: [main, desktop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            crates/casefiles -> target
+
+      - name: Install screen dependencies
+        run: npm ci
+
+      - name: Type-check the screens
+        run: npm run typecheck
+
+      - name: Test the screens' data code and the migrations
+        run: npm test
+
+      - name: Test the case-folder file handling
+        run: cargo test --manifest-path crates/casefiles/Cargo.toml
+
+      - name: Test checking backups, restoring and the start-up checks
+        run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+
+      # No update files here: "createUpdaterArtifacts" is off in
+      # tauri.conf.json, so this build needs no signing key. Only the release
+      # workflow turns it on.
+      - name: Build the app and its installer
+        run: npm run tauri build
+
+      - name: Check the built app starts
+        run: npm run check:start
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: PIToolkit-setup
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

@@ -1,0 +1,49 @@
+/* The today feature: what is overdue, due today and coming up. */
+
+.today-group {
+  margin-top: 24px;
+}
+
+.today-group h2 {
+  margin-bottom: 8px;
+}
+
+.today-count {
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.today-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.today-when {
+  min-width: 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+.today-title {
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+
+.today-overdue {
+  color: var(--destructive);
+  font-weight: 600;
+}

@@ -1,0 +1,40 @@
+// The contract between the shell and each feature. See "How features plug
+// in" in AGENTS.md. Each `src/features/<id>/index.ts` exports
+// `feature: FeatureModule`; the shell finds it on its own.
+
+import type { ReactNode } from 'react';
+
+import type { SavedFile } from '../lib/files';
+import type { CaseRecord } from './cases';
+
+export interface FeatureModule {
+  id: string;
+  nav?: { label: string; path: string; order: number }[];
+  routes?: { path: string; render: (params: Record<string, string>) => ReactNode }[];
+  caseTabs?: { id: string; label: string; order: number; render: (props: { record: CaseRecord }) => ReactNode }[];
+  caseListActions?: { label: string; path: string; order: number }[];
+  calendarEvents?: (from: string, to: string) => Promise<CalendarEvent[]>; // inclusive YYYY-MM-DD
+  // `folderPath` is the case folder. `file.name` is the file's name from the
+  // case folder: for a file saved into a subfolder it has the subfolders in
+  // front (`Court documents\\Complaint.pdf`), so `caseFilePath(folderPath,
+  // file.name)` is always the file.
+  onCaseFileSaved?: (ctx: { caseId: number; folderPath: string; file: SavedFile; bytes: Uint8Array }) => Promise<void>;
+  onAppStart?: () => Promise<void>;
+}
+
+export interface CalendarEvent {
+  id: string;            // unique across features, e.g. "task-12"
+  date: string;          // YYYY-MM-DD
+  time?: string;         // HH:MM
+  title: string;
+  kind: 'task' | 'deadline' | 'court_date' | 'event' | 'reminder' | 'update_due';
+  caseId?: number;
+  link?: string;         // route to open
+  done?: boolean;
+}
+
+export type NavItem = NonNullable<FeatureModule['nav']>[number];
+export type FeatureRoute = NonNullable<FeatureModule['routes']>[number];
+export type CaseTab = NonNullable<FeatureModule['caseTabs']>[number];
+export type CaseListAction = NonNullable<FeatureModule['caseListActions']>[number];
+export type CaseFileSavedContext = Parameters<NonNullable<FeatureModule['onCaseFileSaved']>>[0];
