@@ -218,7 +218,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         {values.kind === 'person' && (
           <ContactPicker
             label="Organization"
-            hint="The law firm or company this person works for. Choose it from the list as you type, or add it as new."
+            hint="The law firm or company this person works for."
             kind="organisation"
             allowCreate
             excludeIds={id === null ? undefined : [id]}
