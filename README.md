@@ -19,7 +19,7 @@ A free, open source Windows app for a solo private investigator: one place to tr
 
 ## Install
 
-1. Download the newest setup file from [Releases](https://github.com/citruscybersec/pitoolkit-desktop/releases/latest).
+1. Download the newest [setup file](https://github.com/citruscybersec/pitoolkit-desktop/releases/latest/download/PIToolkit-setup.exe). Earlier versions and what changed are on the [Releases](https://github.com/citruscybersec/pitoolkit-desktop/releases) page.
 2. Run it. Windows shows a "Windows protected your PC" warning, because the setup file is not yet code-signed. Choose **More info**, then **Run anyway**.
 3. Open PIToolkit and fill in your details in Settings. Choose where case folders and backups go: your Documents folder or a network drive.
 

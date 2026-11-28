@@ -194,8 +194,11 @@ describe('the settings that make it work', () => {
     expect(release).toContain('TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}');
     // The signing check comes before the long build.
     expect(release.indexOf('node scripts/check-release-signing.mjs')).toBeLessThan(release.indexOf('uses: dtolnay/rust-toolchain'));
-    // And the release gets the setup file, its signature and latest.json.
-    expect(release).toContain('files=("$INSTALLER" "$INSTALLER.sig" latest.json)');
+    // And the release gets the setup file, its signature and latest.json,
+    // plus the same setup file under the name that never changes, for
+    // download links.
+    expect(release).toContain('cp "$INSTALLER" PIToolkit-setup.exe');
+    expect(release).toContain('files=("$INSTALLER" "$INSTALLER.sig" latest.json PIToolkit-setup.exe)');
     expect(release).toContain('node scripts/update-manifest.mjs');
   });
 

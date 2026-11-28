@@ -164,7 +164,8 @@ describe('findEntry and release notes', () => {
 
   it('writes a version\'s notes for the release', () => {
     const notes = releaseNotes(PROJECT_ROOT, currentVersion(PROJECT_ROOT));
-    expect(notes).toContain('### New');
+    // Whatever groups that version has: a small release may have no "New".
+    expect(notes).toMatch(/^### (New|Changed|Fixed)$/m);
     expect(notes.endsWith('\n')).toBe(true);
     expect(notes).not.toContain('# What');
     expect(() => releaseNotes(PROJECT_ROOT, '99.0.0')).toThrow(/no section for 99\.0\.0/);

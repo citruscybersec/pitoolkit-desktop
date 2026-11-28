@@ -1,5 +1,13 @@
 # What's new in PIToolkit
 
+## 0.3.1 (27 November 2026)
+
+A small release, made mostly to prove that updating from inside PIToolkit works.
+
+### Changed
+
+- The setup file is also published under one name that never changes, so the Download button on pitoolkit.com always gets the newest version.
+
 ## 0.3.0 (27 November 2026)
 
 The first public release of PIToolkit.

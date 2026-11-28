@@ -1,7 +1,7 @@
 {
   "name": "pitoolkit-desktop",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "PIToolkit: a local work tracker for private investigators",
   "license": "MIT",
   "type": "module",

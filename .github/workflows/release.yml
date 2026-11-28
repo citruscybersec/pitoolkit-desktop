@@ -136,7 +136,13 @@ jobs:
             --repo "$GH_REPO" \
             --tag "$TAG" \
             --out latest.json
-          files=("$INSTALLER" "$INSTALLER.sig" latest.json)
+          # The same setup file again under a name that never changes, so a
+          # download link (the button on pitoolkit.com, the README) can point at
+          # releases/latest/download/PIToolkit-setup.exe and always get the
+          # newest version. In-app updates keep using the versioned file, which
+          # is the one latest.json names and the signature was made for.
+          cp "$INSTALLER" PIToolkit-setup.exe
+          files=("$INSTALLER" "$INSTALLER.sig" latest.json PIToolkit-setup.exe)
           flags=()
           if [ "$PRERELEASE" = "true" ]; then
             flags+=(--prerelease)
