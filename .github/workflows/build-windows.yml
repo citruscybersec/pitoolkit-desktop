@@ -48,11 +48,15 @@ jobs:
       - name: Test checking backups, restoring and the start-up checks
         run: cargo test --manifest-path crates/dbfiles/Cargo.toml
 
+      # TRIAL ONLY (not for main): does SQLCipher with OpenSSL build on Windows?
+      - name: Test encrypted records files (SQLCipher with OpenSSL built from source)
+        run: cargo test --manifest-path crates/dbfiles/Cargo.toml --features encryption
+
       # No update files here: "createUpdaterArtifacts" is off in
       # tauri.conf.json, so this build needs no signing key. Only the release
       # workflow turns it on.
       - name: Build the app and its installer
-        run: npm run tauri build
+        run: npm run tauri build -- --features encrypted-records-trial
 
       # The shell's own tests (src-tauri/src/report.rs). The build above ran
       # `cargo build --bins --features tauri/custom-protocol --release`, so
@@ -64,7 +68,7 @@ jobs:
       # crate is compiled again, as a test program; `--lib` makes that one
       # program, not a second one for main.rs, which has no tests.
       - name: Test the app shell
-        run: cargo test --release --lib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
+        run: cargo test --release --lib --features tauri/custom-protocol,encrypted-records-trial --manifest-path src-tauri/Cargo.toml
 
       - name: Check the built app starts
         run: npm run check:start
@@ -72,6 +76,6 @@ jobs:
       - name: Upload the installer
         uses: actions/upload-artifact@v7
         with:
-          name: PIToolkit-setup
+          name: PIToolkit-setup-encrypted-records-trial
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
