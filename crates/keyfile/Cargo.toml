@@ -1,0 +1,24 @@
+[package]
+name = "keyfile"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The PIToolkit key file for encrypted records: making, reading, checking and rewriting the wrapped records key. No dependency on the app shell or on SQLite, so it can be tested on any platform."
+
+[dependencies]
+# The same ring the updater already links: AES-256-GCM, HMAC-SHA256 and the
+# operating system's random numbers.
+ring = "0.17.14"
+# Argon2id only: without its default features it brings no password-hash
+# string handling and no random-number crate, just BLAKE2b.
+argon2 = { version = "0.5.3", default-features = false, features = ["zeroize"] }
+zeroize = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Argon2 is far too slow to test unoptimised (several seconds an unlock), so
+# the two crates that do its work are always optimised, even in test builds.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
