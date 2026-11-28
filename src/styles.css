@@ -180,12 +180,49 @@ textarea {
   overflow-y: auto;
 }
 
+/* Screens that list things use the width of a big window, up to a cap, so
+   rows stay easy to follow. Forms, cards of fields, notices and running text
+   keep a readable width inside that (the rules just below). */
 .main > section {
-  max-width: 1040px;
+  max-width: 1600px;
 }
 
 .main > section.narrow {
   max-width: 640px;
+}
+
+/* A screen of text or one form that has no list to give the width to. */
+.main > section.readable {
+  max-width: 1040px;
+}
+
+.main :is(.form, .callout, .empty, .card-padded) {
+  max-width: 1040px;
+}
+
+/* In a window wide enough for a table to grow, the columns that hold names,
+   titles, descriptions and paths take the extra room. A column marked
+   `col-fit` (a date, a status, a button) and every number column stays as
+   narrow as its contents. */
+@media (min-width: 1345px) {
+  /* About 75 characters a line (50ch is narrower than that many
+     letters of this font), so text stays easy to read in a wide window. */
+  .main :is(p, .hint, .meta, .callout-body > *, .callout li, .whatsnew-group li) {
+    max-width: 50ch;
+  }
+
+  /* The line under a screen's title is a heading detail, not running text. */
+  .page-header .meta {
+    max-width: none;
+  }
+
+  td.col-fit,
+  th.col-fit,
+  td.numeric,
+  th.numeric {
+    width: 1%;
+    white-space: nowrap;
+  }
 }
 
 .page-header {
