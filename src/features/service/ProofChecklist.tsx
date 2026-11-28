@@ -66,8 +66,7 @@ export function ProofChecklist({ items, mode, factCount, onEditJob, onRecordServ
         ) : (
           <>
             <p className="hint service-flush">
-              Nothing is wrong with this job. These are the facts a proof of service will need; fill each one in when you
-              have it.
+              Nothing is wrong with this job. Fill each one in when you have it.
             </p>
             {list}
           </>

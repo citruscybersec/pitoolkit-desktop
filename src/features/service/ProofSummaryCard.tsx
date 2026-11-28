@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Button, Callout, Card } from '../../ui';
+import { Button, Callout, Card, More } from '../../ui';
 import type { ProofSummary } from './summary';
 
 const PRINTING_CLASS = 'service-printing-summary';
@@ -91,8 +91,8 @@ export function ProofSummaryCard({
           </p>
           {notesLeftOut && (
             <p className="hint service-flush">
-              The notes on each attempt are left out, as chosen under Word document below. Tick “Include the notes on
-              each attempt” there to show them.
+              The notes on each attempt are left out, as chosen under Word document below.
+              <More>Tick “Include the notes on each attempt” there to show them.</More>
             </p>
           )}
         </div>

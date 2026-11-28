@@ -34,7 +34,7 @@ export function IncludeAttemptNotes({ checked, onChange }: { checked: boolean; o
       label="Include the notes on each attempt"
       checked={checked}
       onChange={onChange}
-      hint="Notes can hold private remarks. Untick to leave them out; each attempt’s date, time, address and outcome are always included."
+      hint="Notes can hold private remarks. Date, time, address and outcome are always included."
     />
   );
 }

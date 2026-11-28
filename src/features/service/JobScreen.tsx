@@ -9,7 +9,7 @@ import { INVESTIGATOR_NAME, LICENSE_NUMBER, getSetting } from '../../lib/setting
 import { getCase, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { ProofOfServiceDocument } from '../documents';
-import { Badge, Button, Callout, Card, ConfirmDialog, EmptyState, PageHeader, Table } from '../../ui';
+import { Badge, Button, Callout, Card, ConfirmDialog, EmptyState, More, PageHeader, Table } from '../../ui';
 import { AttemptDialog } from './AttemptDialog';
 import { CloseJobDialog } from './CloseJobDialog';
 import { JobDialog } from './JobDialog';
@@ -407,9 +407,12 @@ export function JobScreen({ jobId }: { jobId: string }) {
             {job.status === 'open' && servedAttempt !== undefined && (
               <Callout tone="warning" action={<Button onClick={openRecordService}>Record service</Button>}>
                 <p>
-                  Attempt {servedAttempt.number} is marked “Served”, but the service itself has not been recorded, so this
-                  job is still open and counts as not yet served. Record the service to finish it. If the papers were not
-                  served after all, edit that attempt.
+                  Attempt {servedAttempt.number} is marked “Served”, but the service has not been recorded, so this job is
+                  still open.
+                  <More>
+                    It counts as not yet served until you record the service. If the papers were not served after all, edit
+                    that attempt.
+                  </More>
                 </p>
               </Callout>
             )}

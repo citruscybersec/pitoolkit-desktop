@@ -9,7 +9,7 @@ import { folderExists } from '../../lib/files';
 import { BUSINESS_SETTINGS_PATH } from '../service/checklist';
 import { formatMoney } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
-import { Button, Callout, Card, Checkbox, EmptyState, Field, Select } from '../../ui';
+import { Button, Callout, Card, Checkbox, EmptyState, Field, More, Select } from '../../ui';
 import { InvoiceStatusBadge } from '../billing/parts';
 import { listInvoices, type Invoice } from '../billing/repo';
 import { StatusBadge } from '../service/parts';
@@ -102,8 +102,7 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
         <Callout tone="warning">
           <div className="documents-missing">
             <p>
-              <strong>Your details in Settings are not complete.</strong> They go at the top of every document; until they
-              are set, those parts are blank.
+              <strong>Your details in Settings are not complete,</strong> so these are blank at the top of every document:
             </p>
             <ul>
               {settingsFacts.value.map((fact) => (
@@ -301,8 +300,9 @@ function TemplatesInUse({ loaded, onRetry }: { loaded: Loaded<Record<TemplateId,
         </Callout>
       ))}
       <p className="hint">
-        To use your own, put Word files named {TEMPLATE_IDS.map((id) => TEMPLATE_FILES[id]).join(', ')} in a templates
-        folder and choose it under Document templates in <Link to="/settings" className="link">Settings</Link>.
+        To use your own templates, choose a folder under Document templates in{' '}
+        <Link to="/settings" className="link">Settings</Link>.
+        <More>Put Word files in it named {TEMPLATE_IDS.map((id) => TEMPLATE_FILES[id]).join(', ')}.</More>
       </p>
     </Card>
   );

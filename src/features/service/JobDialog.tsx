@@ -10,7 +10,7 @@ import { ContactPicker } from '../../shared/ContactPicker';
 import { getContact, type Contact } from '../../shared/contacts';
 import { listCaseContacts } from '../contacts/repo';
 import { casePeople, type CasePerson } from './people';
-import { Button, Callout, DateInput, Dialog, Field, FieldRow, MoneyInput, TextArea, TextInput } from '../../ui';
+import { Button, Callout, DateInput, Dialog, Field, FieldRow, MoneyInput, More, TextArea, TextInput } from '../../ui';
 import { ServiceJobMissingError, createJob, updateJob, type ServiceJob } from './repo';
 import { jobProblems, type JobInput, type Problems } from './rules';
 
@@ -197,9 +197,14 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
           required
           error={problems.recipientName}
           hint={
-            billed
-              ? `On invoice${job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}. The name is printed on the invoice, so it cannot be changed here. While the invoice is a draft, take the job off it first.`
-              : 'The person or business to be served.'
+            billed ? (
+              <>
+                On invoice{job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the name cannot be changed here.
+                <More>It is printed on the invoice. While the invoice is a draft, take the job off it first.</More>
+              </>
+            ) : (
+              'The person or business to be served.'
+            )
           }
         >
           <TextInput value={recipientName} onChange={setRecipientName} disabled={saving || billed} />
@@ -262,9 +267,14 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
             required
             error={problems.feeCents}
             hint={
-              billed
-                ? `On invoice${job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}. The fee cannot be changed here. While the invoice is a draft, take the job off it first.`
-                : feeHint
+              billed ? (
+                <>
+                  On invoice{job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the fee cannot be changed here.
+                  <More>While the invoice is a draft, take the job off it first.</More>
+                </>
+              ) : (
+                feeHint
+              )
             }
           >
             <MoneyInput value={feeCents} onChange={setFeeCents} disabled={saving || billed} />
