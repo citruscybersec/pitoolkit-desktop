@@ -414,6 +414,17 @@ What a file screen shows when the case's own folder cannot be reached (a network
 )}
 ```
 
+## BrandMark
+
+The PIToolkit mark, the "PI" monogram on a rounded tile, as on the app's icon. Decorative (hidden from screen readers): always put the name in words beside it. `size` is in pixels, 24 by default.
+
+```tsx
+<div className="wordmark">
+  <BrandMark />
+  PIToolkit
+</div>
+```
+
 ## Layout classes
 
 From `src/styles.css`, for the few things that are not components:

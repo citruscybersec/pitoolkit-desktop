@@ -136,6 +136,9 @@ textarea {
 }
 
 .wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 0 12px 20px;
   color: #ffffff;
   font-size: 1rem;

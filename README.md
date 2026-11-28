@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/128x128.png" alt="" width="64" height="64">
+
 # PIToolkit
 
 A free, open source Windows app for a solo private investigator: one place to track cases, service of process, surveillance, evidence, time and invoices. It installs with a double-click, needs no account and no server, and keeps your records on your own computer.

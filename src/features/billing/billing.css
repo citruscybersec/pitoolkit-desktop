@@ -217,3 +217,8 @@
 .billing-matches {
   overflow-wrap: anywhere;
 }
+
+/* The totals card spans the same width as the lists under it. */
+.main .card.billing-summary {
+  max-width: none;
+}

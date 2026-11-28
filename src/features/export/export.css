@@ -1,8 +1,6 @@
 /* The export feature. */
 
 .export-grid {
-  /* Three option cards: kept at the width they had, not spread across a wide window. */
-  max-width: 1040px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
@@ -17,6 +15,11 @@
 
 .export-card .actions {
   margin-top: auto;
+}
+
+/* The same space above the empty state as above the results it stands in for. */
+.export-empty {
+  margin-top: 24px;
 }
 
 .export-result {

@@ -25,7 +25,7 @@ import {
 } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { LAST_BACKUP_AT, setSetting } from '../../lib/settings';
-import { Button, Callout, Card } from '../../ui';
+import { BrandMark, Button, Callout, Card } from '../../ui';
 import { GateSupportFile } from './GateSupportFile';
 import { RestoreFromBackup } from './RestoreControls';
 import { startupStep, type StartupStep } from './startup';
@@ -179,7 +179,10 @@ function GateScreen({ title, children }: { title: string; children: ReactNode })
         </p>
       )}
       <Card className="datasafety-gate-card">
-        <div className="wordmark datasafety-wordmark">PIToolkit</div>
+        <div className="wordmark datasafety-wordmark">
+          <BrandMark />
+          PIToolkit
+        </div>
         <h1>{title}</h1>
         {children}
       </Card>

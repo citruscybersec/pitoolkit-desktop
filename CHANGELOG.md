@@ -31,6 +31,7 @@ This version is about looking after your records over time: getting them back fr
 
 ### Changed
 
+- PIToolkit has its own icon and mark, in place of the plain "PI" square.
 - A bigger window now shows more: lists and tables grow with the window, while forms and text keep a width that is easy to read.
 - Settings and warnings say less. Each one is a single line, with the detail behind "More".
 - Time, expenses and fees now say where they are in invoicing: "Not invoiced yet", on a draft, or invoiced. "Billable" still means the work can be charged.

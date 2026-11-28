@@ -26,6 +26,7 @@ export {
   type TextAreaProps,
   type TextInputProps,
 } from './Field';
+export { BrandMark } from './BrandMark';
 export { More, type MoreProps } from './More';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
 export { Table, type TableColumn, type TableProps } from './Table';

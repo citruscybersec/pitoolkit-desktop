@@ -1,6 +1,6 @@
 [package]
 name = "pitoolkit-desktop"
-version = "0.3.0-test.8"
+version = "0.3.0-test.9"
 description = "PIToolkit: a local work tracker for private investigators"
 edition = "2021"
 license = "MIT"

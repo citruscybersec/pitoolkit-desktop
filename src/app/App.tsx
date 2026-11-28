@@ -11,7 +11,7 @@ import { DbError, getDb } from '../lib/db';
 import { isPreview } from '../lib/env';
 import { errorMessage } from '../lib/errors';
 import { log } from '../lib/log';
-import { Card } from '../ui';
+import { BrandMark, Card } from '../ui';
 import { installCrashHandlers } from './crashHandlers';
 import { ErrorBoundary } from './ErrorBoundary';
 import { setNavLabelSource } from './history';
@@ -151,7 +151,10 @@ function Shell() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="wordmark">PIToolkit</div>
+        <div className="wordmark">
+          <BrandMark />
+          PIToolkit
+        </div>
         <nav aria-label="Main">
           {navItems.map((item) => (
             <Link
@@ -206,7 +209,10 @@ function RecordsCannotOpen({ message, onRetry }: { message: string; onRetry: () 
         </p>
       )}
       <Card className="datasafety-gate-card" role="alert">
-        <div className="wordmark datasafety-wordmark">PIToolkit</div>
+        <div className="wordmark datasafety-wordmark">
+          <BrandMark />
+          PIToolkit
+        </div>
         <h1>PIToolkit cannot open your records</h1>
         <p>{message}</p>
         <p>
