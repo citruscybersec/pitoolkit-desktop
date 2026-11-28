@@ -9,6 +9,7 @@ import './service.css';
 
 export const feature: FeatureModule = {
   id: 'service',
+  section: 'service',
   nav: [{ label: 'Service', path: '/service', order: 25 }],
   routes: [
     { path: '/service', render: () => createElement(ServiceList) },

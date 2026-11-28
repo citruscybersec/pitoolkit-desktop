@@ -11,10 +11,12 @@ import { DbError, getDb } from '../lib/db';
 import { isPreview } from '../lib/env';
 import { errorMessage } from '../lib/errors';
 import { log } from '../lib/log';
+import { isSectionOn, loadSections, useSectionsOff } from '../lib/sections';
 import { BrandMark, Card } from '../ui';
 import { installCrashHandlers } from './crashHandlers';
 import { ErrorBoundary } from './ErrorBoundary';
 import { setNavLabelSource } from './history';
+import { SectionOffScreen } from './SectionOff';
 import { versionLabel } from './versionLabel';
 import { getNavItems, getRoutes, runAppStartHooks } from './registry';
 import { Link, matchPath, navigate, useRoute } from './router';
@@ -55,7 +57,11 @@ export function App() {
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => {
     log.info('Start-up check done; opening the app');
-    setReady(true);
+    // Which sections are off is known before the sidebar is drawn, so a
+    // section that is off never shows for a moment. It never fails: if it
+    // cannot be read, every section shows and opening the records below
+    // explains the problem.
+    void loadSections().then(() => setReady(true));
   }, []);
 
   useEffect(() => {
@@ -84,6 +90,9 @@ export function App() {
 
 function Shell() {
   const { path } = useRoute();
+  // Redrawn when a section is switched on or off, so the sidebar, the case
+  // tabs and every screen follow at once.
+  useSectionsOff();
 
   // A new screen starts at its top. The main area is the one thing that
   // scrolls, so without this a screen opened from the bottom of a long form
@@ -133,11 +142,18 @@ function Shell() {
     for (const route of getRoutes()) {
       const params = matchPath(route.path, path);
       if (params) {
-        screen = (
-          <ErrorBoundary key={path} what="This screen">
-            <RouteView render={route.render} params={params} />
-          </ErrorBoundary>
-        );
+        screen =
+          route.section !== undefined && !isSectionOn(route.section) ? (
+            <SectionOffScreen
+              key={path}
+              section={route.section}
+              home={home ? { to: home, label: navItems[0].label } : null}
+            />
+          ) : (
+            <ErrorBoundary key={path} what="This screen">
+              <RouteView render={route.render} params={params} />
+            </ErrorBoundary>
+          );
         break;
       }
     }
