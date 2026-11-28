@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { clearSessionLogForTests, sessionLogLines } from '../../lib/log';
 import { UpdateError, type AvailableUpdate, type DownloadProgress } from '../../lib/updates';
-import { createUpdateStore, noticeVisible, type UpdateDeps, type UpdateState } from './store';
+import { createUpdateStore, statusRow, type UpdateDeps, type UpdateState } from './store';
 
 const NEWER: AvailableUpdate = { version: '0.4.0', currentVersion: '0.3.0', notes: '### New\n- Something.' };
 
@@ -62,12 +62,12 @@ function setup(overrides: Partial<UpdateDeps> = {}) {
 beforeEach(() => clearSessionLogForTests());
 
 describe('the check at start', () => {
-  it('finds a newer version and shows the notice', async () => {
+  it('finds a newer version and shows the row', async () => {
     const { store, calls } = setup();
     await store.startCheck();
     expect(calls.checks).toBe(1);
     expect(store.getState()).toEqual({ phase: 'available', update: NEWER, hidden: false });
-    expect(noticeVisible(store.getState())).toBe(true);
+    expect(statusRow(store.getState())).toEqual({ label: 'Update ready', tone: 'green' });
   });
 
   it('runs once, however often it is asked', async () => {
@@ -81,7 +81,7 @@ describe('the check at start', () => {
     const { store } = setup({ check: async () => null });
     await store.startCheck();
     expect(store.getState()).toEqual({ phase: 'current', manual: false });
-    expect(noticeVisible(store.getState())).toBe(false);
+    expect(statusRow(store.getState())).toBeNull();
   });
 
   it('is silent when the check fails: no internet, a timeout, a missing or broken file', async () => {
@@ -93,7 +93,7 @@ describe('the check at start', () => {
       });
       await store.startCheck();
       expect(store.getState()).toEqual({ phase: 'idle' });
-      expect(noticeVisible(store.getState())).toBe(false);
+      expect(statusRow(store.getState())).toBeNull();
     }
   });
 
@@ -167,14 +167,43 @@ describe('"Check for updates" in Settings', () => {
 });
 
 describe('"Later"', () => {
-  it('hides the notice; Settings can show it again', async () => {
+  it('keeps the row; Settings can show the update again', async () => {
     const { store } = setup();
     await store.startCheck();
     store.later();
     expect(store.getState()).toMatchObject({ phase: 'available', hidden: true });
-    expect(noticeVisible(store.getState())).toBe(false);
+    expect(statusRow(store.getState())).toEqual({ label: 'Update ready', tone: 'green' });
+    expect(sessionLogLines().some((line) => line.includes('Update put off'))).toBe(true);
     store.show();
-    expect(noticeVisible(store.getState())).toBe(true);
+    expect(store.getState()).toMatchObject({ phase: 'available', hidden: false });
+  });
+
+  it('does nothing while downloading or when there is no update', async () => {
+    const { store, seen } = setup({ check: async () => null });
+    await store.startCheck();
+    seen.length = 0;
+    store.later();
+    store.show();
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('the sidebar row', () => {
+  it('says each phase in words', () => {
+    const progress = (downloaded: number, total: number | null) =>
+      statusRow({ phase: 'downloading', update: NEWER, progress: { downloaded, total } });
+    expect(statusRow({ phase: 'idle' })).toBeNull();
+    expect(statusRow({ phase: 'checking', manual: true })).toBeNull();
+    expect(statusRow({ phase: 'current', manual: true })).toBeNull();
+    expect(statusRow({ phase: 'check-failed', problem: 'offline', message: '' })).toBeNull();
+    expect(statusRow({ phase: 'available', update: NEWER, hidden: true })).toEqual({ label: 'Update ready', tone: 'green' });
+    expect(progress(40, 100)).toEqual({ label: 'Downloading update… 40%', tone: 'green' });
+    expect(progress(40, null)).toEqual({ label: 'Downloading update…', tone: 'green' });
+    expect(statusRow({ phase: 'ready', update: NEWER, hidden: true })).toEqual({ label: 'Update downloaded', tone: 'green' });
+    expect(statusRow({ phase: 'installing', update: NEWER })).toEqual({ label: 'Installing update…', tone: 'green' });
+    expect(
+      statusRow({ phase: 'failed', update: NEWER, problem: 'offline', message: '', hidden: false, downloaded: false }),
+    ).toEqual({ label: 'Update not installed', tone: 'amber' });
   });
 });
 

@@ -1,6 +1,5 @@
-// What the update notice and Settings show, and the steps behind their
-// buttons. One store for the whole app, so the notice and Settings always
-// agree. The shell calls `startUpdateCheck` once the records are open and the
+// What the sidebar's update row, its dialog and Settings show, and the steps
+// behind their buttons. One store for the whole app, so they always agree. The shell calls `startUpdateCheck` once the records are open and the
 // "What's new" note has been dealt with.
 
 import { useSyncExternalStore } from 'react';
@@ -17,7 +16,7 @@ import {
   type DownloadProgress,
   type UpdateProblem,
 } from '../../lib/updates';
-import type { InstallProblem } from './logic';
+import { progressPercent, type InstallProblem } from './logic';
 import { getCheckAtStart } from './repo';
 
 export type UpdateState =
@@ -26,7 +25,10 @@ export type UpdateState =
   | { phase: 'checking'; manual: boolean }
   | { phase: 'current'; manual: boolean }
   | { phase: 'check-failed'; problem: UpdateProblem; message: string }
-  /** `hidden`: the PI chose "Later"; it shows again at the next start, or from Settings. */
+  /**
+   * `hidden`: the PI chose "Later". The sidebar row stays either way; Settings
+   * says so and offers "Show the update", which opens the dialog again.
+   */
   | { phase: 'available'; update: AvailableUpdate; hidden: boolean }
   | { phase: 'downloading'; update: AvailableUpdate; progress: DownloadProgress }
   /** Downloaded and its signature checked; waiting for the PI to say "Install and restart". */
@@ -58,9 +60,9 @@ export interface UpdateStore {
   updateNow(): Promise<void>;
   /** "Install and restart": closes the app and runs the installer. Never rejects. */
   installNow(): Promise<void>;
-  /** "Later": hides the notice until the next start. */
+  /** "Later": the dialog closes; the row stays. */
   later(): void;
-  /** Shows a hidden notice again (from Settings). */
+  /** "Show the update" in Settings: opens the dialog again after "Later". */
   show(): void;
 }
 
@@ -188,7 +190,7 @@ export function createUpdateStore(deps: UpdateDeps): UpdateStore {
     installNow,
     later() {
       if (state.phase === 'available' || state.phase === 'failed' || state.phase === 'ready') {
-        log.info('Update put off until the next start', { offered: state.update.version });
+        log.info('Update put off', { offered: state.update.version });
         set({ ...state, hidden: true });
       }
     },
@@ -214,17 +216,29 @@ export function useUpdateState(store: UpdateStore = updates): UpdateState {
   return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
 
-/** Whether the notice above the screens has something to show. */
-export function noticeVisible(state: UpdateState): boolean {
+export interface StatusRow {
+  /** The row's words, which say the state. */
+  label: string;
+  /** The dot beside them: green while an update is on its way, amber when it did not install. */
+  tone: 'green' | 'amber';
+}
+
+/** The sidebar's update row, or `null` when there is nothing to say. */
+export function statusRow(state: UpdateState): StatusRow | null {
   switch (state.phase) {
     case 'available':
+      return { label: 'Update ready', tone: 'green' };
+    case 'downloading': {
+      const percent = progressPercent(state.progress);
+      return { label: percent === null ? 'Downloading update…' : `Downloading update… ${percent}%`, tone: 'green' };
+    }
     case 'ready':
-    case 'failed':
-      return !state.hidden;
-    case 'downloading':
+      return { label: 'Update downloaded', tone: 'green' };
     case 'installing':
-      return true;
+      return { label: 'Installing update…', tone: 'green' };
+    case 'failed':
+      return { label: 'Update not installed', tone: 'amber' };
     default:
-      return false;
+      return null;
   }
 }

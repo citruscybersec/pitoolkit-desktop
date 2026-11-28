@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { StartupCheck } from '../features/datasafety';
 import { ReportProblemButton, SupportFileButton } from '../features/support';
-import { startUpdateCheck, UpdateNotice } from '../features/updates-app';
+import { CaseFilesStatus } from '../features/storage';
+import { startUpdateCheck, UpdateStatus } from '../features/updates-app';
 import { operatingSystem, webviewVersion } from '../features/support/system';
 import { WhatsNew } from '../features/whatsnew';
 
@@ -14,6 +15,7 @@ import { Card } from '../ui';
 import { installCrashHandlers } from './crashHandlers';
 import { ErrorBoundary } from './ErrorBoundary';
 import { setNavLabelSource } from './history';
+import { versionLabel } from './versionLabel';
 import { getNavItems, getRoutes, runAppStartHooks } from './registry';
 import { Link, matchPath, navigate, useRoute } from './router';
 
@@ -162,7 +164,13 @@ function Shell() {
             </Link>
           ))}
         </nav>
-        <p className="sidebar-note">Test build {__APP_VERSION__}</p>
+        {/* The status area: whether the case files can be reached, an update
+            when there is one, and the version. */}
+        <div className="sidebar-status">
+          {dbReady && <CaseFilesStatus />}
+          <UpdateStatus />
+          <p className="sidebar-note">{versionLabel(__APP_VERSION__)}</p>
+        </div>
       </aside>
 
       <main className="main" ref={mainRef}>
@@ -172,9 +180,6 @@ function Shell() {
             use real folders.
           </p>
         )}
-
-        {/* Says when a newer version is available; nothing otherwise. */}
-        <UpdateNotice />
 
         {screen}
       </main>

@@ -1,6 +1,6 @@
 // The quiet update check at start: it runs once the records are open and the
-// "What's new" note has nothing to show, the notice appears only when there
-// is a newer version, a failed check shows nothing, and with the setting off
+// "What's new" note has nothing to show, the sidebar's update row appears
+// only when there is a newer version (and its dialog does not open by itself), a failed check shows nothing, and with the setting off
 // nothing is asked at all. Rendered by React's real client renderer into the
 // small test DOM (see testDom.ts), with the updater replaced.
 
@@ -72,17 +72,21 @@ afterEach(async () => {
 });
 
 describe('the update check at start', () => {
-  it('runs once after the records open, and shows the notice for a newer version', async () => {
+  it('runs once after the records open, and shows the row for a newer version', async () => {
     await start('newer');
     expect(updater.checks).toBe(1);
-    expect(textOf(container)).toContain('PIToolkit 9.9.0 is available');
-    expect(textOf(container)).toContain('Update now');
+    const row = container.descendants().find((el) => el.getAttribute('aria-label') === 'Update ready');
+    expect(row?.localName).toBe('button');
+    // The row only: the dialog waits until the PI opens it.
+    expect(textOf(container)).not.toContain('PIToolkit 9.9.0 is available');
+    expect(textOf(container)).not.toContain('Update now');
   });
 
   it('shows nothing when this is the newest version', async () => {
     await start('none');
     expect(updater.checks).toBe(1);
     expect(textOf(container)).not.toContain('is available');
+    expect(textOf(container)).not.toContain('Update ready');
   });
 
   it('shows nothing, and no error, when the check fails', async () => {
@@ -90,6 +94,7 @@ describe('the update check at start', () => {
     expect(updater.checks).toBe(1);
     const text = textOf(container);
     expect(text).not.toContain('is available');
+    expect(text).not.toContain('Update ready');
     expect(text).not.toContain('Could not check for updates');
     expect(text).not.toContain('ran into a problem');
   });
@@ -98,5 +103,6 @@ describe('the update check at start', () => {
     await start('newer', '0');
     expect(updater.checks).toBe(0);
     expect(textOf(container)).not.toContain('is available');
+    expect(textOf(container)).not.toContain('Update ready');
   });
 });
