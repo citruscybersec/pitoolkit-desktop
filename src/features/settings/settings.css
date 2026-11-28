@@ -52,3 +52,18 @@
 .settings-sections .switch + .switch {
   border-top: 1px solid var(--border);
 }
+
+.settings-licence h2 {
+  font-size: 1rem;
+  margin: 1rem 0 0.25rem;
+}
+
+.settings-licence-text {
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+  max-height: 20rem;
+  overflow: auto;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+}

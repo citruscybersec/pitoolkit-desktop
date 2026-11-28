@@ -8,6 +8,8 @@ PIToolkit fits itself to how you work.
 
 - A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
 - Sections you can switch off. In Settings, under Sections, turn off Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
+- A password for your records, if you want one. It is optional: without it, PIToolkit works exactly as before. Set it in Settings, under Password, or in the set-up guide. PIToolkit then asks for it each time it opens. It protects the records PIToolkit keeps on this PC and the backups it makes; it does not protect the files in case folders, the Word documents and spreadsheets PIToolkit makes, or anything while PIToolkit is open. When you set it you get a recovery key to print: it opens your records if you forget the password. If you lose both, nobody can open them.
+- A Licences page in Settings, under About.
 
 ### Changed
 

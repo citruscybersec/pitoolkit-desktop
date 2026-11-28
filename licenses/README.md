@@ -17,9 +17,10 @@ either version changes, update the table and replace the text with the one
 from the new version's source (`sqlcipher/LICENSE` in `libsqlite3-sys`,
 `openssl/LICENSE.txt` in `openssl-src`).
 
-## What the Licences page in the app must show
+## What the Licences page in the app shows
 
-A later "Licences" page, under Settings, About, must show at least:
+The Licences page (Settings, About, "Licences";
+`src/features/settings/LicencesScreen.tsx`) bundles these texts and must show at least:
 
 - **SQLCipher:** the name and version, "Copyright (c) 2008-2020 Zetetic LLC.
   All rights reserved.", and the whole of `SQLCipher.txt` (the three

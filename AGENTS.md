@@ -20,6 +20,10 @@ PIToolkit desktop is a free, open source Windows app for one private investigato
 | `src/test/` | Test helpers. |
 | `crates/casefiles/` | Rust file handling for case folders, with tests. |
 | `crates/dbfiles/` | Rust handling of the database file itself: checking a backup, restoring it, the start-up checks and copies, with tests. |
+| `crates/keyfile/` | The key file for the optional password: the records key wrapped by the password (Argon2id, AES-256-GCM), the recovery key, writing the file safely, with tests. |
+| `crates/protect/` | The steps of the optional password on the data folder: start-up, unlocking, turning it on and off, the recovery key, starting again, backups while protected, each tested failing and stopping part-way. |
+| `src/features/lock/` | The password screens; their contract with the shell is `src/lib/lock.ts`. |
+| `licenses/` | The licence texts the app must carry, shown on Settings › About › Licences. |
 | `src-tauri/` | The Tauri 2 app shell. |
 | `templates/` | The built-in Word templates and the script that builds them (`npm run templates`). Tags are listed in `docs/TEMPLATES.md`. |
 | `docs/` | How a release is made (`RELEASING.md`) and the tags the Word templates use (`TEMPLATES.md`). |

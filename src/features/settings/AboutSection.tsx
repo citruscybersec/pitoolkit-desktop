@@ -18,7 +18,12 @@ export function AboutSection() {
           </Link>
         </p>
         <p>Your records are kept on this computer. Case files are kept in each case&rsquo;s own folder.</p>
-        <p>PIToolkit desktop is free and open source software, released under the MIT license.</p>
+        <p>
+          PIToolkit desktop is free and open source software, released under the MIT license.{' '}
+          <Link to="/settings/licences" className="link">
+            Licences
+          </Link>
+        </p>
         <RunGuideAgain />
         <UpdateSettings />
       </Card>

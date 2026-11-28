@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 
 import type { FeatureModule } from '../../shared/feature';
+import { LicencesScreen } from './LicencesScreen';
 import { SettingsScreen } from './SettingsScreen';
 import './settings.css';
 
@@ -16,5 +17,8 @@ export { loadBackupSettings, loadBusiness, loadDefaults, saveCaseFolderLocation 
 export const feature: FeatureModule = {
   id: 'settings',
   nav: [{ label: 'Settings', path: '/settings', order: 90 }],
-  routes: [{ path: '/settings', render: () => createElement(SettingsScreen) }],
+  routes: [
+    { path: '/settings', render: () => createElement(SettingsScreen) },
+    { path: '/settings/licences', render: () => createElement(LicencesScreen) },
+  ],
 };
