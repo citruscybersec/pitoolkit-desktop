@@ -26,9 +26,13 @@ This version is about looking after your records over time: getting them back fr
 - Add a session's time to billing in one step: "Add as time…" on a session fills in the date, the length and a description for you to check.
 - When you create a proof of service or a record of attempts, you can leave out the notes on each attempt.
 - Less typing: a new service job starts with the case's due date and offers the people on the case as the recipient; a client update starts with the case's client; New case and Add an existing case have a Summary box.
+- A status area at the bottom left shows whether PIToolkit can reach the folder your case folders are made in: green when it is connected, red when it is not. Your records keep working either way. A case whose own folder is offline says so in one line, with "Try again".
+- A new version now shows as "Update ready" at the bottom left, with a green dot, instead of a notice above every screen. Select it to see what changed and to update.
 
 ### Changed
 
+- A bigger window now shows more: lists and tables grow with the window, while forms and text keep a width that is easy to read.
+- Settings and warnings say less. Each one is a single line, with the detail behind "More".
 - Time, expenses and fees now say where they are in invoicing: "Not invoiced yet", on a draft, or invoiced. "Billable" still means the work can be charged.
 - Backups are made only when you press "Back up now". The app no longer makes a backup by itself when it opens. It still warns you when your last backup is more than 7 days old.
 

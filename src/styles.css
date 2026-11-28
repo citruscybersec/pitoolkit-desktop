@@ -254,7 +254,7 @@ textarea {
   max-width: 1040px;
 }
 
-.main :is(.form, .callout, .empty, .card-padded) {
+.main :is(.form, .callout, .card-padded) {
   max-width: 1040px;
 }
 
@@ -263,14 +263,15 @@ textarea {
    `col-fit` (a date, a status, a button) and every number column stays as
    narrow as its contents. */
 @media (min-width: 1345px) {
-  /* About 75 characters a line (50ch is narrower than that many
-     letters of this font), so text stays easy to read in a wide window. */
-  .main :is(p, .hint, .meta, .callout-body > *, .callout li, .whatsnew-group li) {
-    max-width: 50ch;
+  /* About 95 characters a line (a `ch` is wider than the average letter of
+     this font), so text stays easy to read in a wide window. `:where` keeps
+     the rule weak, so the exception below and any feature's own width win. */
+  .main :where(p, .hint, .meta, .callout-body > *, .callout li, .whatsnew-group li) {
+    max-width: 66ch;
   }
 
   /* The line under a screen's title is a heading detail, not running text. */
-  .page-header .meta {
+  .main :where(.page-header .meta) {
     max-width: none;
   }
 
