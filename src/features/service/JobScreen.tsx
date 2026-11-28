@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
+import { useSectionOn } from '../../lib/sections';
 import { INVESTIGATOR_NAME, LICENSE_NUMBER, getSetting } from '../../lib/settings';
 import { getCase, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
@@ -76,7 +77,12 @@ export function JobScreen({ jobId }: { jobId: string }) {
   const [closeMode, setCloseMode] = useState<'not_served' | 'cancelled' | null>(null);
   const [confirmReopen, setConfirmReopen] = useState(false);
   // Whether the notes on each attempt go into the summary and the Word document. Chosen each time; never stored.
-  const [includeNotes, setIncludeNotes] = useState(true);
+  const [chosenNotes, setIncludeNotes] = useState(true);
+  // The Word document is Documents' and the fee is Billing's; each shows only while its section is on.
+  const documents = useSectionOn('documents');
+  const billing = useSectionOn('billing');
+  // The choice to leave attempt notes out is made beside the Word document, so without it they are in.
+  const includeNotes = chosenNotes || !documents;
 
   const load = useCallback(async () => {
     if (id === null) {
@@ -252,15 +258,19 @@ export function JobScreen({ jobId }: { jobId: string }) {
         <span className="muted">Not set</span>
       ),
     ],
-    [
-      'Flat fee',
-      <span key="f" className="service-inline">
-        {formatMoney(job.feeCents)}
-        {job.invoiceId !== null && (
-          <Badge tone="success">{job.invoiceNumber ? `On invoice ${job.invoiceNumber}` : 'On an invoice'}</Badge>
-        )}
-      </span>,
-    ],
+    ...(billing
+      ? ([
+          [
+            'Flat fee',
+            <span key="f" className="service-inline">
+              {formatMoney(job.feeCents)}
+              {job.invoiceId !== null && (
+                <Badge tone="success">{job.invoiceNumber ? `On invoice ${job.invoiceNumber}` : 'On an invoice'}</Badge>
+              )}
+            </span>,
+          ],
+        ] as [string, ReactNode][])
+      : []),
     ['Instructions from the client', <Typed key="i" value={job.instructions} empty="None" />],
   ];
 
@@ -443,13 +453,15 @@ export function JobScreen({ jobId }: { jobId: string }) {
         )}
       </div>
 
-      <ProofOfServiceDocument
-        jobId={job.id}
-        refreshKey={loaded}
-        hideSummaryFacts
-        includeNotes={includeNotes}
-        onIncludeNotesChange={setIncludeNotes}
-      />
+      {documents && (
+        <ProofOfServiceDocument
+          jobId={job.id}
+          refreshKey={loaded}
+          hideSummaryFacts
+          includeNotes={includeNotes}
+          onIncludeNotesChange={setIncludeNotes}
+        />
+      )}
 
       <JobDialog
         open={editingJob}
