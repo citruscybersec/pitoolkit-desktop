@@ -11,22 +11,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, formatMoney, todayIso } from '../../lib/format';
 import { ContactPicker } from '../../shared/ContactPicker';
 import { InvoiceDocument } from '../documents';
-import {
-  Button,
-  Callout,
-  Card,
-  ConfirmDialog,
-  DateInput,
-  Dialog,
-  EmptyState,
-  Field,
-  FieldRow,
-  MoneyInput,
-  PageHeader,
-  Table,
-  TextArea,
-  TextInput,
-} from '../../ui';
+import { Button, Callout, Card, ConfirmDialog, DateInput, Dialog, EmptyState, Field, FieldRow, MoneyInput, More, PageHeader, Table, TextArea, TextInput } from '../../ui';
 import { MAX_AMOUNT_CENTS } from './amounts';
 import { ItemPickerDialog } from './ItemPickerDialog';
 import { timeWorking } from './invoiceText';
@@ -317,20 +302,32 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
       {!draft && (
         <Callout tone="info">
           <p>
-            {voided
-              ? `This invoice was voided${invoice.voidedAt ? ` on ${formatDateTime(invoice.voidedAt)}` : ''}. It is kept as a record and cannot be changed, sent or paid. “Copy as text” still gives the invoice exactly as it was sent.`
-              : invoice.status === 'paid'
-                ? 'This invoice has been paid. It and its items are locked and cannot be changed. “Copy as text” gives the invoice exactly as it was sent.'
-                : 'This invoice has been sent, so it and its items are locked and cannot be changed. “Copy as text” gives the invoice exactly as it was sent.'}
+            {voided ? (
+              <>
+                This invoice was voided{invoice.voidedAt ? ` on ${formatDateTime(invoice.voidedAt)}` : ''} and cannot be
+                changed, sent or paid.
+                <More>It is kept as a record. “Copy as text” still gives the invoice exactly as it was sent.</More>
+              </>
+            ) : (
+              <>
+                {invoice.status === 'paid'
+                  ? 'This invoice has been paid, so it and its items cannot be changed.'
+                  : 'This invoice has been sent, so it and its items cannot be changed.'}
+                <More>“Copy as text” gives the invoice exactly as it was sent.</More>
+              </>
+            )}
           </p>
         </Callout>
       )}
       {detail.itemsDisagree && (
         <Callout tone="warning">
           <p>
-            The items below now add up to {formatMoney(detail.itemsTotalCents)}, but this invoice was sent with a total of{' '}
-            {formatMoney(invoice.totalCents)}. Something on it was changed elsewhere afterwards, for example a service job’s
-            fee. The total sent is kept and is what this invoice shows and copies.
+            The items below now add up to {formatMoney(detail.itemsTotalCents)}, but this invoice was sent for{' '}
+            {formatMoney(invoice.totalCents)}. The total sent is kept.
+            <More>
+              Something on it was changed elsewhere afterwards, for example a service job’s fee. The total sent is what this
+              invoice shows and copies.
+            </More>
           </p>
         </Callout>
       )}
@@ -371,15 +368,14 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
       {voided && attachedCount > 0 && (
         <Callout tone="info" action={<Button onClick={() => setConfirming('release')}>Make these items available for a new invoice</Button>}>
           <p>
-            The time, expenses and service fees below are still on this voided invoice, so they will not be invoiced. If they
-            should go on a new invoice, make them available again.
+            The time, expenses and service fees below are still on this voided invoice, so they will not be invoiced.
           </p>
         </Callout>
       )}
       {voided && attachedCount === 0 && (
         <p className="hint">
-          This invoice’s time, expenses and service fees were made available for a new invoice on the case, so they are no longer listed
-          here. The invoice as it was sent is shown above.
+          This invoice’s time, expenses and service fees were made available for a new invoice on the case, so they are no
+          longer listed here.
         </p>
       )}
       <div className="billing-section">
@@ -431,9 +427,14 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
               <span className="billing-invoice-total-value numeric">{formatMoney(invoice.totalCents)}</span>
             </div>
             <p className="hint billing-total-hint">
-              {draft
-                ? 'Worked out from the items above every time. It is fixed when you mark the invoice as sent.'
-                : 'The total as sent. It was fixed when the invoice was marked as sent and never changes.'}
+              {draft ? (
+                <>
+                  Fixed when you mark the invoice as sent.
+                  <More>Until then it is worked out from the items above.</More>
+                </>
+              ) : (
+                'Fixed when the invoice was marked as sent. It never changes.'
+              )}
             </p>
           </>
         )}

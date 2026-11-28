@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatMoney, todayIso } from '../../lib/format';
-import { Button, Callout, Checkbox, DateInput, Dialog, Field, FieldRow, MoneyInput, TextInput } from '../../ui';
+import { Button, Callout, Checkbox, DateInput, Dialog, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
 import { MAX_AMOUNT_CENTS } from './amounts';
 import { createExpense, MAX_DESCRIPTION_LENGTH, updateExpense, type Expense } from './repo';
 
@@ -101,7 +101,12 @@ export function ExpenseDialog({ open, caseId, expense, onClose, onSaved }: Props
           hint={
             expense?.invoiceId !== null && expense?.invoiceId !== undefined
               ? `This expense is on draft invoice ${expense.invoiceNumber ?? ''}. Remove it from the invoice to mark it as not billable.`
-              : 'This cost can be charged to the client. It shows as “Not invoiced yet” until you put it on an invoice. Untick for costs you do not pass on.'
+              : (
+                  <>
+                    Untick for costs you do not pass on to the client.
+                    <More>A billable cost shows as “Not invoiced yet” until you put it on an invoice.</More>
+                  </>
+                )
           }
         />
       </form>

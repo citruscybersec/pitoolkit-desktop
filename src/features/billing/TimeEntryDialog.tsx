@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMinutes, formatMoney, todayIso } from '../../lib/format';
-import { Button, Callout, Checkbox, DateInput, Dialog, Field, FieldRow, MoneyInput, TextInput } from '../../ui';
+import { Button, Callout, Checkbox, DateInput, Dialog, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
 import { MAX_RATE_CENTS, timeAmountCents } from './amounts';
 import { DURATION_HINT, durationInputText, parseDuration } from './duration';
 import { createTimeEntry, listMatchingTimeEntries, MAX_DESCRIPTION_LENGTH, updateTimeEntry, type TimeEntry } from './repo';
@@ -151,7 +151,7 @@ export function TimeEntryDialog({ open, caseId, entry, defaultRateCents, onClose
           </Callout>
         )}
         {prefilled && matches.length === 0 && (
-          <p className="hint">Filled in for you. Check each box, and change anything that is not right, before you add the time.</p>
+          <p className="hint">Filled in for you. Check each box before you add the time.</p>
         )}
         <FieldRow>
           <Field label="Date" required error={dateError}>
@@ -179,7 +179,12 @@ export function TimeEntryDialog({ open, caseId, entry, defaultRateCents, onClose
           hint={
             entry?.invoiceId !== null && entry?.invoiceId !== undefined
               ? `This time is on draft invoice ${entry.invoiceNumber ?? ''}. Remove it from the invoice to mark it as not billable.`
-              : 'This time can be charged to the client. It shows as “Not invoiced yet” until you put it on an invoice. Untick for work you record but do not charge for.'
+              : (
+                  <>
+                    Untick for work you record but do not charge for.
+                    <More>Billable time shows as “Not invoiced yet” until you put it on an invoice.</More>
+                  </>
+                )
           }
         />
         <p className="billing-preview" aria-live="polite">
