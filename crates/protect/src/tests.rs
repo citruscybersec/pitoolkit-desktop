@@ -150,33 +150,50 @@ fn plain_titles(path: &Path) -> Vec<String> {
     titles
 }
 
-/// Case titles in encrypted records, through the pool the app uses. With
-/// `write`, one more case is added first, so the file has a log to finish.
+/// Case titles in encrypted records, through the pool the app uses.
 fn encrypted_titles(path: &Path, key: &RecordsKey, write: bool) -> Result<Vec<String>, String> {
+    assert!(!write, "use leave_log");
     let (path, key) = (path.to_path_buf(), key.duplicate());
     block(async move {
         let pool = dbfiles::open_records_pool(&path, &key, app_migrations()).await?;
-        if write {
-            // Converted records are in rollback-journal mode; the app's own
-            // new files are in log mode, which leaves a file beside them.
-            sqlx::query("PRAGMA journal_mode = WAL").execute(&pool).await.map_err(|e| e.to_string())?;
-            sqlx::query("INSERT INTO cases (title, folder_path) VALUES (?1, 'Z:\\Cases\\Example')")
-                .bind(TITLE)
-                .execute(&pool)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
         let rows = sqlx::query("SELECT title FROM cases ORDER BY id").fetch_all(&pool).await.map_err(|e| e.to_string());
-        // What a power cut leaves: the file and its log as they are while open.
-        let crashed = write.then(|| (fs::read(&path).unwrap(), fs::read(with_suffix(&path, "-wal")).unwrap()));
         pool.close().await;
-        if let Some((main, log)) = crashed {
-            let _ = fs::remove_file(with_suffix(&path, "-shm"));
-            fs::write(&path, main).unwrap();
-            fs::write(with_suffix(&path, "-wal"), log).unwrap();
-        }
         rows.map(|rows| rows.iter().map(|r| r.get::<String, _>(0)).collect())
     })
+}
+
+/// Leaves the encrypted records in `dir` as a power cut after a write
+/// would: one more case, still in the log beside the file. One connection,
+/// opened with the key read back through the password, closed in full
+/// before the file and its log as they were while open are put in place.
+fn leave_log(dir: &TempFolder, password: &str) {
+    let hex = show_recovery_key(&dir.0, password, DATE).unwrap().groups.join("");
+    let path = dir.join(DATABASE_FILE);
+    let owned = path.clone();
+    let (main, log) = block(async move {
+        let mut conn = SqliteConnectOptions::new()
+            .filename(&owned)
+            .pragma("key", format!("\"x'{hex}'\""))
+            .disable_statement_logging()
+            .connect()
+            .await
+            .unwrap();
+        // Converted records are in rollback-journal mode; the app's own new
+        // files are in log mode, which leaves a file beside them.
+        sqlx::query("PRAGMA journal_mode = WAL").execute(&mut conn).await.unwrap();
+        sqlx::query("PRAGMA wal_autocheckpoint = 0").execute(&mut conn).await.unwrap();
+        sqlx::query("INSERT INTO cases (title, folder_path) VALUES (?1, 'Z:\\Cases\\Example')")
+            .bind(TITLE)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        let crashed = (fs::read(&owned).unwrap(), fs::read(with_suffix(&owned, "-wal")).unwrap());
+        conn.close().await.unwrap();
+        crashed
+    });
+    let _ = fs::remove_file(with_suffix(&path, "-shm"));
+    fs::write(&path, main).unwrap();
+    fs::write(with_suffix(&path, "-wal"), log).unwrap();
 }
 
 fn three() -> Vec<String> {
@@ -424,7 +441,7 @@ fn turning_off_with_a_log_left_beside_the_records_is_finished_by_the_password() 
     let (dir, key) = protected_folder("off-log");
     turn_off(&dir.0, &schema(), &key).unwrap();
     // The app was cut off after a write: the encrypted log is beside the records.
-    encrypted_titles(&dir.join(DATABASE_FILE), &key, true).unwrap();
+    leave_log(&dir, PASSWORD);
     assert!(dbfiles::has_pending_side(&dir.join(DATABASE_FILE)));
     assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { .. }));
     let key = unlock(&dir.0, PASSWORD).unwrap();
@@ -566,7 +583,7 @@ const AGAIN_POINTS: [Point; 4] = [Point::AgainNoted, Point::AgainSidesMoved, Poi
 
 fn locked_with_log(label: &str) -> (TempFolder, RecordsKey) {
     let (dir, key) = protected_folder(label);
-    encrypted_titles(&dir.join(DATABASE_FILE), &key, true).unwrap();
+    leave_log(&dir, PASSWORD);
     assert!(dbfiles::has_pending_side(&dir.join(DATABASE_FILE)));
     (dir, key)
 }
@@ -597,7 +614,11 @@ fn starting_again_puts_everything_back_when_a_step_fails() {
         let (dir, _key) = locked_with_log("again-fail");
         let before = dir.snapshot();
         assert!(start_again_with(&dir.0, STAMP, &mut fail_at(point)).unwrap_err().contains("Nothing was changed"));
-        assert_eq!(dir.snapshot(), before, "{point:?}");
+        let after = dir.snapshot();
+        assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "{point:?}");
+        for (name, bytes) in &before {
+            assert!(after[name] == *bytes, "{point:?}: {name} changed");
+        }
     }
 }
 

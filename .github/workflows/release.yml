@@ -113,6 +113,11 @@ jobs:
       - name: Test the key file for encrypted records
         run: cargo test --release --manifest-path crates/keyfile/Cargo.toml --target-dir src-tauri/target -- --nocapture --test-threads 1
 
+      # The password's steps, each made to fail and to stop part-way. The
+      # same way again, so it reuses what the two steps above compiled.
+      - name: Test turning the password on and off, unlocking and starting again
+        run: cargo test --release --manifest-path crates/protect/Cargo.toml --target-dir src-tauri/target
+
       # LATER, needs the owner: code signing. When there is a certificate,
       # its settings and secrets are added to the build step below (see
       # docs/RELEASING.md, "Not done yet"). Until then Windows shows its
