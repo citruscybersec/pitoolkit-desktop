@@ -6,7 +6,7 @@ import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import { openFolder } from '../../lib/files';
 import { SUPPORT_EMAIL } from '../../lib/problemReport';
-import { Button, Callout, Card } from '../../ui';
+import { Button, Callout, Card, More } from '../../ui';
 import { ReportProblemButton } from './ReportProblem';
 import { SupportFileButton } from './SupportFile';
 import { logFolder } from './system';
@@ -31,9 +31,11 @@ export function SupportSection() {
       <h2 id="settings-support-heading">Support</h2>
       <Card className="support-card">
         <p>
-          If something goes wrong, PIToolkit can save a support file for whoever helps you with it. It describes your setup
-          and what the app did recently, without case titles, names, notes, or file and folder names. You see all of it
-          before it is saved, and PIToolkit never sends it anywhere.
+          A support file helps whoever fixes a problem. It leaves out case titles, names, notes, and file and folder names.
+          <More label="More about the support file">
+            It describes your setup and what the app did recently. You see all of it before it is saved, and PIToolkit
+            never sends it anywhere.
+          </More>
         </p>
         {problem !== null && (
           <Callout tone="warning">
@@ -41,8 +43,10 @@ export function SupportSection() {
           </Callout>
         )}
         <p>
-          To report a problem, choose Report a problem: you save the support file, then PIToolkit opens your email
-          program with a message to {SUPPORT_EMAIL}, and you attach the file. Reports are private.
+          Report a problem saves a support file and opens an email to {SUPPORT_EMAIL} for you to attach it.
+          <More label="More about reporting a problem">
+            Reports are private. Nothing is sent until you send the email from your own email program.
+          </More>
         </p>
         <div className="actions">
           <ReportProblemButton variant="primary" />
@@ -52,8 +56,10 @@ export function SupportSection() {
           </Button>
         </div>
         <p className="hint">
-          The log is kept on this computer only, in up to five files of 1 MB each; the oldest is deleted when a new one is
-          started.
+          The log stays on this computer.
+          <More label="More about the log">
+            It is kept in up to five files of 1 MB each; the oldest is deleted when a new one is started.
+          </More>
         </p>
       </Card>
     </section>
