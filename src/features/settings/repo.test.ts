@@ -144,6 +144,25 @@ describe('defaults', () => {
     await expect(saveDefaults(loaded.values, loaded)).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it('with Billing off, saves where new case folders go and leaves the hidden billing defaults exactly as they were', async () => {
+    await setSetting(INVOICE_NEXT_NUMBER, '1042');
+    const loaded = await loadDefaults();
+    // No rate or fee was ever set, which would stop a save with Billing on; the boxes are hidden, so it must not.
+    expect(loaded.values.hourlyRateCents).toBeNull();
+    const saved = await saveDefaults(
+      { ...loaded.values, parentFolder: 'Z:\\Cases', hourlyRateCents: 999, invoicePrefix: 'X-', invoiceNext: 'abc' },
+      loaded,
+      { billing: false },
+    );
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+    expect(await getSetting(DEFAULT_SERVICE_FEE_CENTS)).toBeNull();
+    expect(await getSetting(INVOICE_PREFIX)).toBeNull();
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBe('1042');
+    expect(saved.values.hourlyRateCents).toBeNull();
+    expect(validateDefaults({ ...goodDefaults, hourlyRateCents: null, invoiceNext: 'abc' }, 1042, { billing: false })).toEqual({});
+  });
+
   it('rejects a blank invoice number once one exists, but accepts blank when none was ever set', () => {
     expect(validateDefaults({ ...goodDefaults, invoiceNext: '' }, 1042).invoiceNext).toBeDefined();
     expect(validateDefaults({ ...goodDefaults, invoiceNext: '' }, null).invoiceNext).toBeUndefined();

@@ -82,8 +82,14 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * `loadedInvoiceNext` is the number that was on screen when the screen
  * opened; an empty box is only acceptable if there was none then.
  */
-export function validateDefaults(values: DefaultsValues, loadedInvoiceNext: number | null): Problems<DefaultsValues> {
+/** With `billing` false (the Billing section is off, so its boxes are hidden), only what is shown is checked. */
+export function validateDefaults(
+  values: DefaultsValues,
+  loadedInvoiceNext: number | null,
+  { billing = true }: { billing?: boolean } = {},
+): Problems<DefaultsValues> {
   const problems: Problems<DefaultsValues> = {};
+  if (!billing) return problems;
   const rate = checkAmount(values.hourlyRateCents, 'an hourly rate');
   if (rate) problems.hourlyRateCents = rate;
   const fee = checkAmount(values.serviceFeeCents, 'a service fee');
