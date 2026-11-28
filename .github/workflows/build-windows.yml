@@ -32,6 +32,7 @@ jobs:
             crates/casefiles -> target
             crates/dbfiles -> target
             crates/dbfiles -> target
+            crates/keyfile -> target
 
       - name: Install screen dependencies
         run: npm ci
@@ -47,6 +48,9 @@ jobs:
 
       - name: Test checking backups, restoring and the start-up checks
         run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+
+      - name: Test the key file for encrypted records
+        run: cargo test --manifest-path crates/keyfile/Cargo.toml -- --nocapture --test-threads 1
 
       # No update files here: "createUpdaterArtifacts" is off in
       # tauri.conf.json, so this build needs no signing key. Only the release

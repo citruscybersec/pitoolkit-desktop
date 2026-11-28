@@ -75,6 +75,7 @@ jobs:
             crates/casefiles -> target
             crates/dbfiles -> target
             crates/dbfiles -> target
+            crates/keyfile -> target
 
       - name: Install screen dependencies
         run: npm ci
@@ -90,6 +91,9 @@ jobs:
 
       - name: Test checking backups, restoring and the start-up checks
         run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+
+      - name: Test the key file for encrypted records
+        run: cargo test --manifest-path crates/keyfile/Cargo.toml -- --nocapture --test-threads 1
 
       # LATER, needs the owner: code signing. When there is a certificate,
       # its settings and secrets are added to the build step below (see
