@@ -6,13 +6,12 @@ PIToolkit is for a solo private investigator on one Windows computer. This is wh
 
 - A trial with a working investigator, and fixes from it.
 - The investigator's own Word templates, and the declaration wording courts require on a proof of service.
-- A proper app icon, a user guide, and a tightened content security policy.
+- A user guide, and a tightened content security policy.
 - A decision on code signing, which removes the Windows warning when the setup file is run.
 
 ## Next
 
 - A first-run setup guide: your details, where case folders and backups go.
-- A status line that shows whether the case folders and the backup folder can be reached.
 - Optional password and encryption of the records, in a standard format that can be opened without PIToolkit.
 - Hardware security keys.
 
