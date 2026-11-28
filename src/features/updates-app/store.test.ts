@@ -67,7 +67,7 @@ describe('the check at start', () => {
     await store.startCheck();
     expect(calls.checks).toBe(1);
     expect(store.getState()).toEqual({ phase: 'available', update: NEWER, hidden: false });
-    expect(statusRow(store.getState())).toEqual({ label: 'Update ready', tone: 'green' });
+    expect(statusRow(store.getState())).toEqual({ label: 'Update available', tone: 'green' });
   });
 
   it('runs once, however often it is asked', async () => {
@@ -172,7 +172,7 @@ describe('"Later"', () => {
     await store.startCheck();
     store.later();
     expect(store.getState()).toMatchObject({ phase: 'available', hidden: true });
-    expect(statusRow(store.getState())).toEqual({ label: 'Update ready', tone: 'green' });
+    expect(statusRow(store.getState())).toEqual({ label: 'Update available', tone: 'green' });
     expect(sessionLogLines().some((line) => line.includes('Update put off'))).toBe(true);
     store.show();
     expect(store.getState()).toMatchObject({ phase: 'available', hidden: false });
@@ -196,7 +196,7 @@ describe('the sidebar row', () => {
     expect(statusRow({ phase: 'checking', manual: true })).toBeNull();
     expect(statusRow({ phase: 'current', manual: true })).toBeNull();
     expect(statusRow({ phase: 'check-failed', problem: 'offline', message: '' })).toBeNull();
-    expect(statusRow({ phase: 'available', update: NEWER, hidden: true })).toEqual({ label: 'Update ready', tone: 'green' });
+    expect(statusRow({ phase: 'available', update: NEWER, hidden: true })).toEqual({ label: 'Update available', tone: 'green' });
     expect(progress(40, 100)).toEqual({ label: 'Downloading update… 40%', tone: 'green' });
     expect(progress(40, null)).toEqual({ label: 'Downloading update…', tone: 'green' });
     expect(statusRow({ phase: 'ready', update: NEWER, hidden: true })).toEqual({ label: 'Update downloaded', tone: 'green' });

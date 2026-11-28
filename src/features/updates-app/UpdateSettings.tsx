@@ -22,7 +22,7 @@ function statusText(state: UpdateState): string | null {
     case 'available':
       return state.hidden
         ? `Version ${state.update.version} is available. You chose to update later.`
-        : `Version ${state.update.version} is available. Choose “Update ready” at the bottom left.`;
+        : `Version ${state.update.version} is available. Choose “Update available” at the bottom left.`;
     case 'downloading':
       return `Downloading version ${state.update.version}.`;
     case 'ready':

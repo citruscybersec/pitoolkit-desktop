@@ -6,8 +6,9 @@
 // reads a copy of it; confirming copies it into the app's data folder; the
 // swap itself happens at the next start, before the database is opened.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
+import { Link } from '../../app/router';
 import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../../lib/files';
 import { formatBytes, formatTimestamp } from '../../lib/format';
 import { Button, Callout, Checkbox, Dialog, EmptyState, More, Table } from '../../ui';
+import { MOVING_GUIDE_PATH } from './CaseFoldersSection';
 import { versionInWords } from './startup';
 
 /** `pitoolkit-before-restore-20261127-140507.db` → that local time in milliseconds, or 0. */
@@ -37,8 +39,8 @@ export function keptAtMs(fileName: string): number {
 /** How long to wait for the restart before saying it did not happen. */
 export const RESTART_WAIT_MS = 10_000;
 
-/** "Restore from a backup…": choose a file, check it, then confirm. */
-export function RestoreFromBackup({ onStaged }: { onStaged?: () => void } = {}) {
+/** "Restore from a backup…": choose a file, check it, then confirm. `aside` sits beside the button. */
+export function RestoreFromBackup({ onStaged, aside }: { onStaged?: () => void; aside?: ReactNode } = {}) {
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [info, setInfo] = useState<DatabaseInfo | null>(null);
@@ -63,6 +65,7 @@ export function RestoreFromBackup({ onStaged }: { onStaged?: () => void } = {}) 
         <Button onClick={() => void choose()} busy={checking} busyLabel="Checking the backup…">
           Restore from a backup…
         </Button>
+        {aside}
       </div>
       {problem !== null && (
         <Callout tone="warning">
@@ -503,7 +506,14 @@ export function RestoreControls() {
         </p>
       </div>
       <PendingRestore refreshKey={staged} />
-      <RestoreFromBackup onStaged={onStaged} />
+      <RestoreFromBackup
+        onStaged={onStaged}
+        aside={
+          <Link to={MOVING_GUIDE_PATH} className="link">
+            Moving to a new computer?
+          </Link>
+        }
+      />
       <KeptDatabases onStaged={onStaged} />
     </>
   );
