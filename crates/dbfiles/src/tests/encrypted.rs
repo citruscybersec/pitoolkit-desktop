@@ -262,3 +262,100 @@ fn turning_encryption_on_and_off_copies_every_record_with_sqlcipher_export() {
     assert_eq!((info.schema_version, info.cases, info.contacts, info.invoices), (schema.latest(), 4, 1, 1));
 }
 
+
+/// The key of the files in `tests/fixtures/`. Made up and public, like the
+/// files themselves, which hold only fictional records.
+const FIXTURE_KEY: [u8; 32] = *b"example.com fixture key, public!";
+const FIXTURE_TITLES: [&str; 3] =
+    ["Example Holdings surveillance", "Northwind Traders background check", "Contoso service of process"];
+
+fn fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// Every encrypted fixture: `encrypted-<crypto library>.db`, one written by
+/// each crypto library SQLCipher has been built with here.
+fn fixtures() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(fixture_dir())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("encrypted-")))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Opens `path` with `key`, read only, and returns SQLCipher's crypto
+/// library and the case titles in the file.
+fn read_fixture(path: &Path, key: [u8; 32]) -> std::result::Result<(String, Vec<String>), String> {
+    let path = path.to_path_buf();
+    block(async move {
+        let options = SqliteConnectOptions::new().filename(&path).read_only(true).disable_statement_logging();
+        let mut conn =
+            check::connect_keyed(options, Some(&RecordsKey::from_bytes(key).pragma_value())).await.map_err(|e| e.to_string())?;
+        let result = async {
+            // Every page's HMAC: no answer means all are good.
+            let problems: Vec<String> = sqlx::query_scalar("PRAGMA cipher_integrity_check").fetch_all(&mut conn).await?;
+            if !problems.is_empty() {
+                return Err(sqlx::Error::Protocol(format!("cipher_integrity_check: {problems:?}")));
+            }
+            let provider: String = sqlx::query_scalar("PRAGMA cipher_provider").fetch_one(&mut conn).await?;
+            let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM cases ORDER BY id").fetch_all(&mut conn).await?;
+            Ok::<_, sqlx::Error>((provider, titles))
+        }
+        .await
+        .map_err(|e| e.to_string());
+        let _ = conn.close().await;
+        result
+    })
+}
+
+#[test]
+fn files_written_by_either_crypto_library_open_with_the_other() {
+    let found = fixtures();
+    let names: Vec<String> = found.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert!(names.contains(&"encrypted-openssl.db".to_string()), "fixtures: {names:?}");
+    for fixture in &found {
+        // A copy, so nothing can change the fixture itself.
+        let dir = TempFolder::new("enc-fixture");
+        let copy = dir.join("fixture.db");
+        fs::copy(fixture, &copy).unwrap();
+        let bytes = fs::read(&copy).unwrap();
+        assert!(!bytes.starts_with(b"SQLite format 3\0"));
+        assert!(!contains(&bytes, FIXTURE_TITLES[0].as_bytes()) && !contains(&bytes, &FIXTURE_KEY));
+
+        let (_, titles) = read_fixture(&copy, FIXTURE_KEY).unwrap_or_else(|e| panic!("{}: {e}", fixture.display()));
+        assert_eq!(titles, FIXTURE_TITLES, "{}", fixture.display());
+        assert!(read_fixture(&copy, [0x5a; 32]).is_err(), "{} opened with a wrong key", fixture.display());
+        assert!(read_without_key(&copy).is_err());
+        assert_eq!(fs::read(&copy).unwrap(), bytes, "reading {} changed it", fixture.display());
+    }
+}
+
+/// Writes `tests/fixtures/encrypted-<crypto library>.db` with this build.
+/// Run by hand, once per crypto library:
+/// `cargo test --features encryption -- --ignored write_encrypted_fixture`.
+#[test]
+#[ignore = "writes into the source tree; run by hand to add a fixture"]
+fn write_encrypted_fixture() {
+    let dir = TempFolder::new("enc-fixture-write");
+    let path = dir.join("fixture.db");
+    let written = path.clone();
+    let provider = block(async move {
+        let options = SqliteConnectOptions::new()
+            .filename(&written)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Delete)
+            .disable_statement_logging();
+        let mut conn = check::connect_keyed(options, Some(&RecordsKey::from_bytes(FIXTURE_KEY).pragma_value())).await.unwrap();
+        sqlx::query("CREATE TABLE cases (id INTEGER PRIMARY KEY, title TEXT NOT NULL)").execute(&mut conn).await.unwrap();
+        for title in FIXTURE_TITLES {
+            sqlx::query("INSERT INTO cases (title) VALUES (?1)").bind(title).execute(&mut conn).await.unwrap();
+        }
+        let provider: String = sqlx::query_scalar("PRAGMA cipher_provider").fetch_one(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        provider
+    });
+    assert_eq!(dir.names(), vec!["fixture.db".to_string()]);
+    fs::copy(&path, fixture_dir().join(format!("encrypted-{provider}.db"))).unwrap();
+}
