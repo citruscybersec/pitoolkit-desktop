@@ -48,6 +48,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: node scripts/check-release-tag.mjs "$TAG"
 
+      # A full release must carry a saved records file at its schema level,
+      # so the next version's upgrade from it is tested
+      # (src/lib/saved-records.test.ts). Test versions may be tagged before
+      # the file is saved.
+      - name: Check there is a saved records file for this schema
+        if: steps.tag.outputs.prerelease != 'true'
+        run: node scripts/check-saved-records.mjs
+
       # Also before the build: the update files must be signed with the
       # owner's key. Fails while tauri.conf.json still has the placeholder
       # public key or a secret is missing, and names what to fix.

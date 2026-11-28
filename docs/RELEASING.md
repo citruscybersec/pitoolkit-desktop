@@ -68,6 +68,20 @@ If you would rather not use the command line for the tag, do every step up to an
 
 Publishing creates the tag, which starts the release workflow. The workflow finds the release you just made, attaches the setup file to it and fills in the title and notes. The release shows no setup file until the workflow finishes, about ten minutes later.
 
+## Before a release that added a migration
+
+Every real release carries a saved records file: a real records database as that version writes it, in `src/test/fixtures/records/`, named for its schema level (`records-0010.db`, with `records-0010.json` beside it saying what it holds). The tests open every saved file with the newer code and check that nothing was lost (`src/lib/saved-records.test.ts`, and `crates/dbfiles/tests/saved_records.rs` for the start-up check), so the upgrade the investigator's computer will make is tested before they get it.
+
+If the release adds a file to `migrations/`, save one before you tag:
+
+```bash
+npm run fixture:records
+git add src/test/fixtures/records
+git commit -m "Saved records file for schema level 11"
+```
+
+Commit the two files. Never change or remake a saved file afterwards: the script refuses to replace one. The release workflow stops a real release, before building, if the file for its schema level is missing ("Check there is a saved records file for this schema"); test releases are not stopped.
+
 ## Put out a real release
 
 The same steps, with the plain version and tag:
