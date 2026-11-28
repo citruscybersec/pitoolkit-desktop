@@ -98,8 +98,10 @@ describe('Settings › About › Updates', () => {
     const page = settings({ phase: 'idle' });
     expect(page).toContain('Check for updates');
     expect(page).toContain('Check for updates when PIToolkit starts');
-    expect(page).toContain('asks GitHub, where its updates are published, for a small file that says what the newest version is');
-    expect(page).toContain('Nothing about you, your records or your computer is sent');
-    expect(page).toContain('never installed by themselves');
+    expect(page).toContain('Asks GitHub for the newest version number.');
+    expect(page).toContain('Nothing about you or your records is sent.');
+    // The detail is behind More, but still on the page.
+    expect(page).toContain('this computer’s internet address');
+    expect(page).toContain('never installed until you choose');
   });
 });

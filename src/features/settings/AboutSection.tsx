@@ -13,9 +13,7 @@ export function AboutSection() {
             See what&rsquo;s new in each version
           </Link>
         </p>
-        <p>
-          Your records are kept in a database on this computer. Case files are kept in each case&rsquo;s own folder.
-        </p>
+        <p>Your records are kept on this computer. Case files are kept in each case&rsquo;s own folder.</p>
         <p>PIToolkit desktop is free and open source software, released under the MIT license.</p>
         <UpdateSettings />
       </Card>

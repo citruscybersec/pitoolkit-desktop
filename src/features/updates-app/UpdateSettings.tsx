@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 
 import { errorMessage } from '../../lib/errors';
-import { Button, Callout, Checkbox } from '../../ui';
+import { Button, Callout, Checkbox, More } from '../../ui';
 import { checkFailureText } from './logic';
 import { getCheckAtStart, setCheckAtStart } from './repo';
 import { updates, useUpdateState, type UpdateState, type UpdateStore } from './store';
@@ -22,9 +22,9 @@ function statusText(state: UpdateState): string | null {
     case 'available':
       return state.hidden
         ? `Version ${state.update.version} is available. You chose to update later.`
-        : `Version ${state.update.version} is available. The notice at the top of the screen has what changed and the button to update.`;
+        : `Version ${state.update.version} is available. See the notice at the top of the screen.`;
     case 'downloading':
-      return `Downloading version ${state.update.version}. The notice at the top of the screen shows how far it has got.`;
+      return `Downloading version ${state.update.version}. See the notice at the top of the screen.`;
     case 'ready':
       return `Version ${state.update.version} is downloaded and ready to install.`;
     case 'installing':
@@ -104,14 +104,23 @@ export function UpdateSettings({ store = updates }: { store?: UpdateStore }) {
         checked={atStart ?? true}
         disabled={atStart === null || saving}
         onChange={(on) => void changeAtStart(on)}
-        hint="To check, PIToolkit asks GitHub, where its updates are published, for a small file that says what the newest version is. Nothing about you, your records or your computer is sent, beyond what any web request carries (this computer’s internet address). With this turned off, PIToolkit only contacts the internet when you choose Check for updates."
+        hint={
+          <>
+            Asks GitHub for the newest version number. Nothing about you or your records is sent.
+            <More label="More about checking for updates">
+              GitHub is where PIToolkit&rsquo;s updates are published. Like any web request, the check carries this
+              computer&rsquo;s internet address. With this turned off, PIToolkit only goes online when you choose Check
+              for updates.
+            </More>
+          </>
+        }
       />
       {problem !== null && (
         <Callout tone="warning">
           <p>{problem}</p>
         </Callout>
       )}
-      <p className="hint">Updates are never installed by themselves: PIToolkit tells you about a new version, and you choose when.</p>
+      <p className="hint">Updates are never installed until you choose to.</p>
     </div>
   );
 }
