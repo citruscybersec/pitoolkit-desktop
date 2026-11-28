@@ -1,0 +1,592 @@
+// The optional password that protects the records on this PC: the only way
+// the screens reach it.
+//
+// Inside the installed app each call goes to the shell. In a browser (preview
+// and tests) everything is simulated in memory, so the screens can be seen
+// and judged without the app.
+//
+// If the shell does not answer `lock_state` (a build without password
+// protection), protection is "not available": the screens for it are not
+// shown and start-up is exactly as it was before. No answer is never taken
+// to mean "unlocked".
+//
+// Secrets: nothing typed as a password and no part of a recovery key is ever
+// logged, put in an error message, put in the address, or stored by the
+// browser. Only fixed words are logged ("unlocked", "wrong password").
+
+import { invoke } from '@tauri-apps/api/core';
+
+import { insideApp, isTest } from './env';
+import { errorMessage } from './errors';
+import { addPreviewKeptDatabase, restartApp } from './files';
+import { log } from './log';
+
+// ---------------------------------------------------------------------------
+// The contract.
+
+/** The fewest characters a password may have. There is no other rule. */
+export const MIN_PASSWORD_LENGTH = 10;
+
+/** The state of the key file kept beside the records. */
+export type KeyFileState = 'ok' | 'missing' | 'damaged' | 'newer';
+
+export type LockStatus =
+  /** The shell does not answer: this build has no password protection. */
+  | { state: 'not-available' }
+  | {
+      state: 'off' | 'locked' | 'unlocked';
+      /** The recovery key's ID, `F35F-A2ED-BC3B-8D60`, when protection is on. */
+      keyId?: string;
+      /** When protection is on. */
+      keyFile?: KeyFileState;
+      /**
+       * At this start (the restart after the change): protection was turned
+       * on or off, or the locked records were set aside to start again.
+       */
+      justSwitched?: JustSwitched;
+    };
+
+export type JustSwitched = 'on' | 'off' | 'started-again';
+
+/** The recovery key, as it is shown once and printed. */
+export interface RecoveryKey {
+  /** 16 groups of 4 characters, 0–9 and A–F. */
+  groups: string[];
+  /** As the key file writes it, four groups: `F35F-A2ED-BC3B-8D60`. Shown in full. */
+  keyId: string;
+  /** `YYYY-MM-DD`, the day it was made. */
+  date: string;
+}
+
+export type PasswordProblem = 'too-short';
+export type LockResult<Problem extends string> = { ok: true } | { ok: false; problem: Problem };
+
+/** A password's problem, or `null`. Checked as the PI types, and again by the shell. */
+export function passwordProblem(password: string): PasswordProblem | null {
+  return [...password].length < MIN_PASSWORD_LENGTH ? 'too-short' : null;
+}
+
+/**
+ * Where protection stands. Never rejects: no answer, or an answer that cannot
+ * be read, is `not-available`.
+ */
+export async function lockState(): Promise<LockStatus> {
+  let status: LockStatus;
+  try {
+    status = insideApp ? readStatus(await withTimeout(invoke<unknown>('lock_state'), STATE_WAIT_MS)) : preview.state();
+  } catch {
+    status = { state: 'not-available' };
+  }
+  remember(status);
+  log.info('Password protection checked', {
+    state: status.state,
+    keyFile: status.state === 'not-available' ? undefined : status.keyFile,
+    justSwitched: status.state === 'not-available' ? undefined : status.justSwitched,
+  });
+  return status;
+}
+
+/** Opens the records with the password. `wrong-password` also covers a damaged key file: no more is known. */
+export function unlock(password: string): Promise<LockResult<'wrong-password'>> {
+  return run('unlock', [password], ['wrong-password'], () =>
+    insideApp ? invoke('unlock_records', { password }) : preview.unlock(password),
+  );
+}
+
+/** Opens the records with the recovery key (64 characters, 0–9 and A–F) and sets a new password. */
+export function unlockWithRecoveryKey(
+  recoveryKey: string,
+  newPassword: string,
+): Promise<LockResult<'not-a-recovery-key' | 'not-for-these-records' | 'password-too-short'>> {
+  return run('unlockWithRecoveryKey', [recoveryKey, newPassword], ['not-a-recovery-key', 'not-for-these-records', 'password-too-short'], () =>
+    insideApp
+      ? invoke('unlock_with_recovery_key', { recoveryKey, newPassword })
+      : preview.unlockWithRecoveryKey(recoveryKey, newPassword),
+  );
+}
+
+/** Makes the recovery key for a new password. Nothing on disk changes yet. */
+export async function startProtecting(password: string): Promise<LockResult<'password-too-short'> & { key?: RecoveryKey }> {
+  try {
+    const answer = insideApp ? await invoke<unknown>('start_protecting', { password }) : await preview.startProtecting(password);
+    const result = readResult(answer, ['password-too-short']);
+    if (!result.ok) {
+      log.info('Starting protection refused', { problem: result.problem });
+      return result;
+    }
+    const key = readKey((answer as { key?: unknown }).key);
+    log.info('Recovery key made; nothing changed yet');
+    return { ok: true, key };
+  } catch (error) {
+    throw failure('startProtecting', error, [password]);
+  }
+}
+
+/**
+ * The PI typed back the last two groups: protects the records. On `ok` the
+ * protected copy is ready and the app must restart (`restartToSwitch`) to put
+ * it in place. On a failure the records are as they were.
+ */
+export function finishProtecting(lastTwoGroups: string): Promise<LockResult<'groups-do-not-match'>> {
+  return run('finishProtecting', [lastTwoGroups], ['groups-do-not-match'], () =>
+    insideApp ? invoke('finish_protecting', { lastTwoGroups }) : preview.finishProtecting(lastTwoGroups),
+  );
+}
+
+/** Forgets a recovery key made by `startProtecting`. Nothing on disk had changed. */
+export async function cancelProtecting(): Promise<void> {
+  try {
+    if (insideApp) await invoke('cancel_protecting');
+    else preview.cancelProtecting();
+    log.info('Turning on protection cancelled');
+  } catch (error) {
+    throw failure('cancelProtecting', error, []);
+  }
+}
+
+export function changePassword(oldPassword: string, newPassword: string): Promise<LockResult<'wrong-password' | 'password-too-short'>> {
+  return run('changePassword', [oldPassword, newPassword], ['wrong-password', 'password-too-short'], () =>
+    insideApp ? invoke('change_password', { oldPassword, newPassword }) : preview.changePassword(oldPassword, newPassword),
+  );
+}
+
+/** The recovery key again, for a lost sheet. Asks for the password. */
+export async function showRecoveryKey(password: string): Promise<LockResult<'wrong-password'> & { key?: RecoveryKey }> {
+  try {
+    const answer = insideApp ? await invoke<unknown>('show_recovery_key', { password }) : await preview.showRecoveryKey(password);
+    const result = readResult(answer, ['wrong-password']);
+    if (!result.ok) {
+      log.info('Showing the recovery key refused', { problem: result.problem });
+      return result;
+    }
+    log.info('Recovery key shown again');
+    return { ok: true, key: readKey((answer as { key?: unknown }).key) };
+  } catch (error) {
+    throw failure('showRecoveryKey', error, [password]);
+  }
+}
+
+/** Makes an unprotected copy ready. On `ok` the app must restart (`restartToSwitch`) to put it in place. */
+export function stopProtecting(password: string): Promise<LockResult<'wrong-password'>> {
+  return run('stopProtecting', [password], ['wrong-password'], () =>
+    insideApp ? invoke('stop_protecting', { password }) : preview.stopProtecting(password),
+  );
+}
+
+/** Whether the unprotected copy from before protection was turned on is still kept. */
+export async function unprotectedCopy(): Promise<{ kept: boolean }> {
+  try {
+    const answer = insideApp ? await invoke<unknown>('unprotected_copy') : preview.unprotectedCopy();
+    return { kept: typeof answer === 'object' && answer !== null && (answer as { kept?: unknown }).kept === true };
+  } catch (error) {
+    throw failure('unprotectedCopy', error, []);
+  }
+}
+
+/**
+ * Deletes the unprotected copy. The shell refuses (`records-not-open`) until
+ * the protected records have opened, so a copy is never deleted before the
+ * protected records are known to be good.
+ */
+export async function deleteUnprotectedCopy(): Promise<LockResult<'records-not-open'>> {
+  const result = await run('deleteUnprotectedCopy', [], ['records-not-open'], () =>
+    insideApp ? invoke('delete_unprotected_copy') : preview.deleteUnprotectedCopy(),
+  );
+  notify();
+  return result;
+}
+
+/**
+ * Both the password and the recovery key are lost: sets the locked records
+ * and their key file aside as kept files (nothing is deleted), so PIToolkit
+ * can restart with no records and no password. On `ok` the app must restart
+ * (`restartToSwitch`). On a failure nothing was changed.
+ */
+export function startAgain(): Promise<LockResult<never>> {
+  return run('startAgain', [], [], () => (insideApp ? invoke('start_again_without_records') : preview.startAgain()));
+}
+
+/**
+ * Restarts the app to finish turning protection on or off. Inside the app it
+ * closes and opens again; in preview the screens start again from the
+ * beginning, with what is in memory.
+ */
+export async function restartToSwitch(): Promise<void> {
+  if (insideApp) {
+    await restartApp();
+    return;
+  }
+  log.info('Restart requested');
+  preview.restart();
+  status = null;
+  restarts += 1;
+  notify();
+}
+
+// ---------------------------------------------------------------------------
+// The status for the screens: read once at start-up and after each change.
+
+let status: LockStatus | null = null;
+let restarts = 0;
+const listeners = new Set<() => void>();
+
+function remember(next: LockStatus) {
+  status = next;
+  notify();
+}
+
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+/** The last status read, or `null` before the first read. */
+export function currentLockStatus(): LockStatus | null {
+  return status;
+}
+
+/** How many times preview has restarted. The shell starts again when it changes. */
+export function restartCount(): number {
+  return restarts;
+}
+
+/** Called whenever the status or the restart count may have changed. Returns the unsubscribe. */
+export function subscribeToLock(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Tests only: forget the status, and reset preview to how it starts. */
+export function resetLockForTests(): void {
+  status = null;
+  restarts = 0;
+  preview.reset();
+}
+
+// ---------------------------------------------------------------------------
+// Reading the shell's answers.
+
+/** How long `lock_state` may take before protection counts as not available. */
+const STATE_WAIT_MS = 5_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no answer')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+const KEY_FILE_STATES: readonly string[] = ['ok', 'missing', 'damaged', 'newer'];
+/** A key ID as the key file writes it: four groups of four. */
+const KEY_ID = /^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/;
+
+/** The shell's answer to `lock_state`. Anything else is thrown, and so read as not available. */
+export function readStatus(answer: unknown): LockStatus {
+  if (typeof answer !== 'object' || answer === null) throw new Error('unreadable');
+  const { state, keyId, keyFile, justSwitched } = answer as Record<string, unknown>;
+  if (state !== 'off' && state !== 'locked' && state !== 'unlocked') throw new Error('unreadable');
+  return {
+    state,
+    keyId: typeof keyId === 'string' && KEY_ID.test(keyId) ? keyId : undefined,
+    keyFile: typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile) ? (keyFile as KeyFileState) : state === 'off' ? undefined : 'ok',
+    justSwitched: justSwitched === 'on' || justSwitched === 'off' || justSwitched === 'started-again' ? justSwitched : undefined,
+  };
+}
+
+function readResult<Problem extends string>(answer: unknown, problems: readonly Problem[]): LockResult<Problem> {
+  if (typeof answer === 'object' && answer !== null) {
+    const { ok, problem } = answer as { ok?: unknown; problem?: unknown };
+    if (ok === true) return { ok: true };
+    if (ok === false && typeof problem === 'string' && (problems as readonly string[]).includes(problem)) {
+      return { ok: false, problem: problem as Problem };
+    }
+  }
+  throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+}
+
+function readKey(key: unknown): RecoveryKey {
+  const { groups, keyId, date } = (key ?? {}) as Record<string, unknown>;
+  if (
+    Array.isArray(groups) &&
+    groups.length === 16 &&
+    groups.every((group) => typeof group === 'string' && /^[0-9A-F]{4}$/.test(group)) &&
+    typeof keyId === 'string' &&
+    KEY_ID.test(keyId) &&
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date)
+  ) {
+    return { groups: [...(groups as string[])], keyId, date };
+  }
+  throw new Error('The recovery key could not be shown. Nothing was changed. Close PIToolkit and open it again.');
+}
+
+/** Runs a call that answers `{ ok }` or `{ ok: false, problem }`, logging only the outcome. */
+async function run<Problem extends string>(
+  operation: string,
+  secrets: string[],
+  problems: readonly Problem[],
+  call: () => Promise<unknown>,
+): Promise<LockResult<Problem>> {
+  let answer: unknown;
+  try {
+    answer = await call();
+  } catch (error) {
+    throw failure(operation, error, secrets);
+  }
+  const result = readResult(answer, problems);
+  log.info('Password step', { operation, outcome: result.ok ? 'ok' : result.problem });
+  if (result.ok && !['finishProtecting', 'stopProtecting', 'startAgain'].includes(operation)) {
+    // The status changed (unlocked); read it again for the screens.
+    void lockState();
+  }
+  return result;
+}
+
+/**
+ * A failure as an `Error` to show. The shell's message is shown, but never a
+ * secret: if one appears in it (it should not), the message is replaced.
+ */
+function failure(operation: string, error: unknown, secrets: string[]): Error {
+  let message = errorMessage(error);
+  if (secrets.some((secret) => secret.length >= 4 && message.includes(secret))) {
+    message = 'Something went wrong. Nothing was changed. Close PIToolkit and open it again.';
+  }
+  log.warn('Password step failed', { operation });
+  return new Error(message);
+}
+
+// ---------------------------------------------------------------------------
+// Preview: everything in memory, for the life of the page.
+
+/** The fictional password preview uses for `?simulate=locked…`. Shown on preview's own hint line. */
+export const PREVIEW_PASSWORD = 'preview-password';
+/** The fictional recovery key preview uses for `?simulate=locked…`: `1234` sixteen times. */
+export const PREVIEW_RECOVERY_GROUPS: readonly string[] = Array.from({ length: 16 }, () => '1234');
+/** The fictional key ID preview uses for `?simulate=locked…`. */
+export const PREVIEW_KEY_ID = 'F35F-A2ED-BC3B-8D60';
+
+/** The states preview can start in with `?simulate=<name>`. */
+export const PREVIEW_LOCK_SIMULATIONS = [
+  'locked',
+  'locked-no-key-file',
+  'locked-key-file-damaged',
+  'locked-newer',
+  /** Turning protection on fails at the last step, with the records untouched. */
+  'protect-fails',
+] as const;
+export type PreviewLockSimulation = (typeof PREVIEW_LOCK_SIMULATIONS)[number];
+
+/** The lock state preview was asked to simulate, or `null`. Always `null` inside the installed app. */
+export function previewLockSimulation(): PreviewLockSimulation | null {
+  if (insideApp || typeof window === 'undefined') return null;
+  const asked = new URLSearchParams(window.location.search).get('simulate');
+  return (PREVIEW_LOCK_SIMULATIONS as readonly string[]).includes(asked ?? '') ? (asked as PreviewLockSimulation) : null;
+}
+
+/** How long preview pretends a check takes, so the busy state can be seen. */
+const PREVIEW_CHECK_MS = isTest ? 0 : 300;
+const PREVIEW_PROTECT_MS = isTest ? 0 : 900;
+
+interface PreviewMemory {
+  on: boolean;
+  unlocked: boolean;
+  password: string;
+  key: RecoveryKey | null;
+  keyFile: KeyFileState;
+  justSwitched: JustSwitched | undefined;
+  keptCopy: boolean;
+  /** Made by `startProtecting`, waiting for `finishProtecting`. */
+  pending: { password: string; key: RecoveryKey } | null;
+  /** What the next restart puts in place. */
+  atRestart: { switchTo: 'on'; password: string; key: RecoveryKey } | { switchTo: 'off' | 'started-again' } | null;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = () => {
+  const now = new Date();
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+};
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+function randomKey(): RecoveryKey {
+  const hex = (count: number) => {
+    const bytes = new Uint8Array(count);
+    crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  };
+  const all = hex(32);
+  const id = hex(8);
+  return {
+    groups: Array.from({ length: 16 }, (_, i) => all.slice(i * 4, i * 4 + 4)),
+    keyId: id.match(/.{4}/g)!.join('-'),
+    date: today(),
+  };
+}
+
+const preview = (() => {
+  let memory: PreviewMemory | null = null;
+
+  function fresh(): PreviewMemory {
+    const asked = previewLockSimulation();
+    const base: PreviewMemory = {
+      on: false,
+      unlocked: false,
+      password: '',
+      key: null,
+      keyFile: 'ok',
+      justSwitched: undefined,
+      keptCopy: false,
+      pending: null,
+      atRestart: null,
+    };
+    if (asked === null || asked === 'protect-fails') return base;
+    return {
+      ...base,
+      on: true,
+      password: PREVIEW_PASSWORD,
+      key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' },
+      keyFile:
+        asked === 'locked-no-key-file' ? 'missing' : asked === 'locked-key-file-damaged' ? 'damaged' : asked === 'locked-newer' ? 'newer' : 'ok',
+    };
+  }
+
+  const mem = () => (memory ??= fresh());
+  const ok = { ok: true } as const;
+  const refuse = <P extends string>(problem: P) => ({ ok: false as const, problem });
+  const requireOn = (m: PreviewMemory) => {
+    if (!m.on || !m.key) throw new Error('Your records are not protected by a password.');
+    return m.key;
+  };
+
+  return {
+    reset() {
+      memory = null;
+    },
+    state(): LockStatus {
+      const m = mem();
+      if (!m.on) return { state: 'off', justSwitched: m.justSwitched };
+      return {
+        state: m.unlocked ? 'unlocked' : 'locked',
+        keyId: m.key?.keyId,
+        keyFile: m.keyFile,
+        justSwitched: m.unlocked ? m.justSwitched : undefined,
+      };
+    },
+    async unlock(password: string) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      requireOn(m);
+      if (m.keyFile !== 'ok' || password !== m.password) return refuse('wrong-password');
+      m.unlocked = true;
+      return ok;
+    },
+    async unlockWithRecoveryKey(recoveryKey: string, newPassword: string) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      const key = requireOn(m);
+      if (!/^[0-9A-F]{64}$/.test(recoveryKey)) return refuse('not-a-recovery-key');
+      if (recoveryKey !== key.groups.join('')) return refuse('not-for-these-records');
+      if (passwordProblem(newPassword)) return refuse('password-too-short');
+      if (m.keyFile === 'newer') throw new Error('Your password was set up by a newer version of PIToolkit. Nothing was changed.');
+      m.password = newPassword;
+      m.keyFile = 'ok';
+      m.unlocked = true;
+      return ok;
+    },
+    async startProtecting(password: string) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      if (m.on) throw new Error('Your records are already protected by a password.');
+      if (passwordProblem(password)) return refuse('password-too-short');
+      m.pending = { password, key: randomKey() };
+      return { ok: true, key: m.pending.key };
+    },
+    async finishProtecting(lastTwoGroups: string) {
+      await wait(PREVIEW_PROTECT_MS);
+      const m = mem();
+      if (!m.pending) throw new Error('Start again: the recovery key was not made. Nothing was changed.');
+      if (lastTwoGroups !== m.pending.key.groups.slice(14).join('')) return refuse('groups-do-not-match');
+      if (previewLockSimulation() === 'protect-fails') {
+        throw new Error(
+          'Simulated: the protected copy did not match the records. Try again, or close PIToolkit and open it again first.',
+        );
+      }
+      m.atRestart = { switchTo: 'on', password: m.pending.password, key: m.pending.key };
+      m.pending = null;
+      return ok;
+    },
+    cancelProtecting() {
+      mem().pending = null;
+    },
+    async changePassword(oldPassword: string, newPassword: string) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      requireOn(m);
+      if (oldPassword !== m.password) return refuse('wrong-password');
+      if (passwordProblem(newPassword)) return refuse('password-too-short');
+      m.password = newPassword;
+      return ok;
+    },
+    async showRecoveryKey(password: string) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      const key = requireOn(m);
+      if (password !== m.password) return refuse('wrong-password');
+      return { ok: true, key };
+    },
+    async stopProtecting(password: string) {
+      await wait(PREVIEW_PROTECT_MS);
+      const m = mem();
+      requireOn(m);
+      if (password !== m.password) return refuse('wrong-password');
+      m.atRestart = { switchTo: 'off' };
+      return ok;
+    },
+    unprotectedCopy() {
+      return { kept: mem().keptCopy };
+    },
+    async deleteUnprotectedCopy() {
+      const m = mem();
+      if (m.on && !m.unlocked) return refuse('records-not-open');
+      m.keptCopy = false;
+      return ok;
+    },
+    async startAgain() {
+      await wait(PREVIEW_PROTECT_MS);
+      const m = mem();
+      requireOn(m);
+      if (m.unlocked) throw new Error('Your records are open. Nothing was changed.');
+      m.atRestart = { switchTo: 'started-again' };
+      return ok;
+    },
+    restart() {
+      const m = mem();
+      const next = m.atRestart;
+      m.atRestart = null;
+      m.pending = null;
+      m.justSwitched = undefined;
+      if (next?.switchTo === 'on') {
+        Object.assign(m, { on: true, password: next.password, key: next.key, keyFile: 'ok', keptCopy: true, justSwitched: 'on' });
+      } else if (next?.switchTo === 'off') {
+        Object.assign(m, { on: false, password: '', key: null, keptCopy: false, justSwitched: 'off' });
+      } else if (next?.switchTo === 'started-again') {
+        Object.assign(m, { on: false, password: '', key: null, keyFile: 'ok', keptCopy: false, justSwitched: 'started-again' });
+        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`);
+        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.key.json`);
+      }
+      m.unlocked = false;
+    },
+  };
+})();

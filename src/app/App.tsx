@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { StartupCheck } from '../features/datasafety';
 import { FirstStartGuide, useFirstStartGate } from '../features/firststart';
+import { LockGate, useLockNotice, useRestartCount } from '../features/lock';
 import { ReportProblemButton, SupportFileButton } from '../features/support';
 import { CaseFilesStatus } from '../features/storage';
 import { startUpdateCheck, UpdateStatus } from '../features/updates-app';
@@ -55,6 +56,16 @@ function openRecords(): Promise<unknown> {
 }
 
 export function App() {
+  // Preview restarts in memory (after a password is set or removed): every
+  // screen then starts again from the beginning, as the installed app does.
+  return <Start key={useRestartCount()} />;
+}
+
+function Start() {
+  // The password comes first, when the records are protected; then the
+  // start-up check, which needs the records' key to judge them.
+  const [lockPassed, setLockPassed] = useState(false);
+  const onLockPassed = useCallback(() => setLockPassed(true), []);
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => {
     log.info('Start-up check done; opening the app');
@@ -86,6 +97,7 @@ export function App() {
   // The start-up check runs before anything opens the database. It shows a
   // screen only when there is something to say (a restore, an upgrade, a
   // database from a newer version); otherwise the app opens straight away.
+  if (!lockPassed) return <LockGate onOpen={onLockPassed} />;
   return ready ? <Shell /> : <StartupCheck onReady={onReady} />;
 }
 
@@ -109,6 +121,9 @@ function Shell() {
   const home = navItems[0]?.path ?? null;
   // The first-start guide, decided once the records are open.
   const firstStart = useFirstStartGate(dbReady);
+  // A one-time notice after the password was turned on or off, once the
+  // records have opened: before the guide and "What's new".
+  const lockNotice = useLockNotice(dbReady);
 
   // Open the database up front, so a problem is explained once, clearly,
   // rather than by every screen. Features' start-up work runs after it opens.
@@ -166,6 +181,8 @@ function Shell() {
   if (dbError !== null) {
     return <RecordsCannotOpen message={dbError} onRetry={() => setDbAttempt((n) => n + 1)} />;
   }
+
+  if (lockNotice !== null) return lockNotice;
 
   // On a new install (or when asked for in Settings) the guide comes first,
   // in the whole window, in place of the app's screens.

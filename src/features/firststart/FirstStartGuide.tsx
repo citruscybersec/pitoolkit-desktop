@@ -1,7 +1,7 @@
 // The first-start guide: a few short steps in place of the app's screens.
 // Every answer is saved by the same code as Settings, so the guide holds no
-// rules of its own. A step for an optional password goes in `STEPS` before
-// `done` when encryption is built.
+// rules of its own. The step for the optional password, last before `done`,
+// is there only while protection is available and not yet on.
 
 import { Component, Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/errors';
 import { describeUnknownError, log } from '../../lib/log';
 import { SECTIONS, useSectionsOff } from '../../lib/sections';
 import { storage, type StorageStatus } from '../../lib/storage';
-import { Badge, BrandMark, Button, Callout, Card } from '../../ui';
+import { Badge, BrandMark, Button, Callout, Card, More } from '../../ui';
 import {
   BackupFolderRow,
   BusinessFields,
@@ -19,23 +19,27 @@ import {
   loadBackupSettings,
   loadBusiness,
   loadDefaults,
+  runBackup,
   saveCaseFolderLocation,
   SectionSwitches,
   useBusinessForm,
   type BusinessForm,
 } from '../settings';
+import { LOCK_WORDS, ProtectDialog, useLockStatus } from '../lock';
 import { caseFilesLabel, useStorageState } from '../storage';
 import { GUIDE_FINISHED, GUIDE_SKIPPED } from './logic';
 import { rememberGuideState } from './repo';
 
-const STEPS = ['welcome', 'details', 'folders', 'sections', 'done'] as const;
-type StepId = (typeof STEPS)[number];
+const ALL_STEPS = ['welcome', 'details', 'folders', 'sections', 'password', 'done'] as const;
+type StepId = (typeof ALL_STEPS)[number];
+const WITHOUT_PASSWORD: readonly StepId[] = ALL_STEPS.filter((id) => id !== 'password');
 
 const HEADINGS: Record<StepId, string> = {
   welcome: 'Welcome to PIToolkit',
   details: 'Your details',
   folders: 'Where things go',
   sections: 'What you use',
+  password: LOCK_WORDS.guide.heading,
   done: 'You are set up',
 };
 
@@ -82,7 +86,10 @@ function Guide({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<StepId>('welcome');
   // Kept here, so typed details survive Back and Next until they are saved.
   const business = useBusinessForm();
+  // The password step only while protection can be turned on here.
+  const STEPS: readonly StepId[] = useLockStatus()?.state === 'off' ? ALL_STEPS : WITHOUT_PASSWORD;
   const index = STEPS.indexOf(step);
+  const [protecting, setProtecting] = useState(false);
 
   // Focus moves to the step's heading, so a screen reader starts there.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -172,6 +179,34 @@ function Guide({ onClose }: { onClose: () => void }) {
         <Button variant="primary" onClick={next}>
           Next
         </Button>
+      );
+      break;
+    case 'password':
+      body = (
+        <>
+          <p>
+            {LOCK_WORDS.guide.line} {LOCK_WORDS.what.line}
+            <More label="More about what is protected">{LOCK_WORDS.what.more}</More>
+          </p>
+          <p className="hint">{LOCK_WORDS.guide.later}</p>
+          <ProtectDialog
+            open={protecting}
+            onClose={() => setProtecting(false)}
+            backUp={() => runBackup()}
+            onBeforeRestart={() => {
+              // Setting a password finishes the guide: PIToolkit restarts and asks for it.
+              remember(GUIDE_FINISHED);
+              log.info('Set-up guide finished with a password set');
+            }}
+          />
+        </>
+      );
+      // Two equal choices: "Not now" is a perfectly good answer.
+      main = (
+        <>
+          <Button onClick={next}>{LOCK_WORDS.guide.notNow}</Button>
+          <Button onClick={() => setProtecting(true)}>{LOCK_WORDS.guide.set}</Button>
+        </>
       );
       break;
     case 'done':

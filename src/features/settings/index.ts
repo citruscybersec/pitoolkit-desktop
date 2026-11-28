@@ -10,6 +10,7 @@ import './settings.css';
 export { SectionSwitches } from './SectionsSection';
 export { BusinessFields, useBusinessForm, type BusinessForm } from './BusinessForm';
 export { BackupFolderRow, CaseFolderLocationRow } from './FolderRows';
+export { runBackup } from './backup';
 export { loadBackupSettings, loadBusiness, loadDefaults, saveCaseFolderLocation } from './repo';
 
 export const feature: FeatureModule = {
