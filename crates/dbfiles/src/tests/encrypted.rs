@@ -53,6 +53,24 @@ fn make_encrypted(live: &Path, title: &str) {
     // file (a timing race). Nothing is lost; the next open, or the start-up
     // check, finishes it, as it does here.
     check::fold_side_files(live, Some(&key())).unwrap();
+    settle(live);
+}
+
+/// Waits until nothing is left beside `path`. On Windows a pooled
+/// connection that is still closing can hold the log open for a moment, so
+/// the empty log and its index cannot be removed at once.
+fn settle(path: &Path) {
+    for _ in 0..50 {
+        check::remove_empty_sides(path);
+        if check::SIDE_SUFFIXES.iter().all(|s| check::side_file(path, s).symlink_metadata().is_err()) {
+            return;
+        }
+        if check::has_pending_side(path) {
+            check::fold_side_files(path, Some(&key())).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("files are still beside {}", path.display());
 }
 
 /// `build_db`, then encrypted with `key` by the same export a conversion uses.

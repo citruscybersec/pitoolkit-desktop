@@ -88,6 +88,16 @@ pub(crate) fn convert_live_with(
     if is_plain_sqlite(&live) == to.is_none() {
         return Err(format!("Your records are already {done}. Nothing was changed."));
     }
+    // The records must open with the key before anything opens them for
+    // writing: read-only, through a copy if a log is beside them. A wrong
+    // key, or damage, is refused here and nothing is touched.
+    match database_status_while_open(data_dir, schema, from) {
+        DatabaseStatus::Current { .. } | DatabaseStatus::Older { .. } => {}
+        DatabaseStatus::Unreadable { message } => {
+            return Err(format!("Your records could not be {doing}: they could not be opened with this key, or the file is damaged ({message}). Nothing was changed."));
+        }
+        _ => return Err(format!("Your records could not be {doing}, because this version of PIToolkit cannot safely read them. Nothing was changed.")),
+    }
     let copy = data_dir.join(CONVERT_COPY);
     let facts = export_checked(&live, from, &copy, to, schema, fail)
         .map_err(|e| format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were."))?;
