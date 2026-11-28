@@ -145,13 +145,12 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
         <GateScreen title="PIToolkit cannot read your records">
           <p>{step.message}</p>
           <p>
-            PIToolkit has not opened your records file, and has not deleted or replaced anything. Something may still be
-            using the file, for example a backup or antivirus program: wait a minute, then choose Try again.
+            Nothing has been opened, deleted or replaced. Another program, such as a backup or antivirus program, may be
+            using the file: wait a minute, then choose Try again.
           </p>
           <p>
-            If it still cannot be read, save a support file and give it to whoever helps you with PIToolkit. If you have a
-            backup, you can also restore it: PIToolkit keeps the file it cannot read, under a new name, beside the restored
-            one.
+            If it still cannot be read, save a support file for whoever helps you with PIToolkit, or restore a backup.
+            PIToolkit keeps the file it cannot read, under a new name, beside the restored one.
           </p>
           <p className="hint">
             The records file is <span className="path">pitoolkit.db</span> in <span className="path">{report.folder}</span>.
@@ -400,18 +399,15 @@ function Upgrade({ step, onReady }: { step: Extract<StartupStep, { kind: 'older'
     return (
       <GateScreen title="Your records could not be brought up to date">
         <p>PIToolkit stopped while changing how your records are stored. {failure}</p>
-        <p>
-          Each change is made completely or not at all, so no record is left half-changed. Changes that finished before the
-          problem are kept; the one that failed was undone.
-        </p>
+        <p>No record is left half-changed: changes that finished are kept, and the one that failed was undone.</p>
         {copied && (
           <p>
             The copy you made before starting is <span className="path">{copied.path}</span>.
           </p>
         )}
         <p>
-          Close PIToolkit and open it again to try once more. If it fails again, install the latest version of PIToolkit,
-          or ask for help and give them this message.
+          Close PIToolkit and open it again to try once more. If it fails again, install the latest version, or ask for
+          help and give them this message.
         </p>
         {restartProblem !== null && (
           <Callout tone="warning">
@@ -438,12 +434,12 @@ function Upgrade({ step, onReady }: { step: Extract<StartupStep, { kind: 'older'
   return (
     <GateScreen title="This version will change how your records are stored">
       <p>
-        Your records were last used by an older version of PIToolkit (records format {step.version}). This version uses
-        format {step.appVersion}, so when you continue it will update them. Your cases, contacts and everything else stay
-        as they are; only the way they are stored changes. Once updated, the older version cannot open them.
+        When you continue, PIToolkit updates how your records are stored (from format {step.version} to{' '}
+        {step.appVersion}). Your cases, contacts and everything else stay as they are, but the older version can no longer
+        open them.
       </p>
       <p>
-        If you want a copy from before the update, choose Back up first and pick a folder, ideally on the network drive.
+        To keep a copy from before the update, choose Back up first and pick a folder, ideally on the network drive.
         PIToolkit makes this copy only if you ask.
       </p>
       <p className="hint">Saving the copy never replaces a file that is already in the folder.</p>

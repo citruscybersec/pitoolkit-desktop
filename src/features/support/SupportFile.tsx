@@ -11,7 +11,7 @@ import { errorMessage } from '../../lib/errors';
 import { openFolder, pickFolder, saveDroppedFile, type SavedFile } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { log } from '../../lib/log';
-import { Button, Callout, Dialog } from '../../ui';
+import { Button, Callout, Dialog, More } from '../../ui';
 import { buildSupportText, gatherSupportFacts, supportFileName } from './report';
 
 export interface SupportFileButtonProps {
@@ -109,14 +109,15 @@ export function SupportFileButton({ variant = 'secondary' }: SupportFileButtonPr
         }
       >
         <p>
-          This is everything the support file holds. Read it before you send it to anyone. It has the app&rsquo;s versions,
-          which settings are filled in, which drive your folders are on and whether they can be reached, how many records of
-          each kind there are, and the recent log. It does not have case titles, names, notes, amounts, file or folder
-          names, or anything else you typed. The log keeps the wording of database commands, never the values in them.
+          Below is everything the support file holds: read it before you send it. It has no case titles, names, notes,
+          amounts, file or folder names, or anything else you typed.
+          <More label="More about what it holds">
+            It has the app&rsquo;s versions, which settings are filled in, which drive your folders are on and whether they
+            can be reached, how many records of each kind there are, and the recent log. The log keeps what the app did,
+            never the values you typed.
+          </More>
         </p>
-        <p className="hint">
-          PIToolkit never sends this file anywhere. It is saved in a folder you choose, and you decide who gets it.
-        </p>
+        <p className="hint">PIToolkit never sends this file anywhere: you choose where it is saved and who gets it.</p>
         {text !== null && (
           <pre className="support-text" tabIndex={0} aria-label="The text of the support file">
             {text}

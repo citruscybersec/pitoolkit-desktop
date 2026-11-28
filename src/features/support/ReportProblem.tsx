@@ -15,7 +15,7 @@ import { openFolder, pickFolder, saveDroppedFile, type SavedFile } from '../../l
 import { appFolderRefusal } from '../../lib/folders';
 import { log } from '../../lib/log';
 import { openProblemReportEmail, SUPPORT_EMAIL, type EmailOutcome } from '../../lib/problemReport';
-import { Button, Callout, Dialog } from '../../ui';
+import { Button, Callout, Dialog, More } from '../../ui';
 import { CopyText } from '../updates-app';
 import { buildSupportText, gatherSupportFacts, supportFileName, type SupportFacts } from './report';
 
@@ -153,10 +153,10 @@ export function ReportProblemButton({ variant = 'secondary', gather = gatherSupp
         {!saved ? (
           <>
             <p>
-              <strong>Step 1 of 2: save a support file.</strong> Problems are reported by email to{' '}
-              <span className="path">{SUPPORT_EMAIL}</span>, with a support file that you attach. Below is everything the
-              support file holds: read it first. {holds} It does not have case titles, names, notes, amounts, file or
-              folder names, or anything else you typed.
+              <strong>Step 1 of 2: save a support file.</strong> You attach it to an email to{' '}
+              <span className="path">{SUPPORT_EMAIL}</span>. Below is everything it holds: read it first. It has no case
+              titles, names, notes, amounts, file or folder names, or anything else you typed.
+              <More label="More about what it holds">{holds}</More>
             </p>
             {text !== null && (
               <pre className="support-text" tabIndex={0} aria-label="The text of the support file">
@@ -194,8 +194,8 @@ export function ReportProblemButton({ variant = 'secondary', gather = gatherSupp
             {emailed === 'opened' && (
               <Callout>
                 <p>
-                  Your email program should now show a new message. If nothing opened, this computer may have no email
-                  program set up: write to the address above from your usual email instead.
+                  Your email program should now show a new message. If nothing opened, write to the address above from
+                  your usual email instead.
                 </p>
               </Callout>
             )}

@@ -149,14 +149,12 @@ export function GateSupportFile() {
         }
       >
         <p>
-          This is everything the support file holds. Read it before you send it to anyone. It has the app&rsquo;s versions,
-          what PIToolkit found when it checked your records file, and the recent log. Your records are not opened to make
-          it, so the parts that come from them say &ldquo;not available&rdquo;. It does not have case titles, names, notes,
-          amounts, file or folder names, or anything else you typed.
+          Below is everything the support file holds: read it before you send it. It has the app&rsquo;s versions, what
+          PIToolkit found when it checked your records file, and the recent log. Your records are not opened, so the parts
+          that come from them say &ldquo;not available&rdquo;. It has no case titles, names, notes, amounts, file or folder
+          names, or anything else you typed.
         </p>
-        <p className="hint">
-          PIToolkit never sends this file anywhere. It is saved in a folder you choose, and you decide who gets it.
-        </p>
+        <p className="hint">PIToolkit never sends this file anywhere: you choose where it is saved and who gets it.</p>
         {text !== null && (
           <pre className="datasafety-support-text" tabIndex={0} aria-label="The text of the support file">
             {text}
