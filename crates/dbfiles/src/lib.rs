@@ -38,7 +38,8 @@ use std::time::UNIX_EPOCH;
 use serde::Serialize;
 
 pub use check::{Facts, Problem};
-use check::{check_file, fold_side_files, has_pending_side, is_plain_sqlite, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
+use check::{check_file, fold_side_files, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
+pub use check::{has_pending_side, is_plain_sqlite};
 pub use convert::{
     delete_unencrypted_copies, records_encrypted_on_disk, stage_decryption, stage_encryption, stage_restore_converted,
     unencrypted_copies,
@@ -73,6 +74,14 @@ pub const KEPT_PREFIX: &str = "pitoolkit-before-restore-";
 /// place: `pitoolkit-before-encryption-YYYYMMDD-HHMMSS.db`. Kept until the PI
 /// deletes them (`delete_unencrypted_copies`).
 pub const UNENCRYPTED_KEPT_PREFIX: &str = "pitoolkit-before-encryption-";
+/// Locked records set aside when the PI had lost both the password and the
+/// recovery key and started again with no records:
+/// `pitoolkit-locked-YYYYMMDD-HHMMSS.db`, with their key file beside them.
+/// Kept, never deleted, in case the recovery sheet turns up.
+pub const SET_ASIDE_PREFIX: &str = "pitoolkit-locked-";
+/// The key file kept beside a backup or a kept copy that is encrypted:
+/// `<records file name>.key`, in the key file's own format.
+pub const COMPANION_KEY_SUFFIX: &str = ".key";
 
 /// Errors are returned as messages a person can act on.
 pub type Result<T> = std::result::Result<T, String>;
@@ -324,6 +333,14 @@ fn stage_checked(data_dir: &Path, partial: &Path, came_from: &str) -> io::Result
     result
 }
 
+/// True when `path` is an encrypted records file that `key` opens and that
+/// passes the quick check (header, storage steps). Only reads it, read-only.
+/// A plain file is `false`: it needs no key. Call it only for a file that
+/// stands alone (no log beside it with anything in it).
+pub fn opens_with_key(path: &Path, schema: &Schema, key: &RecordsKey) -> bool {
+    !is_plain_sqlite(path) && check_file(path, schema, Mode::Live, Some(key)).is_ok()
+}
+
 /// Whether a restore is waiting for the next start.
 pub fn restore_pending(data_dir: &Path) -> bool {
     data_dir.join(STAGED_FILE).is_file()
@@ -386,11 +403,13 @@ pub fn kept_name(data_dir: &Path, stamp: &str) -> String {
     kept_name_with(data_dir, KEPT_PREFIX, stamp)
 }
 
-/// `kept_name` with the given prefix (`KEPT_PREFIX` or `UNENCRYPTED_KEPT_PREFIX`).
-fn kept_name_with(data_dir: &Path, prefix: &str, stamp: &str) -> String {
+/// `kept_name` with the given prefix (`KEPT_PREFIX`, `UNENCRYPTED_KEPT_PREFIX`
+/// or `SET_ASIDE_PREFIX`). The name is also free with `COMPANION_KEY_SUFFIX`.
+pub fn kept_name_with(data_dir: &Path, prefix: &str, stamp: &str) -> String {
     let taken = |name: &str| {
         let path = data_dir.join(name);
-        path.symlink_metadata().is_ok() || SIDE_SUFFIXES.iter().any(|s| side_file(&path, s).symlink_metadata().is_ok())
+        path.symlink_metadata().is_ok()
+            || SIDE_SUFFIXES.iter().chain([COMPANION_KEY_SUFFIX].iter()).any(|s| side_file(&path, s).symlink_metadata().is_ok())
     };
     let first = format!("{prefix}{stamp}.db");
     if !taken(&first) {
@@ -928,20 +947,50 @@ pub fn copy_database_to_folder(
 // ---------------------------------------------------------------------------
 // Databases kept before a restore.
 
-/// A database that was moved aside by a restore.
+/// Why a kept database was kept, from its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptKind {
+    /// Moved aside by a restore (`KEPT_PREFIX`).
+    BeforeRestore,
+    /// The unprotected records from before the password was set (`UNENCRYPTED_KEPT_PREFIX`).
+    BeforeProtection,
+    /// Locked records set aside to start again (`SET_ASIDE_PREFIX`).
+    SetAside,
+}
+
+/// A database that was moved aside by a restore, by turning the password
+/// on, or by starting again without locked records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeptFile {
     pub file_name: String,
     pub path: String,
+    pub kind: KeptKind,
     /// The file is encrypted: it does not start like plain SQLite.
     pub encrypted: bool,
+    /// A key file (`<name>.key`) is kept beside it.
+    pub has_key_file: bool,
     pub modified_ms: u64,
     pub size: u64,
 }
 
+/// What kind of kept file `name` is, or `None` when it is not one.
+pub fn kept_kind(name: &str) -> Option<KeptKind> {
+    if !is_kept_name(name) {
+        return None;
+    }
+    Some(if name.starts_with(UNENCRYPTED_KEPT_PREFIX) {
+        KeptKind::BeforeProtection
+    } else if name.starts_with(SET_ASIDE_PREFIX) {
+        KeptKind::SetAside
+    } else {
+        KeptKind::BeforeRestore
+    })
+}
+
 /// True for `pitoolkit-before-restore-YYYYMMDD-HHMMSS.db` and `…-N.db`, and
-/// the same with `pitoolkit-before-encryption-`.
+/// the same with `pitoolkit-before-encryption-` and `pitoolkit-locked-`.
 pub fn is_kept_name(name: &str) -> bool {
     let Some(rest) = kept_rest(name) else {
         return false;
@@ -963,7 +1012,7 @@ pub fn is_kept_name(name: &str) -> bool {
 
 /// The part of a kept name between its prefix and `.db`.
 fn kept_rest(name: &str) -> Option<&str> {
-    [KEPT_PREFIX, UNENCRYPTED_KEPT_PREFIX]
+    [KEPT_PREFIX, UNENCRYPTED_KEPT_PREFIX, SET_ASIDE_PREFIX]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
         .and_then(|r| r.strip_suffix(".db"))
@@ -993,8 +1042,11 @@ pub fn list_kept(data_dir: &Path) -> Result<Vec<KeptFile>> {
         if !meta.is_file() {
             continue;
         }
+        let Some(kind) = kept_kind(&name) else { continue };
         kept.push(KeptFile {
+            has_key_file: side_file(&entry.path(), COMPANION_KEY_SUFFIX).is_file(),
             file_name: name,
+            kind,
             encrypted: !is_plain_sqlite(&entry.path()),
             path: entry.path().to_string_lossy().into_owned(),
             modified_ms: modified_ms(&meta),

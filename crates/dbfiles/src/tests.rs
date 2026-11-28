@@ -733,6 +733,34 @@ fn listing_kept_files_finds_only_kept_databases_newest_first() {
     assert!(!is_kept_name("pitoolkit-before-restore-2026112a-140507.db"));
 }
 
+#[test]
+fn kept_files_say_why_they_were_kept_and_whether_a_key_file_is_beside_them() {
+    let data = TempFolder::new("list-kinds");
+    for name in [
+        "pitoolkit-before-restore-20261101-080000.db",
+        "pitoolkit-before-encryption-20261102-080000.db",
+        "pitoolkit-locked-20261103-080000.db",
+        "pitoolkit-locked-20261103-080000.db.key",
+        "pitoolkit-locked-20261103-080000.db-wal",
+        "pitoolkit-locked-2026.db",
+    ] {
+        fs::write(data.join(name), "x").unwrap();
+    }
+    let kept: Vec<(String, KeptKind, bool)> =
+        list_kept(&data.0).unwrap().into_iter().map(|k| (k.file_name, k.kind, k.has_key_file)).collect();
+    assert_eq!(
+        kept,
+        vec![
+            ("pitoolkit-locked-20261103-080000.db".to_string(), KeptKind::SetAside, true),
+            ("pitoolkit-before-encryption-20261102-080000.db".to_string(), KeptKind::BeforeProtection, false),
+            ("pitoolkit-before-restore-20261101-080000.db".to_string(), KeptKind::BeforeRestore, false),
+        ]
+    );
+    // A new kept name is free with its key file's name too.
+    fs::remove_file(data.join("pitoolkit-locked-20261103-080000.db")).unwrap();
+    assert_eq!(kept_name_with(&data.0, SET_ASIDE_PREFIX, "20261103-080000"), "pitoolkit-locked-20261103-080000-2.db");
+}
+
 // ---------------------------------------------------------------------------
 // Copying the database to a folder.
 

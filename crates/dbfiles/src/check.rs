@@ -121,7 +121,7 @@ pub(crate) fn check_file(path: &Path, schema: &Schema, mode: Mode, key: Option<&
 
 /// True when the file at `path` starts like a plain (unencrypted) SQLite
 /// database. An encrypted file starts with 16 random bytes instead.
-pub(crate) fn is_plain_sqlite(path: &Path) -> bool {
+pub fn is_plain_sqlite(path: &Path) -> bool {
     let mut header = [0u8; 16];
     File::open(path).and_then(|mut f| read_up_to(&mut f, &mut header)).is_ok_and(|n| n == 16 && &header == SQLITE_MAGIC)
 }
@@ -371,7 +371,7 @@ pub(crate) fn side_file(path: &Path, suffix: &str) -> PathBuf {
 /// True when a write-ahead log or rollback journal with something in it is
 /// beside `path`: SQLite still has to finish (or undo) the last write, so
 /// the main file on its own is not the whole database.
-pub(crate) fn has_pending_side(path: &Path) -> bool {
+pub fn has_pending_side(path: &Path) -> bool {
     ["-wal", "-journal"].iter().any(|suffix| {
         fs::metadata(side_file(path, suffix)).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
     })
