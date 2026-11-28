@@ -105,11 +105,12 @@ export function PeopleTab({ record }: { record: CaseRecord }) {
                 </>
               ),
             },
-            { key: 'relationship', header: 'Involved as', render: (link) => <Badge>{RELATIONSHIP_LABELS[link.relationship]}</Badge> },
+            { key: 'relationship', className: 'col-fit', header: 'Involved as', render: (link) => <Badge>{RELATIONSHIP_LABELS[link.relationship]}</Badge> },
             { key: 'contact', header: 'Email and phone', render: (link) => [link.email, link.phone].filter(Boolean).join(' · ') },
             { key: 'notes', header: 'Notes', render: (link) => link.notes },
             {
               key: 'remove',
+              className: 'col-fit',
               header: <span className="visually-hidden">Actions</span>,
               render: (link) => (
                 <Button variant="ghost" onClick={() => setRemoving(link)} aria-label={`Remove ${link.contactName} from this case`}>

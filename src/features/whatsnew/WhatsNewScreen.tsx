@@ -8,7 +8,7 @@ import { readChangelog } from './changelog';
 export function WhatsNewScreen() {
   const result = useMemo(() => readChangelog(), []);
   return (
-    <section className="whatsnew-screen">
+    <section className="whatsnew-screen readable">
       <PageHeader title="What's new" meta={`You have version ${__APP_VERSION__}.`} back={{ to: '/settings', label: 'Settings' }} />
       {result.ok ? (
         result.entries.map((entry) => (

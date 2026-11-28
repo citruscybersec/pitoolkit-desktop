@@ -72,6 +72,8 @@
 }
 
 .cases-overview-header {
+  /* The Edit button stays above the right edge of the details card. */
+  max-width: 1040px;
   margin-top: 0;
   margin-bottom: 12px;
 }

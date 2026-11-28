@@ -77,8 +77,8 @@ export function EvidenceTab({ record }: { record: CaseRecord }) {
                 </Link>
               ),
             },
-            { key: 'kind', header: 'Kind', render: (item) => EVIDENCE_KIND_LABELS[item.kind] },
-            { key: 'collected', header: 'Collected', render: (item) => formatDateTime(item.collectedAt) || 'Not recorded' },
+            { key: 'kind', className: 'col-fit', header: 'Kind', render: (item) => EVIDENCE_KIND_LABELS[item.kind] },
+            { key: 'collected', className: 'col-fit', header: 'Collected', render: (item) => formatDateTime(item.collectedAt) || 'Not recorded' },
             { key: 'files', header: 'Files', numeric: true, render: (item) => item.fileCount },
           ]}
         />

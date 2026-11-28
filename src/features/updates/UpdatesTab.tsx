@@ -138,17 +138,19 @@ export function UpdatesTab({ record }: { record: CaseRecord }) {
           rows={updates}
           rowKey={(update) => update.id}
           columns={[
-            { key: 'when', header: 'When', render: (u) => formatDateTime(u.sentAt) },
+            { key: 'when', className: 'col-fit', header: 'When', render: (u) => formatDateTime(u.sentAt) },
             { key: 'to', header: 'To', render: (u) => u.recipient || <span className="muted">Not recorded</span> },
-            { key: 'how', header: 'How', render: (u) => UPDATE_METHOD_LABELS[u.method] },
+            { key: 'how', className: 'col-fit', header: 'How', render: (u) => UPDATE_METHOD_LABELS[u.method] },
             { key: 'summary', header: 'Summary', className: 'updates-summary-cell', render: (u) => u.summary },
             {
               key: 'next',
+              className: 'col-fit',
               header: 'Next update due',
               render: (u) => (u.nextUpdateDue ? formatDate(u.nextUpdateDue) : <span className="muted">None</span>),
             },
             {
               key: 'actions',
+              className: 'col-fit',
               header: <span className="visually-hidden">Actions</span>,
               render: (u) => (
                 <div className="actions">

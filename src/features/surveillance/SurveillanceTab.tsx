@@ -61,6 +61,7 @@ export function SurveillanceTab({ record }: { record: CaseRecord }) {
           columns={[
             {
               key: 'date',
+              className: 'col-fit',
               header: 'Date',
               render: (session) => (
                 <Link to={`/surveillance/${session.id}`} className="link">
@@ -70,6 +71,7 @@ export function SurveillanceTab({ record }: { record: CaseRecord }) {
             },
             {
               key: 'times',
+              className: 'col-fit',
               header: 'Time',
               render: (session) => {
                 if (!session.startedAt && !session.endedAt) return <span className="muted">Not set</span>;
@@ -81,6 +83,7 @@ export function SurveillanceTab({ record }: { record: CaseRecord }) {
             },
             {
               key: 'length',
+              className: 'col-fit',
               header: 'Length',
               render: (session) => {
                 const minutes = sessionMinutes(session);

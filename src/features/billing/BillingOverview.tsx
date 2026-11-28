@@ -155,6 +155,7 @@ export function BillingOverview() {
                 columns={[
                   {
                     key: 'number',
+                    className: 'col-fit',
                     header: 'Invoice',
                     render: (invoice) => (
                       <Link to={invoicePath(invoice.id)} className="link">
@@ -169,9 +170,10 @@ export function BillingOverview() {
                     className: 'billing-wrap',
                     render: (invoice) => invoice.billToName || <span className="muted">Not set</span>,
                   },
-                  { key: 'date', header: 'Date', render: (invoice) => formatDate(invoice.issueDate) },
+                  { key: 'date', className: 'col-fit', header: 'Date', render: (invoice) => formatDate(invoice.issueDate) },
                   {
                     key: 'due',
+                    className: 'col-fit',
                     header: 'Due',
                     render: (invoice) =>
                       invoice.dueDate ? (
@@ -183,7 +185,7 @@ export function BillingOverview() {
                         <span className="muted">None</span>
                       ),
                   },
-                  { key: 'status', header: 'Status', render: (invoice) => <InvoiceStatusBadge status={invoice.status} /> },
+                  { key: 'status', className: 'col-fit', header: 'Status', render: (invoice) => <InvoiceStatusBadge status={invoice.status} /> },
                   { key: 'total', header: 'Total', numeric: true, render: (invoice) => formatMoney(invoice.totalCents) },
                 ]}
               />

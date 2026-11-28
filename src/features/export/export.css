@@ -1,6 +1,8 @@
 /* The export feature. */
 
 .export-grid {
+  /* Three option cards: kept at the width they had, not spread across a wide window. */
+  max-width: 1040px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;

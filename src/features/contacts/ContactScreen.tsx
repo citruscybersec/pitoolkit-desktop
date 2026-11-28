@@ -190,7 +190,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
   const title = contact ? contact.name : 'New contact';
 
   return (
-    <section>
+    <section className={contact ? undefined : 'readable'}>
       <PageHeader
         title={title}
         meta={contact ? CONTACT_KIND_LABELS[contact.kind] : undefined}
@@ -307,7 +307,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
                 },
                 { key: 'role', header: 'Role', render: (person) => person.role },
                 { key: 'email', header: 'Email', render: (person) => person.email },
-                { key: 'phone', header: 'Phone', render: (person) => person.phone },
+                { key: 'phone', className: 'col-fit', header: 'Phone', render: (person) => person.phone },
               ]}
             />
           )}
@@ -337,7 +337,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
                   ),
                 },
                 { key: 'involvement', header: 'Involved as', render: (row) => row.involvement.join(', ') },
-                { key: 'status', header: 'Status', render: (row) => row.statusLabel },
+                { key: 'status', className: 'col-fit', header: 'Status', render: (row) => row.statusLabel },
               ]}
             />
           )}

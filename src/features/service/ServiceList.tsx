@@ -62,7 +62,7 @@ export function ServiceList() {
             {
               key: 'deadline',
               header: 'Serve by',
-              className: 'service-nowrap',
+              className: 'service-nowrap col-fit',
               render: (job) =>
                 job.deadline ? (
                   <span className="service-inline">

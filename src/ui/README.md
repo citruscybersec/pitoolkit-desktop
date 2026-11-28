@@ -421,6 +421,8 @@ From `src/styles.css`, for the few things that are not components:
 | Class | Use |
 | --- | --- |
 | `section.narrow` | A screen that is a single form. |
+| `section.readable` | A screen of text or one form with no list. Other screens grow with the window up to 1600px; this one stops at 1040px. |
+| `col-fit` (a table column's `className`) | A column of dates, statuses or buttons. In a wide window it stays as narrow as its contents, and the name, title and description columns take the extra room. Number columns do this already. |
 | `.form` (with `.card`) | A form: standard spacing between fields. |
 | `.actions` | A row of buttons. |
 | `.section-header` | A heading with a button on the right, between parts of a screen. |

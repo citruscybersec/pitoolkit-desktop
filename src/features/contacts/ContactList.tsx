@@ -113,9 +113,9 @@ export function ContactList() {
               ),
             },
             { key: 'organisation', header: 'Organization', render: (contact) => contact.organisationName ?? '' },
-            { key: 'role', header: 'Role', render: (contact) => contact.role },
+            { key: 'role', className: 'col-fit', header: 'Role', render: (contact) => contact.role },
             { key: 'email', header: 'Email', render: (contact) => contact.email },
-            { key: 'phone', header: 'Phone', render: (contact) => contact.phone },
+            { key: 'phone', className: 'col-fit', header: 'Phone', render: (contact) => contact.phone },
           ]}
         />
       )}
