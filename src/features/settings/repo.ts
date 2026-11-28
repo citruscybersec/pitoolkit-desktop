@@ -177,6 +177,16 @@ export async function saveDefaults(
   };
 }
 
+/**
+ * Saves only where new case folders go, by the same rules as Save defaults
+ * (trimmed, the app's own folders refused, written only when it changed).
+ * Nothing else in Defaults is checked or written. An empty `folder` clears it.
+ */
+export async function saveCaseFolderLocation(folder: string): Promise<void> {
+  const loaded = await loadDefaults();
+  await saveDefaults({ ...loaded.values, parentFolder: folder }, loaded, { billing: false });
+}
+
 export interface BackupSettings {
   folder: string;
   lastBackupAt: string | null;
