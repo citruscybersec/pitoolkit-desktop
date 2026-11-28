@@ -26,6 +26,11 @@ impl RecordsKey {
         RecordsKey(zeroize::Zeroizing::new(bytes))
     }
 
+    /// True when both are the same key. Compares every byte, whatever differs.
+    pub fn same_as(&self, other: &RecordsKey) -> bool {
+        self.0.iter().zip(other.0.iter()).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
+    }
+
     /// A copy of the key, wiped when dropped like the original.
     pub fn duplicate(&self) -> Self {
         Self::from_bytes(*self.0)

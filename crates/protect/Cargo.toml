@@ -1,0 +1,36 @@
+[package]
+name = "protect"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The optional password for PIToolkit's records: every step of turning it on and off, unlocking, the recovery key and starting again, worked out on the data folder. No dependency on the app shell, so it can be tested on any platform."
+
+[dependencies]
+dbfiles = { path = "../dbfiles" }
+keyfile = { path = "../keyfile" }
+# The shell's log macros are the `log` crate's, so what is logged here goes to the app's log.
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+# Wipes the recovery key's groups from memory when they are dropped.
+zeroize = "1.8"
+
+[dev-dependencies]
+# The same sqlx as dbfiles, to make records files the way the app does.
+sqlx = { version = "0.8.6", default-features = false, features = ["sqlite", "runtime-tokio", "migrate"] }
+tokio = { version = "1", features = ["rt"] }
+serde_json = "1"
+
+# Argon2 is far too slow to test unoptimised, as in crates/keyfile.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+# The same as the app's (src-tauri/Cargo.toml). The Windows build runs these
+# tests with `--release` in the app's target folder, so SQLCipher, OpenSSL
+# and Argon2 are compiled once for the tests and the app.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
