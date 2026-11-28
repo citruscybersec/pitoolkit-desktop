@@ -1,0 +1,218 @@
+/* The password screens: the start-up screens, the recovery key, Settings › Password. */
+
+/* The start-up screens stand alone, like the other start-up screens, and
+   scroll in a short window (the page itself never scrolls). */
+.lock-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  height: 100vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 48px 24px;
+  background: var(--background);
+}
+
+.lock-gate > * {
+  flex-shrink: 0;
+}
+
+.lock-gate > .callout {
+  width: 100%;
+  max-width: 560px;
+  margin: 0;
+}
+
+.lock-gate-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+}
+
+.lock-gate-card h1,
+.lock-gate-card p {
+  margin: 0;
+}
+
+.lock-wordmark {
+  padding: 0;
+  color: var(--primary);
+}
+
+.lock-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0;
+}
+
+.lock-form p {
+  margin: 0;
+}
+
+.lock-gate-actions {
+  align-items: center;
+  gap: 16px;
+}
+
+/* A password box with Show/Hide inside its right end. */
+.lock-password {
+  position: relative;
+}
+
+.lock-password input {
+  padding-right: 72px;
+}
+
+.lock-password-toggle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  height: 32px;
+  min-height: 0;
+  padding: 0 10px;
+}
+
+.lock-key-input,
+.lock-mono {
+  font-family: var(--font-mono);
+}
+
+.lock-key-input {
+  letter-spacing: 0.04em;
+}
+
+/* The recovery key on screen: four rows of four groups, large. */
+.lock-key {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lock-key-box {
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--muted);
+}
+
+.lock-key-groups {
+  display: grid;
+  grid-template-columns: repeat(4, max-content);
+  gap: 8px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+
+.lock-key-facts {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+}
+
+.lock-key .actions {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.lock-key .actions p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+
+.lock-backup-first {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lock-backup-first p {
+  margin: 0;
+}
+
+/* Settings › Password. */
+.lock-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lock-settings p {
+  margin: 0;
+}
+
+.lock-settings-row,
+.lock-settings-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lock-settings-copy {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.lock-settings .actions {
+  flex-wrap: wrap;
+}
+
+/* The printed sheet: in the page only while the key is shown, and only in print. */
+.lock-print-sheet {
+  display: none;
+}
+
+@media print {
+  body:has(> .lock-print-sheet) > :not(.lock-print-sheet),
+  body:has(> .lock-print-sheet) dialog {
+    display: none !important;
+  }
+
+  body:has(> .lock-print-sheet) {
+    background: none;
+  }
+
+  .lock-print-sheet {
+    display: block;
+    padding: 24pt 12pt;
+    color: #000;
+    font-family: var(--font-sans);
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .lock-print-sheet h1 {
+    margin: 0 0 6pt;
+    font-size: 20pt;
+  }
+
+  .lock-print-sheet p {
+    margin: 0 0 6pt;
+  }
+
+  .lock-print-groups {
+    margin: 24pt 0;
+    font-family: var(--font-mono);
+    font-size: 22pt;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    word-spacing: 0.5em;
+    line-height: 1.8;
+  }
+}
+
+textarea.lock-key-input {
+  min-height: 0;
+  resize: none;
+}
