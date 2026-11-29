@@ -3,13 +3,13 @@
 // first-start guide shows the same rows. Each applies the rule about the
 // app's own folders (`appFolderRefusal`) and says why a folder is refused.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 
 import { errorMessage } from '../../lib/errors';
 import { pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { Button, Callout } from '../../ui';
-import { saveBackupFolder } from './repo';
+import { pickCaseFolderLocation, saveBackupFolder } from './repo';
 
 /** Why `folder` cannot be used, read afresh when it changes; `null` for an acceptable or empty folder. */
 function useRefusal(folder: string): string | null {
@@ -38,6 +38,8 @@ export function CaseFolderLocationRow({
   emptyText = 'Not set. You choose one for each new case.',
   hint,
   busy = false,
+  rowRef,
+  buttonRef,
 }: {
   folder: string;
   onChange: (folder: string) => void;
@@ -45,6 +47,10 @@ export function CaseFolderLocationRow({
   /** One line under the label. */
   hint?: ReactNode;
   busy?: boolean;
+  /** The row, to bring it into view. */
+  rowRef?: Ref<HTMLDivElement>;
+  /** The Choose or Change button, to put the keyboard on it. */
+  buttonRef?: Ref<HTMLButtonElement>;
 }) {
   // A location saved before such folders were refused is still shown, with the reason.
   const savedRefusal = useRefusal(folder);
@@ -54,14 +60,13 @@ export function CaseFolderLocationRow({
   async function choose() {
     setProblem(null);
     try {
-      const chosen = await pickFolder('Choose where new case folders are created', folder || undefined);
-      if (chosen === null) return;
-      const refused = await appFolderRefusal(chosen);
-      if (refused) {
-        setProblem(`That folder was not chosen. ${refused}`);
+      const picked = await pickCaseFolderLocation(folder);
+      if (picked === null) return;
+      if ('refused' in picked) {
+        setProblem(picked.refused);
         return;
       }
-      onChange(chosen);
+      onChange(picked.folder);
     } catch (error) {
       setProblem(errorMessage(error));
     }
@@ -70,14 +75,14 @@ export function CaseFolderLocationRow({
   const shownProblem = problem ?? savedRefusal;
   return (
     <>
-      <div className="settings-folder">
+      <div className="settings-folder" ref={rowRef}>
         <div>
           <span className="caps">New case folders go in</span>
           {hint !== undefined && <p className="hint">{hint}</p>}
           <p className={folder ? 'path' : 'muted'}>{folder || emptyText}</p>
         </div>
         <div className="actions">
-          <Button onClick={() => void choose()} busy={busy} busyLabel="Saving…">
+          <Button ref={buttonRef} onClick={() => void choose()} busy={busy} busyLabel="Saving…">
             {folder ? 'Change folder…' : 'Choose folder…'}
           </Button>
           {folder !== '' && (

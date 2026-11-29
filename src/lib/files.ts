@@ -491,6 +491,10 @@ export const PREVIEW_SIMULATIONS = [
   'restore-check',
   /** The folder new case folders are made in (the folder picker's `Z:\\Cases`) cannot be reached; case folders inside it still can. */
   'storage-offline',
+  /** The folder picker is cancelled, as if the PI closed it without choosing. */
+  'folder-picker-cancelled',
+  /** Saving where new case folders go fails, as a settings write that the database refused would. */
+  'case-folder-save-fails',
 ] as const;
 export type PreviewSimulation = (typeof PREVIEW_SIMULATIONS)[number];
 
@@ -640,7 +644,7 @@ const preview = (() => {
 
   return {
     folders,
-    pickFolder: async () => PREVIEW_CASES_FOLDER,
+    pickFolder: async () => (previewSimulation() === 'folder-picker-cancelled' ? null : PREVIEW_CASES_FOLDER),
     pickFiles: async () => ['C:\\Users\\Preview\\Downloads\\Complaint.pdf'],
     async createCaseFolder(parent: string, name: string) {
       const siblings = entriesOf(parent);

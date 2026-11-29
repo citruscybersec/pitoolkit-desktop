@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { useSectionOn } from '../../lib/sections';
+import { DEFAULT_PARENT_FOLDER, getSetting, subscribeToSettingChanges } from '../../lib/settings';
 import { Button, Callout, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
 import { CaseFolderLocationRow } from './FolderRows';
 import { loadDefaults, saveDefaults, ValidationError, type LoadedDefaults } from './repo';
@@ -35,6 +37,48 @@ export function DefaultsSection() {
     void load();
   }, [load]);
 
+  // The folder can also be chosen from the sidebar's Case files dialog while
+  // this screen is open. Show the new one, unless the PI has changed the
+  // folder here and not saved it yet. Save defaults' own writes are skipped:
+  // it sets what is shown itself.
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const savingRef = useRef(false);
+  useEffect(
+    () =>
+      subscribeToSettingChanges((key) => {
+        if (key !== DEFAULT_PARENT_FOLDER || savingRef.current) return;
+        void getSetting(DEFAULT_PARENT_FOLDER)
+          .then((stored) => {
+            const before = loadedRef.current;
+            if (before === null) return;
+            const folder = (stored ?? '').trim();
+            setLoaded({ ...before, values: { ...before.values, parentFolder: folder } });
+            setValues((current) =>
+              current !== null && current.parentFolder.trim() === before.values.parentFolder.trim()
+                ? { ...current, parentFolder: folder }
+                : current,
+            );
+          })
+          .catch(() => undefined);
+      }),
+    [],
+  );
+
+  // `?section=defaults` (from the sidebar's Case files dialog) brings the
+  // folder row into view once the section has loaded, with the keyboard on
+  // its button: that row is what other screens send the PI here for.
+  const { query } = useRoute();
+  const asked = query.get('section') === 'defaults';
+  const ready = values !== null && loaded !== null;
+  const folderRowRef = useRef<HTMLDivElement>(null);
+  const folderButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!asked || !ready) return;
+    folderRowRef.current?.scrollIntoView({ block: 'center' });
+    folderButtonRef.current?.focus({ preventScroll: true });
+  }, [asked, ready]);
+
   if (loadError !== null) {
     return (
       <section aria-labelledby="settings-defaults-heading">
@@ -65,6 +109,7 @@ export function DefaultsSection() {
     setSaveError(null);
     setSaved(false);
     setSaving(true);
+    savingRef.current = true;
     try {
       const result = await saveDefaults(values, loaded, { billing });
       setLoaded(result);
@@ -75,6 +120,7 @@ export function DefaultsSection() {
       if (error instanceof ValidationError) setProblems(error.problems as Problems<DefaultsValues>);
       else setSaveError(errorMessage(error));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -94,7 +140,12 @@ export function DefaultsSection() {
           </FieldRow>
         )}
 
-        <CaseFolderLocationRow folder={values.parentFolder} onChange={(folder) => update({ parentFolder: folder })} />
+        <CaseFolderLocationRow
+          folder={values.parentFolder}
+          onChange={(folder) => update({ parentFolder: folder })}
+          rowRef={folderRowRef}
+          buttonRef={folderButtonRef}
+        />
 
         {billing && (
           <FieldRow>
