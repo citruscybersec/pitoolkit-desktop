@@ -63,8 +63,9 @@ impl Records {
         protect::lock_session(&self.0).key()
     }
 
-    pub fn is_locked(&self) -> bool {
-        protect::lock_session(&self.0).is_locked()
+    /// Why the records are not open, if they are not.
+    pub fn not_open(&self) -> Option<protect::NotOpen> {
+        protect::lock_session(&self.0).lock.not_open()
     }
 }
 
@@ -101,10 +102,53 @@ fn internal() -> String {
     "The password could not be checked because of an internal error.".to_string()
 }
 
+/// Runs `f` under the session's lock. A panic inside it does not leave the
+/// lock poisoned: the session is put in its stopped state at once (writes
+/// held, every change refused), the records are taken away from the SQL
+/// plugin and closed, so nothing more is saved, and the panic goes on to be
+/// logged as a crash. The same happens at the next call after a panic
+/// anywhere else the lock was held (`protect::lock_session`).
 pub fn with_session<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> Result<T, String> {
     let records = app.try_state::<Records>().ok_or_else(internal)?;
     let mut session = protect::lock_session(&records.0);
-    Ok(f(&mut session))
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut session)));
+    if ran.is_err() {
+        session.stopped();
+    }
+    let close = session.take_close_records();
+    drop(session);
+    if close {
+        close_records_after_stop(app);
+    }
+    match ran {
+        Ok(value) => Ok(value),
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+/// After an internal error stopped a step part-way: the records are taken
+/// away from the SQL plugin and closed, so every write the screens send is
+/// refused until the restart, as `protect::STOPPED` says.
+fn close_records_after_stop(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let instances = app.state::<tauri_plugin_sql::DbInstances>();
+        let pool = instances.0.write().await.remove(DATABASE);
+        if let Some(tauri_plugin_sql::DbPool::Sqlite(pool)) = pool {
+            pool.close().await;
+        }
+        log::warn!("After an internal error the records were closed; nothing more is saved until PIToolkit is opened again.");
+    });
+}
+
+/// The records file was found missing or empty after the password or the
+/// recovery key: the session says so, as start-up would have, and nothing is
+/// opened or handed to the SQL plugin.
+fn now_missing(app: &AppHandle, dir: &Path) -> Result<(), String> {
+    let lock = protect::lock_now(dir);
+    with_session(app, |s| s.lock = RecordsLock::from_lock(lock))?;
+    log::warn!("The password is right, but the records file is missing or empty; nothing was opened.");
+    Ok(())
 }
 
 fn folder(app: &AppHandle) -> Result<PathBuf, String> {
@@ -146,6 +190,11 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, S
             }
         }
     }
+    if opened.missing {
+        drop(key);
+        now_missing(app, &dir)?;
+        return Ok(Opened::Missing);
+    }
     if opened.damaged {
         with_session(app, |s| s.opened_damaged(key))?;
         log::warn!("The key is right, but the records file is damaged; it was not opened.");
@@ -172,6 +221,8 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, S
 pub enum Opened {
     Open,
     Damaged,
+    /// The records file is missing or empty: nothing was opened.
+    Missing,
 }
 
 /// The screens' answer after the right password or recovery key.
@@ -179,6 +230,7 @@ fn opened_reply(opened: Opened) -> Reply {
     match opened {
         Opened::Open => Reply::ok(),
         Opened::Damaged => Reply::problem(Problem::RecordsDamaged),
+        Opened::Missing => Reply::problem(Problem::RecordsMissing),
     }
 }
 
@@ -221,6 +273,12 @@ async fn after_failed_switch(app: &AppHandle, dir: &Path, key: Option<&RecordsKe
         return;
     }
     let path = dir.join(dbfiles::DATABASE_FILE);
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        // Opening a pool now would make a new, empty records file in the
+        // place of the missing one. Writes stay held until the restart.
+        log::warn!("The records file is missing or empty after a change to the password failed; it was not opened again.");
+        return;
+    }
     let pool = match key {
         Some(key) => dbfiles::open_records_pool(&path, key, steps()).await,
         None => dbfiles::open_plain_pool(&path).await,
@@ -275,6 +333,10 @@ pub async fn unlock_with_recovery_key(app: AppHandle, mut recovery_key: String, 
     wipe(&mut [&mut recovery_key, &mut new_password]);
     match unlocked {
         Ok(key) => open_with_key(&app, key).await.map(opened_reply),
+        Err(Refused::Problem(Problem::RecordsMissing)) => {
+            now_missing(&app, &dir)?;
+            Ok(Reply::problem(Problem::RecordsMissing))
+        }
         other => protect::reply(other, |_| Reply::ok()),
     }
 }
@@ -558,7 +620,7 @@ mod tests {
         assert_eq!(format!("{lock:?}"), "Unlocked(RecordsKey(hidden))");
         assert!(lock.key().is_some() && !lock.is_locked());
         let records = Records::new(lock);
-        assert!(records.key().is_some() && !records.is_locked());
+        assert!(records.key().is_some() && records.not_open().is_none());
     }
 
     #[test]
@@ -705,6 +767,8 @@ mod tests {
             key_file: Some(protect::KeyFileState::Ok),
             just_switched: Some(protect::Switched::On),
             restore_waiting: true,
+            restore_new_password: true,
+            copy_waiting: true,
         };
         assert_eq!(keys(state), read_by_screens("export function readStatus"));
         let kept = Kept { kept: true, file_name: Some("pitoolkit-before-encryption-20261128-101500.db".into()), others: 1 };
@@ -725,6 +789,8 @@ mod tests {
             Problem::RecordsNotOpen,
             Problem::NotForThisBackup,
             Problem::RecordsDamaged,
+            Problem::RecordsMissing,
+            Problem::NotForTheseOrDamaged,
         ] {
             let word = serde_json::to_value(problem).unwrap();
             assert!(lock_ts.contains(&format!("'{}'", word.as_str().unwrap())), "{word}");
@@ -733,6 +799,9 @@ mod tests {
             protect::Switched::On,
             protect::Switched::Off,
             protect::Switched::StartedAgain,
+            protect::Switched::StartedAgainOwn,
+            protect::Switched::StartedAgainMissing,
+            protect::Switched::StartedAgainCopy,
             protect::Switched::OnUndone,
             protect::Switched::RestoreUndone,
             protect::Switched::OffUndone,

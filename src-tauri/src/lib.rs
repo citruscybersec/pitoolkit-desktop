@@ -201,13 +201,13 @@ struct StartupReport {
 /// recovered: without their key nothing could be finished, only changed.
 fn report_for(app: &AppHandle, folder: &Path, restore: Option<RestoreOutcome>, recover: bool) -> StartupReport {
     let key = records::current_key(app);
-    let locked = app.try_state::<records::Records>().is_some_and(|r| r.is_locked());
+    let not_open = app.try_state::<records::Records>().and_then(|r| r.not_open());
     StartupReport {
         // Encrypted records are opened by the shell when they are unlocked,
         // after the full keyed check (`records::open_with_key`), so by the
         // time the screens ask they are open: `startup_status` reads them as
         // open ones, and never reads locked ones at all.
-        status: protect::startup_status(folder, &schema(), key.as_ref(), locked, recover),
+        status: protect::startup_status(folder, &schema(), key.as_ref(), not_open, recover),
         restore,
         restore_pending: dbfiles::restore_pending(folder),
         unfinished: protect::unfinished_restore(folder, key.as_ref()),
