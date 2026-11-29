@@ -32,6 +32,21 @@ export interface DropReport {
 }
 
 /**
+ * True when a drop came from the new Outlook for Windows (or Outlook on the
+ * web). It does not offer files, real or virtual: only a short note naming the
+ * rows that were dragged, under a type such as `multimaillistconversationrows`,
+ * `multimaillistmessagerows` or `maillistrow`. Nothing in that note is the
+ * email itself, so there is nothing to save, and the screens say so plainly
+ * instead of treating it as a fault.
+ */
+export function fromNewOutlook(offer: { types: readonly string[]; files: readonly unknown[] }): boolean {
+  return offer.files.length === 0 && offer.types.some((type) => /^(multi)?maillist/i.test(type));
+}
+
+/** What to tell the PI when a drop from the new Outlook brought nothing. One line; the screens add where to save. */
+export const NEW_OUTLOOK_LINE = 'The new Outlook does not hand emails or attachments to other apps.';
+
+/**
  * Copies what the drop offers out of the event. The browser empties the
  * event's data as soon as the handler returns, so this must be called
  * straight away, before anything is awaited.

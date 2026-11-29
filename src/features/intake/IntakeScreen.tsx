@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 
 import { Link, navigate } from '../../app/router';
-import type { DropSnapshot } from '../../lib/drop';
+import { NEW_OUTLOOK_LINE, fromNewOutlook, type DropSnapshot } from '../../lib/drop';
 import { errorMessage } from '../../lib/errors';
 import { formatBytes, formatDateTime } from '../../lib/format';
 import { CASE_TYPE_LABELS, CASE_TYPES, type CaseType } from '../../shared/cases';
@@ -58,7 +58,13 @@ interface ReadEmail {
 const isEmailName = (name: string) => /\.(msg|eml)$/i.test(name.trim());
 
 /** Picks the one email out of a drop, or says plainly why it cannot. */
-function chooseFromDrop(files: File[]): { file: File; note: string | null } | { problem: string } {
+function chooseFromDrop(snapshot: DropSnapshot): { file: File; note: string | null } | { problem: string } {
+  const { files } = snapshot;
+  if (fromNewOutlook(snapshot)) {
+    return {
+      problem: `${NEW_OUTLOOK_LINE} In Outlook, use Save as to save the email, then choose the saved file with "Choose file…".`,
+    };
+  }
   if (files.length === 0) {
     return {
       problem:
@@ -128,7 +134,7 @@ export function IntakeScreen() {
 
   function onDrop(snapshot: DropSnapshot) {
     if (reading) return;
-    const choice = chooseFromDrop(snapshot.files);
+    const choice = chooseFromDrop(snapshot);
     if ('problem' in choice) {
       setReadError(choice.problem);
       return;

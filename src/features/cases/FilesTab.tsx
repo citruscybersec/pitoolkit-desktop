@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { runCaseFileSavedHooks } from '../../app/registry';
-import { reportText, saveDrop, savedCount, type DropReport, type DropSnapshot } from '../../lib/drop';
+import { NEW_OUTLOOK_LINE, fromNewOutlook, reportText, saveDrop, savedCount, type DropReport, type DropSnapshot } from '../../lib/drop';
 import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import { copyFilesIntoCase, createSubfolder, folderExists, listCaseFiles, pickFiles, type FileEntry } from '../../lib/files';
@@ -443,6 +443,7 @@ function DropResult(props: { report: DropReport; copied: boolean; onCopy: () => 
   const saved = savedCount(report);
   const failed = report.files.length - saved;
   const nothingArrived = report.files.length === 0;
+  const newOutlook = fromNewOutlook(report);
 
   let summary: string;
   if (nothingArrived) {
@@ -460,7 +461,18 @@ function DropResult(props: { report: DropReport; copied: boolean; onCopy: () => 
         <Button onClick={props.onCopy}>{props.copied ? 'Copied' : 'Copy report'}</Button>
       </div>
 
-      {nothingArrived && (
+      {nothingArrived && newOutlook && (
+        <p>
+          {NEW_OUTLOOK_LINE} Save it from Outlook into the case folder, then return here.{' '}
+          <More>
+            For an email, use Save as in Outlook. For an attachment, use Download. Choose the case folder shown above,
+            or save anywhere and move the file there with Open folder. It will appear in the list below. Dragging
+            straight into PIToolkit works from classic Outlook.
+          </More>
+        </p>
+      )}
+
+      {nothingArrived && !newOutlook && (
         <p>
           The app was offered no files. In Outlook, use File › Save As to save the email into the case folder, then
           return here. It will appear in the list below. Please also send the report so this can be fixed.
