@@ -194,7 +194,10 @@ fn report_for(app: &AppHandle, folder: &Path, restore: Option<RestoreOutcome>, r
     let key = records::current_key(app);
     let locked = app.try_state::<records::Records>().is_some_and(|r| r.is_locked());
     StartupReport {
-        status: if recover && !locked {
+        // Encrypted records are opened by the shell when they are unlocked,
+        // after the full keyed check (`records::open_with_key`), so by the
+        // time the screens ask they are open: read them as open ones.
+        status: if recover && !locked && key.is_none() {
             dbfiles::database_status(folder, &schema(), key.as_ref())
         } else {
             dbfiles::database_status_while_open(folder, &schema(), key.as_ref())
