@@ -254,3 +254,44 @@ fn the_start_up_screens_finish_and_put_back_then_more_in_the_same_session() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// The review's item 5: guards no test caught when removed.
+
+/// A plain backup chosen on a protected install while its records were
+/// there, and the records file gone by the restart.
+fn plain_restore_waiting_for_missing_records(label: &str) -> (TempFolder, TempFolder) {
+    let (dir, _key) = protected_folder(label);
+    let (_out, backup) = plain_backup(&format!("{label}-b"));
+    stage_restore(&dir.0, &backup, &schema(), None).unwrap();
+    let away = TempFolder::new(&format!("{label}-away"));
+    take_away(&dir, &away);
+    (dir, away)
+}
+
+#[test]
+fn start_answers_missing_when_the_restore_it_tried_leaves_no_records_beside_a_sign_of_a_password() {
+    let (dir, _away) = plain_restore_waiting_for_missing_records("f5-5-start");
+    let staged = dir.join(STAGED_FILE);
+    let len = fs::metadata(&staged).unwrap().len() as usize;
+    garble(&staged, 4096, len);
+    let started = start(&dir.0, &schema(), LATER);
+    assert!(matches!(started.restore, Some(RestoreOutcome::Failed { .. })), "{:?}", started.restore);
+    assert!(matches!(started.lock, Lock::Missing { .. }), "{:?}", started.lock);
+    assert!(!dir.join(DATABASE_FILE).exists());
+}
+
+#[test]
+fn the_sql_plugin_is_never_given_records_that_went_after_start_beside_a_sign_of_a_password() {
+    // Start answered "no key needed", then the records file went before the
+    // screens asked for it, with a key file still beside it.
+    let (dir, _away) = plain_restore_waiting_for_missing_records("f5-5-shell");
+    let started = start(&dir.0, &schema(), LATER);
+    assert!(matches!(started.restore, Some(RestoreOutcome::Applied { .. })), "{:?}", started.restore);
+    assert_eq!(started.lock, Lock::Off);
+    let session = Session::new(RecordsLock::from_lock(started.lock));
+    let away = TempFolder::new("f5-5-shell-away-2");
+    take_away(&dir, &away);
+    assert!(password_evidence(&dir.0), "{:?}", dir.names());
+    assert_eq!(session.opened_by_shell(&dir.0), Err(NOT_WHERE_KEPT.to_string()));
+}

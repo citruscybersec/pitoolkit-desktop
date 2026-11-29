@@ -66,62 +66,113 @@ const TOUCHES: &[&str] = &[
     "switch_failed",
 ];
 
-/// The public functions that do not look at or act on the records file, and why.
-const DOES_NOT_TOUCH: &[(&str, &str)] = &[
-    ("word", "a fixed word for an enum"),
-    ("ok", "builds an answer"),
-    ("problem", "builds an answer"),
-    ("key", "builds an answer, or hands back the key held in memory"),
-    ("info", "builds an answer"),
-    ("reply", "turns a result into an answer"),
-    ("companion_of", "a file name"),
-    ("recovery_key", "the prepared key, in memory"),
-    ("confirms", "the prepared key, in memory"),
-    ("prepare", "makes a key in memory; nothing is written"),
-    ("change_password", "the key file only, replaced in one step"),
-    ("show_recovery_key", "reads the key file only"),
-    ("write_backup_key_file", "reads the key file, writes beside a backup in the folder the PI chose"),
-    ("remove_backup_key_file", "removes the key file beside a backup that was not made, in that folder"),
-    ("is_for", "compares a path in memory"),
-    ("wipe", "wipes text in memory"),
-    ("lock_session", "the session's lock, in memory"),
-    ("from_lock", "turns an answer into the session's state"),
-    ("is_locked", "the session's state"),
-    ("is_missing", "the session's state"),
-    ("not_open", "the session's state"),
-    ("new", "the session's state"),
-    ("stopped", "the session's state"),
-    ("take_close_records", "the session's state"),
-    ("writes_held", "the session's state"),
-    ("refuse_while_held", "the session's state"),
-    ("opened", "the session's state, after the shell opened the records"),
-    ("opened_plain", "the session's state, after the shell opened the records"),
-    ("opened_damaged", "the session's state"),
-    ("begin_switch", "the session's state"),
-    ("switch_abandoned", "the session's state"),
-    ("switch_ready", "the session's state"),
-    ("hold", "the session's state"),
-    ("released", "the session's state"),
-    ("set_pending", "the session's state"),
-    ("take_pending", "the session's state"),
-    ("forget_pending", "the session's state"),
-    ("hold_backup", "the session's state"),
-    ("backup_for", "the session's state"),
-    ("forget_backup", "the session's state"),
-    ("take_backup_for", "the session's state"),
+/// The public functions that do not look at or act on the records file, and
+/// why: each by its file and whole signature, so a new function that shares
+/// a name (`key`, `new`) is not taken for one of these.
+const DOES_NOT_TOUCH: &[(&str, &str, &str)] = &[
+    ("lib.rs", "pub fn word(self) -> &'static str", "a fixed word for an enum"),
+    ("lib.rs", "pub fn ok() -> Reply", "builds an answer"),
+    ("lib.rs", "pub fn problem(problem: Problem) -> Reply", "builds an answer"),
+    ("lib.rs", "pub fn key(key: RecoveryKeyView) -> Reply", "builds an answer"),
+    ("lib.rs", "pub fn info(info: DatabaseInfo) -> Reply", "builds an answer"),
+    ("lib.rs", "pub fn reply<T>(done: Done<T>, ok: impl FnOnce(T) -> Reply) -> Result<Reply, String>", "turns a result into an answer"),
+    ("lib.rs", "pub fn companion_of(records: &Path) -> PathBuf", "a file name"),
+    ("lib.rs", "pub fn recovery_key(&self) -> RecoveryKeyView", "the prepared key, in memory"),
+    ("lib.rs", "pub fn confirms(&self, typed: &str) -> bool", "the prepared key, in memory"),
+    ("lib.rs", "pub fn prepare(password: &str, date: &str) -> Done<Prepared>", "makes a key in memory; nothing is written"),
+    ("lib.rs", "pub fn change_password(dir: &Path, old_password: &str, new_password: &str) -> Done<()>", "the key file only, replaced in one step"),
+    ("lib.rs", "pub fn show_recovery_key(dir: &Path, password: &str, date: &str) -> Done<RecoveryKeyView>", "reads the key file only"),
+    ("lib.rs", "pub fn write_backup_key_file(dir: &Path, backup: &Path) -> Result<(), String>", "reads the key file, writes beside a backup in the folder the PI chose"),
+    ("lib.rs", "pub fn remove_backup_key_file(dir: &Path, backup: &Path)", "removes the key file beside a backup that was not made, in that folder"),
+    ("restore.rs", "pub fn is_for(&self, source: &Path) -> bool", "compares a path in memory"),
+    ("session.rs", "pub fn wipe(text: &mut String)", "wipes text in memory"),
+    ("session.rs", "pub fn lock_session(session: &Mutex<Session>) -> MutexGuard<'_, Session>", "the session's lock, in memory"),
+    ("session.rs", "pub fn from_lock(lock: Lock) -> Self", "turns an answer into the session's state"),
+    ("session.rs", "pub fn key(&self) -> Option<&RecordsKey>", "the key held in memory"),
+    ("session.rs", "pub fn is_locked(&self) -> bool", "the session's state (the lock's)"),
+    ("session.rs", "pub fn is_missing(&self) -> bool", "the session's state"),
+    ("session.rs", "pub fn not_open(&self) -> Option<NotOpen>", "the session's state"),
+    ("session.rs", "pub fn new(lock: RecordsLock) -> Self", "the session's state"),
+    ("session.rs", "pub fn stopped(&mut self)", "the session's state"),
+    ("session.rs", "pub fn take_close_records(&mut self) -> bool", "the session's state"),
+    ("session.rs", "pub fn key(&self) -> Option<RecordsKey>", "hands back the key held in memory"),
+    ("session.rs", "pub fn is_locked(&self) -> bool", "the session's state (the session's)"),
+    ("session.rs", "pub fn writes_held(&self) -> bool", "the session's state"),
+    ("session.rs", "pub fn refuse_while_held(&self) -> Result<(), String>", "the session's state"),
+    ("session.rs", "pub fn opened(&mut self, key: RecordsKey)", "the session's state, after the shell opened the records"),
+    ("session.rs", "pub fn opened_plain(&mut self)", "the session's state, after the shell opened the records"),
+    ("session.rs", "pub fn opened_damaged(&mut self, key: RecordsKey)", "the session's state"),
+    ("session.rs", "pub fn begin_switch(&mut self) -> Result<(), String>", "the session's state"),
+    ("session.rs", "pub fn switch_abandoned(&mut self)", "the session's state"),
+    ("session.rs", "pub fn switch_ready(&mut self)", "the session's state"),
+    ("session.rs", "pub fn hold(&mut self)", "the session's state"),
+    ("session.rs", "pub fn released(&mut self)", "the session's state"),
+    ("session.rs", "pub fn set_pending(&mut self, prepared: Prepared)", "the session's state"),
+    ("session.rs", "pub fn take_pending(&mut self) -> Option<Prepared>", "the session's state"),
+    ("session.rs", "pub fn forget_pending(&mut self)", "the session's state"),
+    ("session.rs", "pub fn hold_backup(&mut self, backup: BackupKey)", "the session's state"),
+    ("session.rs", "pub fn backup_for(&self, source: &Path) -> Option<&BackupKey>", "the session's state"),
+    ("session.rs", "pub fn forget_backup(&mut self)", "the session's state"),
+    ("session.rs", "pub fn take_backup_for(&mut self, source: &Path) -> Option<BackupKey>", "the session's state"),
 ];
 
-/// The names of every `pub fn` (and `pub async fn`) in the crate's source.
-fn public_functions() -> std::collections::BTreeSet<String> {
-    [include_str!("../lib.rs"), include_str!("../restore.rs"), include_str!("../session.rs")]
-        .iter()
-        .flat_map(|source| source.lines())
-        .filter_map(|line| {
+/// The crate's source, by file.
+const SOURCES: &[(&str, &str)] =
+    &[("lib.rs", include_str!("../lib.rs")), ("restore.rs", include_str!("../restore.rs")), ("session.rs", include_str!("../session.rs"))];
+
+/// Every `pub fn` (and `pub async fn`) in the crate's source, as its file
+/// and its whole signature (up to the body, on one line).
+fn public_functions() -> Vec<(&'static str, String)> {
+    let mut found = Vec::new();
+    for (file, source) in SOURCES {
+        let lines: Vec<&str> = source.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
             let line = line.trim_start();
-            let rest = line.strip_prefix("pub fn ").or_else(|| line.strip_prefix("pub async fn "))?;
-            Some(rest.split(|c: char| c == '(' || c == '<').next()?.to_string())
-        })
-        .collect()
+            if !(line.starts_with("pub fn ") || line.starts_with("pub async fn ")) {
+                continue;
+            }
+            let mut signature = String::new();
+            for part in &lines[at..] {
+                let ends = part.contains('{') || part.trim_end().ends_with(';');
+                signature.push_str(part.split('{').next().unwrap());
+                signature.push(' ');
+                if ends {
+                    break;
+                }
+            }
+            found.push((*file, signature.split_whitespace().collect::<Vec<_>>().join(" ")));
+        }
+    }
+    found
+}
+
+/// A function's name, from its signature.
+fn name_of(signature: &str) -> &str {
+    let rest = signature.split("fn ").nth(1).unwrap_or_default();
+    rest.split(|c: char| c == '(' || c == '<').next().unwrap_or_default()
+}
+
+/// The names a `pub use` makes public that are functions (snake_case), in every file.
+fn re_exported_functions() -> Vec<String> {
+    let mut names = Vec::new();
+    for (_, source) in SOURCES {
+        for statement in source.split(';') {
+            // Only a statement whose line starts with it, not one in a comment.
+            let Some(at) = statement.find("\npub use ").map(|at| at + 1) else { continue };
+            let text = &statement[at + "pub use ".len()..];
+            let list = match (text.find('{'), text.rfind('}')) {
+                (Some(open), Some(close)) => &text[open + 1..close],
+                _ => text.rsplit("::").next().unwrap_or_default(),
+            };
+            for item in list.split(',') {
+                let name = item.split(" as ").last().unwrap_or_default().trim().rsplit("::").next().unwrap_or_default();
+                if name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && name != "self" {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names
 }
 
 /// True when `name(` is called in `text` (not as the end of a longer name).
@@ -132,28 +183,74 @@ fn calls(text: &str, name: &str) -> bool {
     })
 }
 
+/// What `every_public_function_is_placed` finds wrong with `found` and `re_exported`; empty when nothing.
+fn unplaced(found: &[(&str, String)], re_exported: &[String]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mut listed: Vec<(&str, &str)> = DOES_NOT_TOUCH.iter().map(|(f, s, _)| (*f, *s)).collect();
+    for (file, signature) in found {
+        let name = name_of(signature);
+        let touches = TOUCHES.contains(&name);
+        let place = listed.iter().position(|(f, s)| f == file && s == signature);
+        match (touches, place) {
+            (true, Some(_)) => wrong.push(format!("`{signature}` is on both lists")),
+            (true, None) => {}
+            (false, Some(at)) => {
+                listed.remove(at);
+            }
+            (false, None) => wrong.push(format!(
+                "`{signature}` in {file} is public: add its name to TOUCHES (and call it in the table below) or its signature to DOES_NOT_TOUCH with the reason"
+            )),
+        }
+    }
+    for (file, signature) in listed {
+        wrong.push(format!("`{signature}` in {file} is listed but is no longer a public function"));
+    }
+    for name in TOUCHES {
+        let defined = found.iter().filter(|(_, s)| name_of(s) == *name).count();
+        if defined != 1 {
+            wrong.push(format!("`{name}` touches the records file and is defined {defined} times: give each its own name"));
+        }
+    }
+    // A function made public with `pub use` must be one of the crate's own, placed above.
+    for name in re_exported {
+        if !found.iter().any(|(_, s)| name_of(s) == name) {
+            wrong.push(format!("`{name}` is made public with `pub use` but is not one of this crate's placed functions"));
+        }
+    }
+    wrong
+}
+
 #[test]
 fn every_public_function_is_placed() {
     let found = public_functions();
     assert!(found.len() > 50, "{found:?}");
-    let touches: std::collections::BTreeSet<String> = TOUCHES.iter().map(|s| s.to_string()).collect();
-    let not: std::collections::BTreeSet<String> = DOES_NOT_TOUCH.iter().map(|(s, _)| s.to_string()).collect();
-    for name in &found {
-        assert!(
-            touches.contains(name) || not.contains(name),
-            "`{name}` is public: add it to TOUCHES (and call it in the table below) or to DOES_NOT_TOUCH with the reason"
-        );
-        assert!(!(touches.contains(name) && not.contains(name)), "`{name}` is on both lists");
-    }
-    for name in touches.iter().chain(&not) {
-        assert!(found.contains(name), "`{name}` is listed but is no longer a public function");
-    }
+    let re_exported = re_exported_functions();
+    assert!(re_exported.iter().any(|n| n == "stage_backup"), "{re_exported:?}");
+    let wrong = unplaced(&found, &re_exported);
+    assert!(wrong.is_empty(), "{wrong:#?}");
     // Each function that touches the records file is called below the line.
     let source = include_str!("rule.rs");
     let below = &source[source.find(&["// THE TABLE", " AND THE WALKS"].concat()).unwrap()..];
     for name in TOUCHES {
         assert!(calls(below, name), "`{name}` touches the records file but the table and the walks never call it");
     }
+}
+
+/// The net itself: a re-export from another crate, and a new function that
+/// shares a name with one that does not touch the records file, are caught.
+#[test]
+fn the_placement_net_catches_a_re_export_and_a_name_shared_with_a_harmless_function() {
+    let found = public_functions();
+    assert!(unplaced(&found, &["put_back_previous".to_string()]).iter().any(|w| w.contains("put_back_previous")));
+    let mut more = found.clone();
+    more.push(("session.rs", "pub fn key(&self, dir: &Path) -> Option<RecordsKey>".to_string()));
+    assert!(unplaced(&more, &[]).iter().any(|w| w.contains("pub fn key(&self, dir: &Path)")));
+    let mut twice = found.clone();
+    twice.push(("session.rs", "pub fn new(lock: RecordsLock) -> Self".to_string()));
+    assert!(!unplaced(&twice, &[]).is_empty(), "the same signature twice");
+    let mut other = found;
+    other.push(("lib.rs", "pub fn open(dir: &Path) -> bool".to_string()));
+    assert!(unplaced(&other, &[]).iter().any(|w| w.contains("`open`")));
 }
 
 // ---------------------------------------------------------------------------
