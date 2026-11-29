@@ -895,6 +895,7 @@ mod tests {
             protect::Switched::StartedAgainOwn,
             protect::Switched::StartedAgainMissing,
             protect::Switched::StartedAgainCopy,
+            protect::Switched::StartedAgainCopyWaiting,
             protect::Switched::OnUndone,
             protect::Switched::RestoreUndone,
             protect::Switched::OffUndone,
