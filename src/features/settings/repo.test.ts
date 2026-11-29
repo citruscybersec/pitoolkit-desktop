@@ -24,7 +24,7 @@ import { DEFAULT_INVOICE_NEXT_NUMBER, DEFAULT_INVOICE_PREFIX, createInvoice } fr
 import {
   BILLING_DEFAULT_NEXT_NUMBER,
   BILLING_DEFAULT_PREFIX,
-  loadBackupSettings, loadBusiness, loadDefaults, saveBackupFolder, saveBusiness, saveDefaults, ValidationError } from './repo';
+  loadBackupSettings, loadBusiness, loadDefaults, pickCaseFolderLocation, saveBackupFolder, saveBusiness, saveCaseFolderLocation, saveDefaults, ValidationError } from './repo';
 import { parseInvoiceNumber, validateDefaults, type DefaultsValues } from './values';
 
 // As if installed in the usual place.
@@ -35,8 +35,20 @@ vi.mock('../../lib/folders', async (importOriginal) => {
   return { ...actual, appFolderRefusal: async (folder: string) => actual.appFolderRefusalFor(folder, installed) };
 });
 
+// The folder picker, as the PI would answer it: a folder, or `null` for Cancel.
+const picker = vi.hoisted(() => ({ answer: null as string | null, startIn: [] as (string | undefined)[] }));
+vi.mock('../../lib/files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/files')>()),
+  pickFolder: (_title: string, startIn?: string) => {
+    picker.startIn.push(startIn);
+    return Promise.resolve(picker.answer);
+  },
+}));
+
 beforeEach(async () => {
   await createTestDb();
+  picker.answer = null;
+  picker.startIn = [];
 });
 
 const goodDefaults: DefaultsValues = {
@@ -269,5 +281,65 @@ describe('where new case folders go', () => {
     const loaded = await loadDefaults();
     await saveDefaults({ ...goodDefaults, hourlyRateCents: 12300, parentFolder: PROGRAM }, loaded);
     expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('12300');
+  });
+});
+
+describe('choosing where new case folders go', () => {
+  it('returns the folder chosen, starting the picker at the current one, and saves nothing', async () => {
+    picker.answer = 'Z:\\Cases';
+    expect(await pickCaseFolderLocation('Y:\\Old cases')).toEqual({ folder: 'Z:\\Cases' });
+    expect(picker.startIn).toEqual(['Y:\\Old cases']);
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBeNull();
+  });
+
+  it('opens the picker in its usual place when no folder is chosen yet', async () => {
+    picker.answer = 'Z:\\Cases';
+    await pickCaseFolderLocation('');
+    expect(picker.startIn).toEqual([undefined]);
+  });
+
+  it('returns null when the picker is cancelled', async () => {
+    expect(await pickCaseFolderLocation('Z:\\Cases')).toBeNull();
+  });
+
+  it('refuses the program folder, with the sentence to show', async () => {
+    picker.answer = `${PROGRAM}\\Cases`;
+    const picked = await pickCaseFolderLocation('');
+    expect(picked).not.toBeNull();
+    expect(picked && 'refused' in picked && picked.refused).toMatch(/^That folder was not chosen\. .*installed in/);
+  });
+});
+
+describe('saving only where new case folders go', () => {
+  it('saves the folder trimmed on a fresh install, writing no other default (none was ever set)', async () => {
+    await saveCaseFolderLocation('  Z:\\Cases ');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+    expect(await getSetting(DEFAULT_SERVICE_FEE_CENTS)).toBeNull();
+    expect(await getSetting(INVOICE_PREFIX)).toBeNull();
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBeNull();
+  });
+
+  it('leaves the other defaults exactly as saved, and clears the folder with an empty one', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '9500');
+    await setSetting(INVOICE_NEXT_NUMBER, '1042');
+    await saveCaseFolderLocation('Z:\\Cases');
+    await saveCaseFolderLocation('');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('9500');
+    expect(await getSetting(INVOICE_NEXT_NUMBER)).toBe('1042');
+  });
+
+  it('refuses the program folder, as Save defaults does, and keeps the folder saved before', async () => {
+    await saveCaseFolderLocation('Z:\\Cases');
+    await expect(saveCaseFolderLocation(`${PROGRAM}\\Cases`)).rejects.toThrow(/Nothing was saved.*installed in/);
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+  });
+
+  it('says plainly that nothing was changed when the write fails', async () => {
+    const db = await getDb();
+    const real = db.execute.bind(db);
+    db.execute = (sql, params) => (sql.includes('INSERT INTO settings') ? Promise.reject(new Error('database is locked')) : real(sql, params));
+    await expect(saveCaseFolderLocation('Z:\\Cases')).rejects.toThrow(/could not be saved.*Nothing was changed\./);
   });
 });

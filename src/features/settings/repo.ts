@@ -1,6 +1,7 @@
 // Reading and saving the business details and defaults.
 
 import { errorMessage } from '../../lib/errors';
+import { pickFolder, previewSimulation } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import {
   BACKUP_FOLDER,
@@ -119,6 +120,18 @@ export async function loadDefaults(): Promise<LoadedDefaults> {
 }
 
 /**
+ * Where new case folders go, as a setting to write: trimmed, written only
+ * when it changed from `before`, and refused (throwing, before anything is
+ * written) when it is one of PIToolkit's own folders.
+ */
+async function caseFolderEntry(folder: string, before: string): Promise<[typeof DEFAULT_PARENT_FOLDER, string] | null> {
+  if (folder.trim() === before.trim()) return null;
+  const refused = await appFolderRefusal(folder);
+  if (refused) throw new Error(`Nothing was saved. ${refused}`);
+  return [DEFAULT_PARENT_FOLDER, folder.trim()];
+}
+
+/**
  * Saves the defaults. Each setting is written only when the PI changed it
  * from what the screen showed when it opened (`loaded`). Several are other
  * features' settings too (billing advances the invoice number, the new-case
@@ -141,11 +154,8 @@ export async function saveDefaults(values: DefaultsValues, loaded: LoadedDefault
     entries.push([DEFAULT_SERVICE_FEE_CENTS, String(values.serviceFeeCents)]);
   }
   if (prefix !== loaded.values.invoicePrefix.trim()) entries.push([INVOICE_PREFIX, prefix]);
-  if (values.parentFolder.trim() !== loaded.values.parentFolder.trim()) {
-    const refused = await appFolderRefusal(values.parentFolder);
-    if (refused) throw new Error(`Nothing was saved. ${refused}`);
-    entries.push([DEFAULT_PARENT_FOLDER, values.parentFolder.trim()]);
-  }
+  const folder = await caseFolderEntry(values.parentFolder, loaded.values.parentFolder);
+  if (folder) entries.push(folder);
   if (typeof next === 'number' && next !== loaded.invoiceNext) {
     entries.push([INVOICE_NEXT_NUMBER, String(next)]);
   }
@@ -161,6 +171,43 @@ export async function saveDefaults(values: DefaultsValues, loaded: LoadedDefault
     },
     invoiceNext: savedNext,
   };
+}
+
+/** What the PI did in the picker for where new case folders go. */
+export type CaseFolderPick =
+  /** They chose a folder that can be used. Nothing is saved yet. */
+  | { folder: string }
+  /** They chose one of PIToolkit's own folders: the sentence to show. */
+  | { refused: string }
+  /** They cancelled. */
+  | null;
+
+/**
+ * Opens the folder picker for where new case folders go, starting at
+ * `current`, and applies the rule about the app's own folders. Saves
+ * nothing: Defaults keeps the choice until Save defaults, and the sidebar's
+ * Case files dialog saves it at once with `saveCaseFolderLocation`. Throws a
+ * plain message if the picker cannot open.
+ */
+export async function pickCaseFolderLocation(current: string): Promise<CaseFolderPick> {
+  const chosen = await pickFolder('Choose where new case folders are created', current || undefined);
+  if (chosen === null) return null;
+  const refused = await appFolderRefusal(chosen);
+  return refused ? { refused: `That folder was not chosen. ${refused}` } : { folder: chosen };
+}
+
+/**
+ * Saves only where new case folders go, by the same rules as Save defaults
+ * (trimmed, the app's own folders refused, written only when it changed).
+ * Nothing else in Defaults is checked or written. An empty `folder` clears it. In
+ * preview, `?simulate=case-folder-save-fails` makes it fail.
+ */
+export async function saveCaseFolderLocation(folder: string): Promise<void> {
+  if (previewSimulation() === 'case-folder-save-fails') {
+    throw new Error('The settings could not be saved (simulated). Nothing was changed.');
+  }
+  const entry = await caseFolderEntry(folder, await text(DEFAULT_PARENT_FOLDER));
+  if (entry) await writeAll([entry]);
 }
 
 export interface BackupSettings {
