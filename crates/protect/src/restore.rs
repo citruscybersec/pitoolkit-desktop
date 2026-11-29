@@ -230,8 +230,13 @@ pub(crate) fn stage_backup_with(
             dbfiles::stage_restore_converted(dir, source, Some(&theirs), schema, Some(ours))?
         };
         if let Err(e) = hook(Point::RestoreStaged) {
-            let _ = cancel_waiting(dir, &mut go_on);
-            return Err(format!("The backup could not be made ready to restore ({e}). Nothing was changed: your records are as they were."));
+            return Err(match cancel_waiting(dir, &mut go_on) {
+                Ok(()) => format!("The backup could not be made ready to restore ({e}). Nothing was changed: your records are as they were."),
+                Err(c) => format!(
+                    "The backup could not be made ready to restore ({e}). Your records are as they were. {c} {} Close PIToolkit and open it again before you carry on.",
+                    copy_left_behind()
+                ),
+            });
         }
         info!("A protected backup is ready to restore, in the records' own key.");
         return Ok(info);

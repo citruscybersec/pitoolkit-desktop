@@ -130,6 +130,10 @@ fn data_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 /// encrypted records it is only known once they are unlocked.
 struct RestoreReport(Mutex<Option<RestoreOutcome>>);
 
+/// How many working copies a stop part-way left that could not be removed
+/// at this start (or were kept because the records file was missing).
+struct WorkingCopiesLeft(usize);
+
 /// Applies a restore staged before the last restart. It runs while the app
 /// is being built, before any window exists, so before the screens can ask
 /// the SQL plugin to open the database. First it puts right a change to
@@ -151,10 +155,11 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
             if lock.is_locked() {
                 log::info!("Records are protected by a password; they wait for it.");
             }
+            let left = folder.as_deref().map_or(0, dbfiles::working_copies_left);
             let outcome = folder
                 .ok()
                 .filter(|_| !lock.is_locked())
-                .and_then(|folder| protect::finish_restore(&folder, &schema(), &stamp, None));
+                .and_then(|folder| protect::restore_on_start(&folder, &schema(), &stamp));
             // Only what happened: the backup's path and the message can
             // contain names. The screens log the message after scrubbing it.
             match &outcome {
@@ -166,6 +171,7 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
                 None => {}
             }
             app.manage(RestoreReport(Mutex::new(outcome)));
+            app.manage(WorkingCopiesLeft(left));
             app.manage(records::Records::new(lock));
             Ok(())
         })
@@ -183,6 +189,9 @@ struct StartupReport {
     /// app must not open until it is finished or the previous records are put back.
     unfinished: Option<UnfinishedRestore>,
     folder: String,
+    /// Working copies a stop part-way left that are still in the data
+    /// folder. A count only: the support file names no file.
+    working_copies_left: usize,
 }
 
 /// `recover` only from the start-up screens, before anything has opened the
@@ -203,6 +212,7 @@ fn report_for(app: &AppHandle, folder: &Path, restore: Option<RestoreOutcome>, r
         restore_pending: dbfiles::restore_pending(folder),
         unfinished: protect::unfinished_restore(folder, key.as_ref()),
         folder: folder.to_string_lossy().into_owned(),
+        working_copies_left: app.try_state::<WorkingCopiesLeft>().map_or(0, |left| left.0),
     }
 }
 
@@ -257,7 +267,8 @@ fn check_backup(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
 /// `records::stage_protected_backup` instead.
 #[tauri::command(async)]
 fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
-    records::refuse_while_held(&app)?;
+    // One change to the records file at a time, with the password's switches too.
+    let _one = records::OneAtATime::begin(&app)?;
     protect::stage_restore(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
@@ -266,7 +277,7 @@ fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
 /// that are not protected, is set aside.
 #[tauri::command(async)]
 fn cancel_restore(app: AppHandle) -> Result<(), String> {
-    records::refuse_while_held(&app)?;
+    let _one = records::OneAtATime::begin(&app)?;
     protect::cancel_restore(&data_folder(&app)?, &records::stamp())
 }
 

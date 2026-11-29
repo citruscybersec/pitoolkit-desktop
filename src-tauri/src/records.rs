@@ -29,7 +29,14 @@
 //! plugin itself ("not loaded"), and opening the records again is refused
 //! by `records_opened_by_shell`. If the switch fails and nothing it made is
 //! left behind, the records are given back to the plugin as they were.
-//! One switch runs at a time: the session refuses a second before any slow work.
+//! One switch runs at a time: the session refuses a second before any slow
+//! work, and a restore and its cancel take the same flag (`OneAtATime`).
+//!
+//! **The session's lock** is held only while a command reads or changes the
+//! session, never across slow work (copying, checking, Argon2), so
+//! `lock_state` always answers at once. A panic while it was held does not
+//! leave every later command failing: `protect::lock_session` takes the
+//! session back in a safe, held state with a plain message.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -51,13 +58,31 @@ impl Records {
         Records(Mutex::new(Session::new(lock)))
     }
 
-    /// A copy of the key, when the records are unlocked.
+    /// A copy of the key, when the records are unlocked (or damaged, for a restore).
     pub fn key(&self) -> Option<RecordsKey> {
-        self.0.lock().ok().and_then(|session| session.key())
+        protect::lock_session(&self.0).key()
     }
 
     pub fn is_locked(&self) -> bool {
-        self.0.lock().map(|session| session.is_locked()).unwrap_or(true)
+        protect::lock_session(&self.0).is_locked()
+    }
+}
+
+/// A restore or its cancel, one at a time with the password's switches:
+/// takes the session's switch flag, and gives it back when dropped, however
+/// the command ends.
+pub struct OneAtATime<'a>(&'a AppHandle);
+
+impl<'a> OneAtATime<'a> {
+    pub fn begin(app: &'a AppHandle) -> Result<Self, String> {
+        with_session(app, |s| s.begin_switch())??;
+        Ok(OneAtATime(app))
+    }
+}
+
+impl Drop for OneAtATime<'_> {
+    fn drop(&mut self) {
+        let _ = with_session(self.0, |s| s.switch_abandoned());
     }
 }
 
@@ -78,7 +103,7 @@ fn internal() -> String {
 
 pub fn with_session<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> Result<T, String> {
     let records = app.try_state::<Records>().ok_or_else(internal)?;
-    let mut session = records.0.lock().map_err(|_| internal())?;
+    let mut session = protect::lock_session(&records.0);
     Ok(f(&mut session))
 }
 
@@ -108,8 +133,10 @@ fn wipe(secrets: &mut [&mut String]) {
 /// the keyed start-up check, a restore or switch waiting for the key, then
 /// the pool, opened as the records are and handed to the SQL plugin. If
 /// plain records are in place after that (a switch to "off" was just
-/// finished), the plugin opens them as usual.
-pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<(), String> {
+/// finished), the plugin opens them as usual. Answers `Damaged` when the
+/// key is right but the records file is damaged: nothing is opened, and the
+/// key is kept for a restore.
+pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, String> {
     let dir = folder(app)?;
     let opened = protect::open(&dir, &schema(), &stamp(), &key)?;
     if let Some(outcome) = opened.outcome {
@@ -119,10 +146,15 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<(), Strin
             }
         }
     }
+    if opened.damaged {
+        with_session(app, |s| s.opened_damaged(key))?;
+        log::warn!("The key is right, but the records file is damaged; it was not opened.");
+        return Ok(Opened::Damaged);
+    }
     if !opened.encrypted {
         with_session(app, |s| s.opened(key, false))?;
         log::info!("Records are not encrypted after unlocking; the SQL plugin opens them.");
-        return Ok(());
+        return Ok(Opened::Open);
     }
     let instances = app.state::<tauri_plugin_sql::DbInstances>();
     let mut pools = instances.0.write().await;
@@ -133,7 +165,21 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<(), Strin
     pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
     with_session(app, |s| s.opened(key, true))?;
     log::info!("Encrypted records unlocked and opened.");
-    Ok(())
+    Ok(Opened::Open)
+}
+
+/// What `open_with_key` did.
+pub enum Opened {
+    Open,
+    Damaged,
+}
+
+/// The screens' answer after the right password or recovery key.
+fn opened_reply(opened: Opened) -> Reply {
+    match opened {
+        Opened::Open => Reply::ok(),
+        Opened::Damaged => Reply::problem(Problem::RecordsDamaged),
+    }
 }
 
 pub fn steps() -> Vec<(i64, &'static str, &'static str)> {
@@ -214,7 +260,7 @@ pub async fn unlock_records(app: AppHandle, mut password: String) -> Result<Repl
     let unlocked = protect::unlock(&dir, &password);
     wipe(&mut [&mut password]);
     match unlocked {
-        Ok(key) => open_with_key(&app, key).await.map(|()| Reply::ok()),
+        Ok(key) => open_with_key(&app, key).await.map(opened_reply),
         other => protect::reply(other, |_| Reply::ok()),
     }
 }
@@ -228,7 +274,7 @@ pub async fn unlock_with_recovery_key(app: AppHandle, mut recovery_key: String, 
     let unlocked = protect::unlock_with_recovery_key(&dir, &schema(), &recovery_key, &new_password, &stamp());
     wipe(&mut [&mut recovery_key, &mut new_password]);
     match unlocked {
-        Ok(key) => open_with_key(&app, key).await.map(|()| Reply::ok()),
+        Ok(key) => open_with_key(&app, key).await.map(opened_reply),
         other => protect::reply(other, |_| Reply::ok()),
     }
 }
@@ -272,7 +318,13 @@ pub async fn finish_protecting(app: AppHandle, mut last_two_groups: String) -> R
         })?;
         return Ok(Reply::problem(Problem::GroupsDoNotMatch));
     }
-    hold_writes(&app).await?;
+    if let Err(e) = hold_writes(&app).await {
+        with_session(&app, |s| {
+            s.set_pending(prepared);
+            s.switch_failed(&dir)
+        })?;
+        return Err(e);
+    }
     match protect::turn_on(&dir, &schema(), &prepared) {
         Ok(()) => {
             with_session(&app, |s| s.switch_ready())?;
@@ -319,7 +371,10 @@ pub async fn stop_protecting(app: AppHandle, mut password: String) -> Result<Rep
         with_session(&app, |s| s.switch_abandoned())?;
         return protect::reply(Err::<(), Refused>(refused), |()| Reply::ok());
     }
-    hold_writes(&app).await?;
+    if let Err(e) = hold_writes(&app).await {
+        with_session(&app, |s| s.switch_failed(&dir))?;
+        return Err(e);
+    }
     match protect::turn_off(&dir, &schema(), &key) {
         Ok(()) => {
             with_session(&app, |s| s.switch_ready())?;
@@ -434,13 +489,16 @@ pub fn open_protected_backup(
     mut new_password: Option<String>,
 ) -> Result<Reply, String> {
     let dir = folder(&app)?;
-    let key = current_key(&app);
+    // Onto protected records the install keeps its own password, so no new
+    // one is chosen: records that are open (or damaged, with the key), and
+    // protected records that are not in their place.
+    let onto_protected = current_key(&app).is_some() || with_session(&app, |s| s.lock.is_missing())?;
     let answer = match (&password, &recovery_key) {
         (Some(password), _) => BackupAnswer::Password(password),
         (None, Some(typed)) => BackupAnswer::RecoveryKey { typed, new_password: new_password.as_deref() },
         (None, None) => return Err("Type the backup's password or its recovery key. Nothing was changed.".into()),
     };
-    let opened = protect::open_backup(&dir, Path::new(&path), &schema(), answer, key.is_some());
+    let opened = protect::open_backup(&dir, Path::new(&path), &schema(), answer, onto_protected);
     for secret in [&mut password, &mut recovery_key, &mut new_password].into_iter().flatten() {
         protect::wipe(secret);
     }
@@ -460,20 +518,28 @@ pub fn open_protected_backup(
 pub fn stage_protected_backup(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
     let dir = folder(&app)?;
     let key = current_key(&app);
-    with_session(&app, |s| -> Result<DatabaseInfo, String> {
-        s.refuse_while_held()?;
-        let backup = s
-            .backup_for(Path::new(&path))
-            .ok_or_else(|| "Choose the backup again and type its password. Nothing was changed.".to_string())?;
-        let staged = protect::stage_backup(&dir, &schema(), backup, key.as_ref());
-        if staged.is_err() && dbfiles::restore_pending(&dir) {
-            s.hold();
+    // Under the lock: one at a time, and the backup taken out of the
+    // session. The copy, check and export run without the lock.
+    let backup = with_session(&app, |s| -> Result<protect::BackupKey, String> {
+        s.begin_switch()?;
+        s.take_backup_for(Path::new(&path)).ok_or_else(|| {
+            s.switch_abandoned();
+            "Choose the backup again and type its password. Nothing was changed.".to_string()
+        })
+    })??;
+    let was_waiting = dbfiles::restore_pending(&dir);
+    let staged = protect::stage_backup(&dir, &schema(), &backup, key.as_ref());
+    with_session(&app, |s| {
+        s.switch_abandoned();
+        if staged.is_err() {
+            // A copy it made left waiting: nothing more is saved until the restart, as the message says.
+            if !was_waiting && dbfiles::restore_pending(&dir) {
+                s.hold();
+            }
+            s.hold_backup(backup);
         }
-        if staged.is_ok() {
-            s.forget_backup();
-        }
-        staged
-    })?
+    })?;
+    staged
 }
 
 /// Forgets a protected backup opened for a restore that was not made.
@@ -528,6 +594,154 @@ mod tests {
         let ours = include_str!("records.rs");
         for name in registered.iter().filter(|h| ours.contains(&format!("pub fn {h}(")) || ours.contains(&format!("pub async fn {h}("))) {
             assert!(named.contains(name), "{name} is registered but not in lock.ts");
+        }
+    }
+
+    /// The text from `start` to its matching closing bracket, exclusive.
+    fn bracketed(text: &str, open: char, close: char) -> &str {
+        let mut depth = 0;
+        for (i, c) in text.char_indices() {
+            if c == open {
+                depth += 1;
+            } else if c == close {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[1..i];
+                }
+            }
+        }
+        panic!("no closing {close}");
+    }
+
+    /// The names at the top level of `a, b: x(c, d), e`.
+    fn names_in(list: &str) -> std::collections::BTreeSet<String> {
+        let (mut depth, mut part, mut parts) = (0, String::new(), Vec::new());
+        for c in list.chars() {
+            match c {
+                '(' | '{' | '[' | '<' => depth += 1,
+                ')' | '}' | ']' | '>' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(std::mem::take(&mut part));
+                    continue;
+                }
+                _ => {}
+            }
+            part.push(c);
+        }
+        parts.push(part);
+        parts
+            .iter()
+            .map(|p| p.split(':').next().unwrap().trim().trim_start_matches("mut ").trim().to_string())
+            .filter(|p| !p.is_empty())
+            .collect()
+    }
+
+    fn camel(snake: &str) -> String {
+        let mut out = String::new();
+        let mut up = false;
+        for c in snake.chars() {
+            if c == '_' {
+                up = true;
+            } else if up {
+                out.push(c.to_ascii_uppercase());
+                up = false;
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    /// Each command the screens call is sent the very arguments the shell's
+    /// command takes, by name (camelCase on the screens' side, as Tauri
+    /// turns them into the command's snake_case ones).
+    #[test]
+    fn the_contract_and_the_commands_take_the_same_arguments() {
+        let lock_ts = include_str!("../../src/lib/lock.ts");
+        let rust = [include_str!("records.rs"), include_str!("lib.rs")].concat();
+        let mut checked = 0;
+        for rest in lock_ts.split("invoke").skip(1) {
+            let rest = if rest.starts_with('<') { &rest[rest.find('>').unwrap() + 1..] } else { rest };
+            let Some(after) = rest.strip_prefix("('") else { continue };
+            let name = after.split('\'').next().unwrap();
+            let after = after[name.len() + 1..].trim_start();
+            let sent = match after.strip_prefix(',') {
+                Some(more) => names_in(bracketed(more.trim_start(), '{', '}')),
+                None => Default::default(),
+            };
+            let signature = [format!("pub fn {name}("), format!("pub async fn {name}(")]
+                .iter()
+                .find_map(|head| rust.find(head.as_str()).map(|at| &rust[at + head.len() - 1..]))
+                .unwrap_or_else(|| panic!("{name} has no command"));
+            let taken: std::collections::BTreeSet<String> =
+                names_in(bracketed(signature, '(', ')')).into_iter().filter(|a| a != "app").map(|a| camel(&a)).collect();
+            assert_eq!(sent, taken, "the arguments of {name}");
+            checked += 1;
+        }
+        assert!(checked >= 18, "{checked}");
+    }
+
+    /// The names the screens read from an answer: the `const { … }` right
+    /// after `marker` in lock.ts.
+    fn read_by_screens(marker: &str) -> std::collections::BTreeSet<String> {
+        let lock_ts = include_str!("../../src/lib/lock.ts");
+        let from = lock_ts.find(marker).unwrap_or_else(|| panic!("{marker} is not in lock.ts"));
+        let rest = &lock_ts[from..];
+        let at = rest.find("const {").unwrap();
+        names_in(bracketed(&rest[at + 6..], '{', '}'))
+    }
+
+    fn keys(value: impl serde::Serialize) -> std::collections::BTreeSet<String> {
+        serde_json::to_value(value).unwrap().as_object().unwrap().keys().cloned().collect()
+    }
+
+    /// Every answer, with each of its parts filled in, has exactly the
+    /// names the screens read from it.
+    #[test]
+    fn the_answers_have_the_shapes_the_contract_reads() {
+        let state = LockState {
+            state: "locked",
+            key_id: Some("F35F-A2ED-BC3B-8D60".into()),
+            key_file: Some(protect::KeyFileState::Ok),
+            just_switched: Some(protect::Switched::On),
+            restore_waiting: true,
+        };
+        assert_eq!(keys(state), read_by_screens("export function readStatus"));
+        let kept = Kept { kept: true, file_name: Some("pitoolkit-before-encryption-20261128-101500.db".into()), others: 1 };
+        assert_eq!(keys(kept), read_by_screens("export async function unprotectedCopy"));
+        let needs = BackupNeeds::Key { key_file: protect::KeyFileState::Missing };
+        assert_eq!(keys(needs), read_by_screens("export async function backupNeedsKey"));
+        assert_eq!(keys(Reply::problem(Problem::RecordsDamaged)), read_by_screens("function readResult"));
+        let lock_ts = include_str!("../../src/lib/lock.ts");
+        // `key` and `info` are read where the answer carries them.
+        assert!(lock_ts.contains("(answer as { key?: unknown }).key") && lock_ts.contains("(reply as { info?: unknown }).info"));
+        // Every problem the shell can answer is one the screens know.
+        for problem in [
+            Problem::WrongPassword,
+            Problem::NotARecoveryKey,
+            Problem::NotForTheseRecords,
+            Problem::PasswordTooShort,
+            Problem::GroupsDoNotMatch,
+            Problem::RecordsNotOpen,
+            Problem::NotForThisBackup,
+            Problem::RecordsDamaged,
+        ] {
+            let word = serde_json::to_value(problem).unwrap();
+            assert!(lock_ts.contains(&format!("'{}'", word.as_str().unwrap())), "{word}");
+        }
+        for switched in [
+            protect::Switched::On,
+            protect::Switched::Off,
+            protect::Switched::StartedAgain,
+            protect::Switched::OnUndone,
+            protect::Switched::RestoreUndone,
+            protect::Switched::OffUndone,
+        ] {
+            let word = serde_json::to_value(switched).unwrap();
+            assert!(lock_ts.contains(&format!("'{}'", word.as_str().unwrap())), "{word}");
+        }
+        for state in ["off", "locked", "unlocked", "missing", "damaged"] {
+            assert!(lock_ts.contains(&format!("state !== '{state}'")), "{state}");
         }
     }
 }

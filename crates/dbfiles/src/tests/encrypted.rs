@@ -933,11 +933,13 @@ fn a_stop_while_decrypting_leaves_a_plain_copy_that_the_next_start_removes() {
     let away = TempFolder::new("stop-decrypt-away");
     fs::rename(&live, away.join("held.db")).unwrap();
     assert_eq!(remove_working_copies(&data.0), WorkingCopies { removed: 0, left: 6 });
+    assert_eq!(working_copies_left(&data.0), 6);
     assert!(left.exists());
     fs::rename(away.join("held.db"), &live).unwrap();
 
     assert_eq!(remove_working_copies(&data.0), WorkingCopies { removed: 6, left: 0 });
     assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
+    assert_eq!(working_copies_left(&data.0), 0);
     assert_eq!(titles_with(&live, key()).unwrap(), vec![TITLE; 3]);
     assert_eq!(remove_working_copies(&data.0), WorkingCopies::default());
 }

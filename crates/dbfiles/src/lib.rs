@@ -218,6 +218,17 @@ pub struct WorkingCopies {
     pub left: usize,
 }
 
+/// How many working copies (and their side files) are in the data folder
+/// now. Only reads. For the support file, after `remove_working_copies`.
+pub fn working_copies_left(data_dir: &Path) -> usize {
+    WORKING_COPIES
+        .iter()
+        .map(|name| data_dir.join(name))
+        .flat_map(|path| std::iter::once(path.clone()).chain(SIDE_SUFFIXES.iter().map(move |s| side_file(&path, s))))
+        .filter(|file| file.symlink_metadata().is_ok())
+        .count()
+}
+
 /// At start-up, before anything else: removes the working copies a stop
 /// part-way (the app closed, a power cut) left in the data folder. One of
 /// them can be a whole unprotected copy of protected records, made while the

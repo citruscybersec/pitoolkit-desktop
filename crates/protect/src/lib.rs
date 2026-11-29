@@ -850,6 +850,8 @@ pub(crate) fn unlock_with_recovery_key_with(
     if path.exists() && !ours {
         let aside = set_aside_key_name(dir, stamp);
         copy_synced(&path, &aside).map_err(|e| {
+            // A part-written copy is not kept: the key file itself is untouched.
+            let _ = fs::remove_file(&aside);
             Refused::Failed(format!(
                 "The key file could not be kept before it was replaced ({e}). Your records were not opened and nothing was changed. Try again."
             ))
