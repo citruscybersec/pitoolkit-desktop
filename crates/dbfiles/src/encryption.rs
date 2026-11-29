@@ -13,12 +13,12 @@ use std::path::Path;
 use std::pin::Pin;
 
 use sqlx::migrate::{Migration, MigrationSource, MigrationType, Migrator};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::ConnectOptions;
 
 pub use sqlx::SqlitePool;
 
-use crate::check::{confirm_sqlcipher, connect_keyed};
+use crate::check::confirm_sqlcipher;
 use crate::key::RecordsKey;
 
 /// The version of SQLCipher this program is built with, as SQLCipher gives
@@ -43,6 +43,8 @@ fn options(path: &Path, key: &RecordsKey) -> SqliteConnectOptions {
     SqliteConnectOptions::new()
         .filename(path)
         .pragma("key", key.pragma_value().as_str().to_owned())
+        // Never made here: a missing file is refused by SQLite.
+        .create_if_missing(false)
         .disable_statement_logging()
 }
 
@@ -57,14 +59,16 @@ impl MigrationSource<'static> for List {
     }
 }
 
-/// Opens the encrypted records at `path` as a connection pool, making the
-/// file if there is none, and applies `migrations` (version, description,
-/// SQL) the way the SQL plugin does. Call it on the app's own async runtime:
-/// the pool lives on the runtime it was made on.
+/// Opens the encrypted records at `path` as a connection pool and applies
+/// `migrations` (version, description, SQL) the way the SQL plugin does.
+/// Call it on the app's own async runtime: the pool lives on the runtime it
+/// was made on.
 ///
-/// Refuses, changing nothing, a file that is plain SQLite (it was never
-/// encrypted), a file the key does not open, and a program built without
-/// SQLCipher (plain SQLite would ignore the key and write in the clear).
+/// Refuses, changing nothing, a file that is missing or empty (it never
+/// makes one: see `open_records_pool_as_they_are`), a file that is plain
+/// SQLite (it was never encrypted), a file the key does not open, and a
+/// program built without SQLCipher (plain SQLite would ignore the key and
+/// write in the clear).
 pub async fn open_records_pool(
     path: &Path,
     key: &RecordsKey,
@@ -78,27 +82,33 @@ pub async fn open_records_pool(
     Ok(pool)
 }
 
+/// What opening existing records says when there is no records file to open.
+pub const NO_RECORDS_FILE: &str =
+    "The records file is missing or empty, so it was not opened, and no new one was made. Nothing was changed.";
+
+fn has_content(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
 /// `open_records_pool` without applying the migrations: the records are
 /// opened exactly as they are, so the start-up check can still find them
 /// older and offer a backup first, as it does for plain records. Bring them
 /// up to date afterwards with `bring_up_to_date`.
+///
+/// **It never makes a records file.** A missing or empty file is refused
+/// before anything opens it. Every connection is opened without SQLite's
+/// "create" flag, so a file that goes between that look and the open is
+/// refused by SQLite itself; and a file emptied in that moment holds no
+/// page, which the first read checks, so it is refused before anything can
+/// be written into it. Making new encrypted records is only ever done by
+/// the tests (and, for the app, by staging a copy: `stage_encryption`).
 pub async fn open_records_pool_as_they_are(path: &Path, key: &RecordsKey) -> Result<SqlitePool, String> {
+    if !has_content(path) {
+        return Err(NO_RECORDS_FILE.into());
+    }
     if crate::check::is_plain_sqlite(path) {
         return Err("The records file is not encrypted, so it is not opened with a key. Nothing was changed.".into());
     }
-    let exists = fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false);
-    if !exists {
-        // A new file, in write-ahead-log mode as the SQL plugin makes it.
-        let text = key.pragma_value();
-        let created = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .disable_statement_logging();
-        let conn = connect_keyed(created, Some(&text)).await.map_err(|e| format!("The records file could not be made ({e})."))?;
-        sqlx::Connection::close(conn).await.map_err(|e| format!("The records file could not be made ({e})."))?;
-    }
-
     let pool = SqlitePoolOptions::new()
         .connect_with(options(path, key))
         .await
@@ -107,16 +117,23 @@ pub async fn open_records_pool_as_they_are(path: &Path, key: &RecordsKey) -> Res
         let mut conn = pool.acquire().await?;
         confirm_sqlcipher(&mut conn).await?;
         // The first read: SQLCipher checks the key against the first page here.
-        sqlx::query("SELECT count(*) FROM sqlite_master").fetch_one(&mut *conn).await.map(|_| ())
+        sqlx::query("SELECT count(*) FROM sqlite_master").fetch_one(&mut *conn).await?;
+        // A file emptied after the look above has no page: it is not the records.
+        let pages: i64 = sqlx::query_scalar("PRAGMA page_count").fetch_one(&mut *conn).await?;
+        Ok::<i64, sqlx::Error>(pages)
     }
     .await;
-    if let Err(e) = checked {
-        pool.close().await;
-        return Err(format!(
-            "The records could not be opened with this key, or the file is damaged. Nothing was changed. ({e})"
-        ));
+    match checked {
+        Ok(pages) if pages > 0 => Ok(pool),
+        Ok(_) => {
+            pool.close().await;
+            Err(NO_RECORDS_FILE.into())
+        }
+        Err(e) => {
+            pool.close().await;
+            Err(format!("The records could not be opened with this key, or the file is damaged. Nothing was changed. ({e})"))
+        }
     }
-    Ok(pool)
 }
 
 /// Applies `migrations` to records opened with `open_records_pool_as_they_are`,
@@ -139,13 +156,17 @@ pub async fn bring_up_to_date(pool: &SqlitePool, migrations: Vec<(i64, &'static 
 /// Opens plain records as the SQL plugin does (`sqlite:` and the path, with
 /// sqlx's own settings), for the shell to hand back to the plugin after it
 /// closed them to hold writes and the change it was holding them for failed.
-/// The file must already be there: nothing is made or migrated here.
+/// The file must already be there: nothing is made or migrated here (every
+/// connection is opened without SQLite's "create" flag).
 pub async fn open_plain_pool(path: &Path) -> Result<SqlitePool, String> {
+    if !has_content(path) {
+        return Err(NO_RECORDS_FILE.into());
+    }
     if !crate::check::is_plain_sqlite(path) {
         return Err("The records file is not a plain records file, so it was not opened. Nothing was changed.".into());
     }
     SqlitePoolOptions::new()
-        .connect_with(SqliteConnectOptions::new().filename(path))
+        .connect_with(SqliteConnectOptions::new().filename(path).create_if_missing(false))
         .await
         .map_err(|e| format!("The records could not be opened ({e})."))
 }

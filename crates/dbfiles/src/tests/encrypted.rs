@@ -32,11 +32,32 @@ fn app_migrations() -> Vec<(i64, &'static str, &'static str)> {
         .collect()
 }
 
-/// Opens (making it if needed) encrypted records at `path` through the pool,
-/// adds a case three times, and closes the pool, as the app does on the way out.
+/// Makes a new, empty encrypted records file at `path`, in write-ahead-log
+/// mode as the SQL plugin makes plain ones. Only the tests make one this
+/// way: the app's own functions open existing records and never make them.
+async fn create_encrypted_records(path: &Path, key: &RecordsKey) {
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .disable_statement_logging();
+    let conn = check::connect_keyed(options, Some(&key.pragma_value())).await.unwrap();
+    // A first page, so the file is not empty.
+    let mut conn = conn;
+    sqlx::query("CREATE TABLE IF NOT EXISTS made_by_the_tests (id INTEGER)").execute(&mut conn).await.unwrap();
+    sqlx::query("DROP TABLE made_by_the_tests").execute(&mut conn).await.unwrap();
+    sqlx::Connection::close(conn).await.unwrap();
+}
+
+/// Opens (making it if needed, as only the tests do) encrypted records at
+/// `path` through the pool, adds a case three times, and closes the pool, as
+/// the app does on the way out.
 fn make_encrypted(live: &Path, title: &str) {
     let (path, title) = (live.to_path_buf(), title.to_string());
     block(async move {
+        if !fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+            create_encrypted_records(&path, &key()).await;
+        }
         let pool = open_records_pool(&path, &key(), app_migrations()).await.unwrap();
         // Separate statements, as the screens send them: each may use a different pooled connection.
         for _ in 0..3 {
@@ -1171,4 +1192,36 @@ fn sqlcipher_writes_nothing_on_a_wrong_key() {
     assert_eq!(sqlcipher_log_lines(&quiet), Vec::<&str>::new(), "{quiet}");
     assert!(!quiet.to_ascii_lowercase().contains("hmac"), "{quiet}");
     every_key_form_absent(&quiet);
+}
+
+// ---------------------------------------------------------------------------
+// Opening the records never makes them.
+
+/// The fourth review: the shell opens existing encrypted records with this,
+/// and a file that went (or was emptied) a moment before must be refused,
+/// never made anew with the records' key.
+#[test]
+fn opening_existing_records_refuses_a_missing_or_empty_file_and_makes_nothing() {
+    for emptied in [false, true] {
+        let dir = TempFolder::new("open-never-makes");
+        let live = dir.join(DATABASE_FILE);
+        if emptied {
+            fs::write(&live, b"").unwrap();
+        }
+        let before = folder_hash(&dir);
+        for with_migrations in [false, true] {
+            let path = live.clone();
+            let opened = block(async move {
+                let pool = if with_migrations {
+                    open_records_pool(&path, &key(), app_migrations()).await
+                } else {
+                    open_records_pool_as_they_are(&path, &key()).await
+                };
+                pool.map(|p| drop(p))
+            });
+            let message = opened.unwrap_err();
+            assert!(message.contains("missing or empty"), "{message}");
+            assert!(folder_hash(&dir) == before, "emptied {emptied}: a records file was made");
+        }
+    }
 }

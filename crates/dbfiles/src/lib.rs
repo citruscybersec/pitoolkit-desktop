@@ -390,11 +390,14 @@ pub fn stage_restore(data_dir: &Path, source: &Path, schema: &Schema, key: Optio
 
 /// Makes `partial`, one of our own checked copies in the data folder, the
 /// restore waiting for the next start, noting `came_from` for the message
-/// after the restart. On failure nothing is left staged.
+/// after the restart. The note is on disk (flushed) before the copy takes
+/// the waiting name: what the copy is for (a backup the PI chose, or a copy
+/// of the records themselves) is decided from it. On failure nothing is
+/// left staged.
 fn stage_checked(data_dir: &Path, partial: &Path, came_from: &str) -> io::Result<()> {
     let staged = data_dir.join(STAGED_FILE);
     let note = data_dir.join(STAGED_INFO);
-    let result = fs::write(&note, format!("{came_from}\n")).and_then(|_| {
+    let result = write_synced(&note, &format!("{came_from}\n")).and_then(|_| {
         remove_own(&staged);
         fs::rename(partial, &staged)
     });
