@@ -676,6 +676,9 @@ fn turning_encryption_off_with_a_wrong_key_a_damaged_file_or_a_failure_at_any_st
         assert_eq!(folder_hash(&data), before, "{step:?} changed the data folder: {:?}", data.names());
     }
     assert_eq!(titles_with(&live, key()).unwrap(), vec![TITLE; 3]);
+    // The pool's last connection may still be closing (on Windows it can
+    // hold the log for a moment): let it finish before the folder is judged.
+    settle(&live);
     damage(&live);
     let damaged = folder_hash(&data);
     assert!(stage_decryption(&data.0, &schema, &key()).is_err());
