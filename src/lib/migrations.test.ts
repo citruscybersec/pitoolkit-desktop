@@ -129,7 +129,8 @@ describe('the desktop shell (src-tauri/src/lib.rs)', () => {
     const sqlAt = libRs.indexOf('tauri_plugin_sql::Builder::default()');
     expect(restoreAt).toBeGreaterThan(0);
     expect(restoreAt).toBeLessThan(sqlAt);
-    expect(libRs).toMatch(/dbfiles::apply_pending_restore\(/);
+    // Through the password crate, which wraps dbfiles::apply_pending_restore.
+    expect(libRs).toMatch(/protect::finish_restore\(/);
     const config = Object.values(
       import.meta.glob<string>('/src-tauri/tauri.conf.json', { query: '?raw', import: 'default', eager: true }),
     )[0];

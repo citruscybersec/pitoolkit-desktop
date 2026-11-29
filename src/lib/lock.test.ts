@@ -70,7 +70,7 @@ describe('preview: off at first', () => {
     expect(currentLockStatus()).toBeNull();
     expect(await lockState()).toEqual({ state: 'off', justSwitched: undefined });
     expect(currentLockStatus()?.state).toBe('off');
-    expect(await unprotectedCopy()).toEqual({ kept: false });
+    expect(await unprotectedCopy()).toEqual({ kept: false, fileName: undefined, others: 0 });
   });
 
   it('refuses a short password before making a key', async () => {
@@ -114,9 +114,10 @@ describe('preview: protected', () => {
     expect((await lockState()).state).toBe('locked');
     expect(await unlock('river stone lamp')).toEqual({ ok: true });
     expect(await lockState()).toMatchObject({ state: 'unlocked', justSwitched: 'on' });
-    expect(await unprotectedCopy()).toEqual({ kept: true });
+    expect(await unprotectedCopy()).toMatchObject({ kept: true, fileName: 'pitoolkit-before-encryption-20261120-091500.db' });
     await deleteUnprotectedCopy();
-    expect(await unprotectedCopy()).toEqual({ kept: false });
+    // Deleted; preview keeps one other unprotected copy while the password is on.
+    expect(await unprotectedCopy()).toEqual({ kept: false, fileName: undefined, others: 1 });
   });
 
   it('says "just turned on" only at the first start after it', async () => {
@@ -184,7 +185,7 @@ describe('preview: starting again with both lost', () => {
   it('refuses to delete the unprotected copy before the protected records have opened', async () => {
     await turnOn('river stone lamp');
     expect(await deleteUnprotectedCopy()).toEqual({ ok: false, problem: 'records-not-open' });
-    expect(await unprotectedCopy()).toEqual({ kept: true });
+    expect(await unprotectedCopy()).toMatchObject({ kept: true, fileName: 'pitoolkit-before-encryption-20261120-091500.db' });
   });
 });
 

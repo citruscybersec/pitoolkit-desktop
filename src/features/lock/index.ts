@@ -4,17 +4,21 @@
 //    `useLockNotice` once the records have opened, before the set-up guide;
 //  - Settings shows `PasswordSection` after Backup, and `BackupProtectedLine`
 //    inside Backup;
-//  - the set-up guide offers `ProtectDialog` in its own step.
+//  - the set-up guide offers `ProtectDialog` in its own step;
+//  - restoring (datasafety) asks for a protected backup's own password with
+//    `ProtectedBackupDialog`, and the damaged-records screen offers the
+//    recovery key with `RecoverDamagedRecords`.
 // When protection is not available, none of them shows anything.
 
 import type { FeatureModule } from '../../shared/feature';
 import './lock.css';
 
-export { LockGate } from './LockGate';
+export { LockGate, RecoverDamagedRecords } from './LockGate';
+export { ProtectedBackupDialog, protectedRestoreLine, type OpenedBackup } from './ProtectedBackup';
 export { useLockNotice } from './Notice';
 export { BackupProtectedLine, PasswordSection } from './PasswordSection';
 export { ProtectDialog, type BackUpNow } from './ProtectDialog';
-export { useLockStatus, useRestartCount } from './useLockStatus';
+export { useKnownLockStatus, useLockStatus, useRestartCount } from './useLockStatus';
 export { WORDS as LOCK_WORDS } from './words';
 
 export const feature: FeatureModule = { id: 'lock' };

@@ -5,6 +5,11 @@
 // Nothing here opens or changes the records database. Checking a backup
 // reads a copy of it; confirming copies it into the app's data folder; the
 // swap itself happens at the next start, before the database is opened.
+//
+// A protected backup that the records' own key does not open (a new PC, no
+// password here, another password, or one of PIToolkit's own protected
+// kept files) is first opened with its own password or recovery key
+// (`ProtectedBackupDialog`, in the lock feature), then confirmed the same way.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
@@ -24,7 +29,9 @@ import {
   type KeptDatabase,
 } from '../../lib/files';
 import { formatBytes, formatTimestamp } from '../../lib/format';
+import { backupNeedsKey, forgetProtectedBackup, stageProtectedBackup, type KeyFileState } from '../../lib/lock';
 import { Button, Callout, Checkbox, Dialog, EmptyState, More, Table } from '../../ui';
+import { ProtectedBackupDialog, protectedRestoreLine, useKnownLockStatus, type OpenedBackup } from '../lock';
 import { MOVING_GUIDE_PATH } from './CaseFoldersSection';
 import { versionInWords } from './startup';
 
@@ -36,16 +43,69 @@ export function keptAtMs(fileName: string): number {
   return new Date(y, mo - 1, d, h, mi, s).getTime();
 }
 
-/** What a kept file is, in words, rather than its file name (which is behind "Open folder"). */
-export function keptKindLabel(file: KeptDatabase): string {
+/**
+ * What a kept file is, in words, rather than its file name (which is behind
+ * "Open folder"). While a password is on (`protectedHere`), every plain one
+ * says it is not protected.
+ */
+export function keptKindLabel(file: KeptDatabase, protectedHere = false): string {
+  const notProtected = protectedHere && file.encrypted !== true ? ' (not protected)' : '';
   switch (file.kind) {
     case 'beforeProtection':
       return 'Unprotected copy from before the password';
     case 'setAside':
-      return 'Locked records, set aside';
+      return file.encrypted ? 'Locked records, set aside' : `Records set aside when starting again${notProtected}`;
     default:
-      return file.encrypted ? 'Records before a restore (protected)' : 'Records before a restore';
+      return file.encrypted ? 'Records before a restore (protected)' : `Records before a restore${notProtected}`;
   }
+}
+
+/**
+ * Choosing a backup or a kept file to restore: a protected one that the
+ * records' own key does not open asks for its own password first; then the
+ * confirmation. `choose` throws a plain message when the file cannot be
+ * restored; `dialogs` are rendered by the caller.
+ */
+function useRestoreChoice(onStaged?: () => void) {
+  const status = useKnownLockStatus();
+  const [ask, setAsk] = useState<{ path: string; keyFile: KeyFileState } | null>(null);
+  const [chosen, setChosen] = useState<{ info: DatabaseInfo; opened?: OpenedBackup } | null>(null);
+
+  const choose = useCallback(async (path: string) => {
+    const needs = await backupNeedsKey(path);
+    if (needs.needs === 'key') {
+      setAsk({ path, keyFile: needs.keyFile });
+      return;
+    }
+    setChosen({ info: await checkBackup(path) });
+  }, []);
+
+  const dialogs = (
+    <>
+      <ProtectedBackupDialog
+        ask={ask}
+        status={status}
+        onOpened={(opened) => {
+          setAsk(null);
+          setChosen({ info: opened.info, opened });
+        }}
+        onClose={() => {
+          setAsk(null);
+          void forgetProtectedBackup();
+        }}
+      />
+      <ConfirmRestoreDialog
+        info={chosen?.info ?? null}
+        protectedLine={chosen?.opened ? protectedRestoreLine(chosen.opened, status) : undefined}
+        onClose={() => {
+          if (chosen?.opened) void forgetProtectedBackup();
+          setChosen(null);
+        }}
+        onStaged={onStaged}
+      />
+    </>
+  );
+  return { choose, dialogs };
 }
 
 /** How long to wait for the restart before saying it did not happen. */
@@ -55,7 +115,7 @@ export const RESTART_WAIT_MS = 10_000;
 export function RestoreFromBackup({ onStaged, aside }: { onStaged?: () => void; aside?: ReactNode } = {}) {
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [info, setInfo] = useState<DatabaseInfo | null>(null);
+  const restore = useRestoreChoice(onStaged);
 
   async function choose() {
     setProblem(null);
@@ -63,7 +123,7 @@ export function RestoreFromBackup({ onStaged, aside }: { onStaged?: () => void; 
       const path = await pickBackupFile('Choose the backup to restore');
       if (path === null) return;
       setChecking(true);
-      setInfo(await checkBackup(path));
+      await restore.choose(path);
     } catch (error) {
       setProblem(errorMessage(error));
     } finally {
@@ -84,7 +144,7 @@ export function RestoreFromBackup({ onStaged, aside }: { onStaged?: () => void; 
           <p>{problem}</p>
         </Callout>
       )}
-      <ConfirmRestoreDialog info={info} onClose={() => setInfo(null)} onStaged={onStaged} />
+      {restore.dialogs}
     </div>
   );
 }
@@ -92,10 +152,13 @@ export function RestoreFromBackup({ onStaged, aside }: { onStaged?: () => void; 
 /** What a backup holds, and the deliberate confirmation before it replaces everything. */
 export function ConfirmRestoreDialog({
   info,
+  protectedLine,
   onClose,
   onStaged,
 }: {
   info: DatabaseInfo | null;
+  /** For a protected backup opened with its own key: the one line on what the install ends up with. */
+  protectedLine?: string;
   onClose: () => void;
   /** Called once the backup is waiting for the next start. */
   onStaged?: () => void;
@@ -139,7 +202,8 @@ export function ConfirmRestoreDialog({
     setProblem(null);
     setBusy(true);
     try {
-      await stageRestore(info.path);
+      if (protectedLine !== undefined) await stageProtectedBackup(info.path);
+      else await stageRestore(info.path);
     } catch (error) {
       setProblem(errorMessage(error));
       setBusy(false);
@@ -300,6 +364,7 @@ export function ConfirmRestoreDialog({
             <li>The backup file itself is not changed.</li>
             <li>PIToolkit closes and opens again to make the change.</li>
           </ul>
+          {protectedLine !== undefined && <p className="datasafety-protected-line">{protectedLine}</p>}
           {!insideApp && (
             <p className="hint">Preview mode: this is sample information, and restoring is only available in the installed app.</p>
           )}
@@ -328,7 +393,8 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
-  const [info, setInfo] = useState<DatabaseInfo | null>(null);
+  const restore = useRestoreChoice(onStaged);
+  const status = useKnownLockStatus();
 
   const load = useCallback(async () => {
     try {
@@ -347,7 +413,7 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
     setProblem(null);
     setChecking(file.path);
     try {
-      setInfo(await checkBackup(file.path));
+      await restore.choose(file.path);
     } catch (error) {
       setProblem(errorMessage(error));
     } finally {
@@ -389,7 +455,7 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
               header: 'Kept',
               render: (file) => formatTimestamp(keptAtMs(file.fileName)) || file.fileName,
             },
-            { key: 'kind', header: 'What it is', render: (file) => keptKindLabel(file) },
+            { key: 'kind', header: 'What it is', render: (file) => keptKindLabel(file, status?.state === 'unlocked') },
             { key: 'size', header: 'Size', numeric: true, render: (file) => formatBytes(file.size) },
             {
               key: 'action',
@@ -411,10 +477,12 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
       {kept !== null && (
         <div className="datasafety-folder">
           <p className="hint">
-            PIToolkit never deletes these files.
+            PIToolkit keeps these files until you delete them.
             <More label="More about kept files">
               They are in <span className="path">{kept.folder}</span>. Delete old ones in File Explorer when you are sure
-              you no longer need them.
+              you no longer need them. The only one PIToolkit deletes is the unprotected copy from setting a password, and
+              only when you choose to delete it. Protected ones are restored with the password they were made with, or
+              their recovery key.
             </More>
           </p>
           <Button variant="ghost" onClick={() => void open()}>
@@ -427,7 +495,7 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
           <p>{problem}</p>
         </Callout>
       )}
-      <ConfirmRestoreDialog info={info} onClose={() => setInfo(null)} onStaged={onStaged} />
+      {restore.dialogs}
     </div>
   );
 }

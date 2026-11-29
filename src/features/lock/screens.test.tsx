@@ -322,7 +322,7 @@ describe('the unlock screen', () => {
     await press('Start again with no records…');
     expect(heading()).toBe('Start again with no records?');
     expect(text()).toContain(
-      'Your locked records are not deleted. They are set aside on this PC, in case the recovery sheet turns up.',
+      'Your locked records are not deleted. They are set aside on this PC: if the recovery sheet turns up, restore them from Settings.',
     );
     expect(text()).toContain('PIToolkit restarts with no records and no password.');
     expect(text()).toContain('A backup made before you set the password can be restored afterwards from Settings.');
@@ -384,6 +384,15 @@ describe('the unlock screen', () => {
     expect(all().some((el) => el.localName === 'input')).toBe(false);
     expect(text()).not.toContain('Start again');
     expect(control.order).toEqual(['lock']);
+    // The recovery key still opens the records here.
+    await press('Use your recovery key');
+    expect(heading()).toBe('Use your recovery key');
+    expect(text()).toContain('Your recovery key still opens your records here.');
+    await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(''));
+    await type('New password', 'a new password');
+    await type('Type the new password again', 'a new password');
+    await press('Open with the new password');
+    expect(showsShell()).toBe(true);
   });
 });
 
@@ -472,7 +481,7 @@ describe('turning protection on and off from Settings', () => {
 
     // Delete the kept copy, after asking.
     await press('Delete it…');
-    expect(text()).toContain('Your protected records are not touched.');
+    expect(text()).toContain('Your protected records and the other kept files are not touched.');
     await press('Delete the copy');
     expect(text()).not.toContain('An unprotected copy of your records from before is still on this PC.');
 
@@ -589,6 +598,79 @@ describe('deleting the unprotected copy too early', () => {
     await settle();
     await press('Delete the copy');
     expect(text()).toContain('The copy can be deleted once your protected records have opened. Try again from Settings.');
-    expect(await lock.unprotectedCopy()).toEqual({ kept: true });
+    expect(await lock.unprotectedCopy()).toMatchObject({ kept: true });
+  });
+});
+
+describe('restoring a protected backup', () => {
+  async function chooseTheBackup(simulate: string) {
+    await open(`?simulate=${simulate}`, '#/settings');
+    await press('Restore from a backup…');
+    expect(heading()).toBe('This backup is protected');
+  }
+
+  it('asks for the password it was made with, refuses a wrong one, and says the records will be protected by it', async () => {
+    await chooseTheBackup('restore-protected');
+    expect(text()).toContain('Type the password it was made with.');
+    await type('The backup’s password', 'not the one at all');
+    await press('Check the backup');
+    expect(text()).toContain('That password does not open this backup.');
+    expect(heading()).toBe('This backup is protected');
+    await type('The backup’s password', PREVIEW_PASSWORD);
+    await press('Check the backup');
+    expect(heading()).toBe('Restore this backup?');
+    expect(text()).toContain('23 cases, 41 contacts and 7 invoices');
+    expect(text()).toContain('PIToolkit will then be protected by this backup’s password, and ask for it each time it opens.');
+    expect(text()).toContain('pitoolkit-before-restore-');
+    expectNothingLogged([PREVIEW_PASSWORD, 'not the one at all']);
+  });
+
+  it('offers its recovery key instead, with a new password for PIToolkit, and refuses each mistake', async () => {
+    await chooseTheBackup('restore-protected');
+    await press('Use its recovery key instead');
+    expect(text()).toContain('Type the 16 groups from the backup’s recovery sheet.');
+    await type('Recovery key', 'ABCD'.repeat(16));
+    await type('Choose a password for PIToolkit', 'river stone lamp');
+    await type('Type it again', 'river stone lamp');
+    await press('Check the backup');
+    expect(text()).toContain('That recovery key does not open this backup.');
+    await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(' '));
+    await type('Choose a password for PIToolkit', 'short');
+    await type('Type it again', 'short');
+    await press('Check the backup');
+    expect(text()).toContain('Use at least 10 characters.');
+    await type('Choose a password for PIToolkit', 'river stone lamp');
+    await type('Type it again', 'river stone lamp');
+    await press('Check the backup');
+    expect(heading()).toBe('Restore this backup?');
+    expect(text()).toContain('PIToolkit will then be protected by the password you chose, and ask for it each time it opens.');
+    expectNothingLogged(['river stone lamp', PREVIEW_RECOVERY_GROUPS.join(''), 'ABCD'.repeat(16)]);
+  });
+
+  it('goes straight to the recovery key when the key file is not beside the backup', async () => {
+    await chooseTheBackup('restore-protected-no-key-file');
+    expect(text()).toContain('Its key file is not beside it, so its recovery key is needed.');
+    expect(findByText(container, 'button', 'Use its password instead')).toBeUndefined();
+    await press('Cancel');
+    expect(heading()).not.toBe('This backup is protected');
+  });
+
+  it('a backup that needs no key of its own is checked as before', async () => {
+    await open('', '#/settings');
+    await press('Restore from a backup…');
+    expect(text()).toContain('Restoring is only available in the installed app.');
+  });
+});
+
+describe('a change that stopped part-way and was undone', () => {
+  it.each([
+    ['on-undone', 'Your records were not protected', 'PIToolkit stopped before the password was set, so your records are as they were, without a password.'],
+    ['restore-undone', 'The backup was not restored', 'PIToolkit stopped before the restore was ready, so your records are as they were.'],
+  ])('%s: says so once, then opens as usual', async (name, title, line) => {
+    await open(`?simulate=${name}`);
+    expect(heading()).toBe(title);
+    expect(text()).toContain(line);
+    await press('Continue');
+    expect(showsShell()).toBe(true);
   });
 });

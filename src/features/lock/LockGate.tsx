@@ -3,6 +3,8 @@
 //  - Enter your password (and "Forgot your password?", the recovery key).
 //  - The key file is missing or damaged: straight to the recovery key.
 //  - The key file was made by a newer version: say so; nothing is changed.
+//    The recovery key still opens the records (the newer key file is set
+//    aside, not written over).
 //  - Both the password and the recovery key are lost: start again with no
 //    records, the locked ones set aside (never deleted).
 //
@@ -31,10 +33,12 @@ import { newPasswordErrors } from './ProtectDialog';
 import { readRecoveryKey } from './recoveryKey';
 import { WORDS } from './words';
 
+type RecoverKeyFile = 'ok' | 'missing' | 'damaged' | 'newer';
+
 type Screen =
   | { kind: 'checking' }
   | { kind: 'unlock' }
-  | { kind: 'recover'; keyFile: 'ok' | 'missing' | 'damaged' }
+  | { kind: 'recover'; keyFile: RecoverKeyFile }
   | { kind: 'newer' };
 
 /** What follows from the status at start-up. `null`: open the app now. */
@@ -80,7 +84,13 @@ export function LockGate({ onOpen }: { onOpen: () => void }) {
         <Recover
           keyFile={screen.keyFile}
           onUnlocked={() => void decide()}
-          onBack={screen.keyFile === 'ok' ? () => setScreen({ kind: 'unlock' }) : undefined}
+          onBack={
+            screen.keyFile === 'ok'
+              ? () => setScreen({ kind: 'unlock' })
+              : screen.keyFile === 'newer'
+                ? () => setScreen({ kind: 'newer' })
+                : undefined
+          }
         />
       );
     case 'newer':
@@ -88,6 +98,11 @@ export function LockGate({ onOpen }: { onOpen: () => void }) {
         <LockScreen title={WORDS.newer.title}>
           <p>{WORDS.newer.line}</p>
           <p>{WORDS.newer.next}</p>
+          <div className="actions lock-gate-actions">
+            <button type="button" className="link" onClick={() => setScreen({ kind: 'recover', keyFile: 'newer' })}>
+              {WORDS.recover.useKey}
+            </button>
+          </div>
         </LockScreen>
       );
   }
@@ -190,12 +205,22 @@ function Unlock({ onUnlocked, onForgot }: { onUnlocked: () => void; onForgot: ()
   );
 }
 
+/**
+ * For the start-up check's damaged-records screen: protected records whose
+ * key file has vanished open with the recovery key. The shell tries the
+ * typed key on the records; if it opens them, a new key file is written for
+ * the new password and they open, as the recovery route does.
+ */
+export function RecoverDamagedRecords({ onUnlocked, onBack }: { onUnlocked: () => void; onBack: () => void }) {
+  return <Recover keyFile="vanished" onUnlocked={onUnlocked} onBack={onBack} />;
+}
+
 function Recover({
   keyFile,
   onUnlocked,
   onBack,
 }: {
-  keyFile: 'ok' | 'missing' | 'damaged';
+  keyFile: RecoverKeyFile | 'vanished';
   onUnlocked: () => void;
   onBack?: () => void;
 }) {
@@ -237,7 +262,13 @@ function Recover({
       if (result.problem === 'password-too-short') {
         setProblem(WORDS.password.tooShort);
       } else {
-        setKeyError(result.problem === 'not-a-recovery-key' ? WORDS.recover.notAKey : WORDS.recover.notForThese);
+        setKeyError(
+          result.problem === 'not-a-recovery-key'
+            ? WORDS.recover.notAKey
+            : keyFile === 'vanished'
+              ? WORDS.damaged.notForThese
+              : WORDS.recover.notForThese,
+        );
         keyRef.current?.focus();
       }
     } catch (error) {
@@ -249,7 +280,9 @@ function Recover({
 
   return (
     <LockScreen title={WORDS.recover.title}>
-      {keyFile !== 'ok' && (
+      {keyFile === 'vanished' && <p>{WORDS.damaged.line}</p>}
+      {keyFile === 'newer' && <p>{WORDS.recover.newer}</p>}
+      {(keyFile === 'missing' || keyFile === 'damaged') && (
         <p>
           {keyFile === 'missing' ? WORDS.recover.missing : WORDS.recover.damaged}
           <More label="More about the key file">{WORDS.recover.keyFileMore}</More>
@@ -291,10 +324,11 @@ function Recover({
           </Button>
           {onBack && (
             <button type="button" className="link" onClick={onBack} disabled={busy}>
-              {WORDS.recover.back}
+              {keyFile === 'ok' ? WORDS.recover.back : WORDS.damaged.back}
             </button>
           )}
         </div>
+        {keyFile !== 'vanished' && (
         <div className="lock-start-again">
           <p className="hint">
             {WORDS.recover.lostBoth}
@@ -304,6 +338,7 @@ function Recover({
             {WORDS.recover.startAgain}
           </Button>
         </div>
+        )}
       </form>
       <StartAgainDialog open={startingAgain} onClose={() => setStartingAgain(false)} />
     </LockScreen>

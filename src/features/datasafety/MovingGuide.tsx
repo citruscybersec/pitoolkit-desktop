@@ -19,6 +19,10 @@ export function MovingGuide() {
               network drive or a USB stick, somewhere the new computer can reach. Do not add or change records on the old
               computer after this.
             </p>
+            <p>
+              If you use a password, a small key file is saved beside the backup, with the same name ending in .key. Keep the
+              two files together.
+            </p>
           </li>
           <li>
             <h2>Install PIToolkit on the new computer</h2>
@@ -29,6 +33,10 @@ export function MovingGuide() {
             <p>
               On the new computer, open PIToolkit, go to Settings › Backup and choose Restore from a backup. Pick the backup
               file, check what it holds, and confirm. PIToolkit closes and opens again with your records.
+            </p>
+            <p>
+              If the backup was made with a password, PIToolkit asks for that password first, or for the recovery key if the
+              key file is not beside it. PIToolkit on the new computer is then protected by the same password.
             </p>
           </li>
           <li>

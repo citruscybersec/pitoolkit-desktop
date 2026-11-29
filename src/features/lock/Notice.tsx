@@ -5,7 +5,9 @@
 //    unprotected copy (only now, once the protected records are known to be
 //    good) or keep it for now;
 //  - protection was just turned off: say so;
-//  - the locked records were just set aside to start again: say where they are.
+//  - the locked records were just set aside to start again: say where they are;
+//  - turning on, or restoring a protected backup, stopped part-way and was
+//    undone at this start: say so, and that the records are as they were.
 // Shown once per start; nothing at all on any other start.
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -46,6 +48,18 @@ export function useLockNotice(recordsOpen: boolean): ReactNode {
           <p>{WORDS.after.setAsideLine}</p>
         </Notice>
       ) : null;
+    case 'on-undone':
+      return status.state === 'off' ? (
+        <Notice title={WORDS.after.onUndoneTitle} onContinue={finish}>
+          <p>{WORDS.after.onUndoneLine}</p>
+        </Notice>
+      ) : null;
+    case 'restore-undone':
+      return status.state === 'off' ? (
+        <Notice title={WORDS.after.restoreUndoneTitle} onContinue={finish}>
+          <p>{WORDS.after.restoreUndoneLine}</p>
+        </Notice>
+      ) : null;
     default:
       return null;
   }
@@ -66,13 +80,18 @@ function Notice({ title, children, onContinue }: { title: string; children: Reac
 
 function NowProtected({ onContinue }: { onContinue: () => void }) {
   const [kept, setKept] = useState<boolean | null>(null);
+  const [fileName, setFileName] = useState<string | undefined>(undefined);
   const [asking, setAsking] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     unprotectedCopy()
-      .then((copy) => !cancelled && setKept(copy.kept))
+      .then((copy) => {
+        if (cancelled) return;
+        setKept(copy.kept);
+        setFileName(copy.fileName);
+      })
       .catch(() => !cancelled && setKept(false));
     return () => {
       cancelled = true;
@@ -102,13 +121,23 @@ function NowProtected({ onContinue }: { onContinue: () => void }) {
           </Button>
         </div>
       )}
-      <DeleteCopyDialog open={asking} onClose={() => setAsking(false)} onDeleted={() => setDeleted(true)} />
+      <DeleteCopyDialog open={asking} fileName={fileName} onClose={() => setAsking(false)} onDeleted={() => setDeleted(true)} />
     </LockScreen>
   );
 }
 
-/** Asks before deleting the unprotected copy. Used here and in Settings. */
-export function DeleteCopyDialog({ open, onClose, onDeleted }: { open: boolean; onClose: () => void; onDeleted: () => void }) {
+/** Asks before deleting the unprotected copy, naming the file. Used here and in Settings. */
+export function DeleteCopyDialog({
+  open,
+  fileName,
+  onClose,
+  onDeleted,
+}: {
+  open: boolean;
+  fileName?: string;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
   return (
     <ConfirmDialog
       open={open}
@@ -128,7 +157,10 @@ export function DeleteCopyDialog({ open, onClose, onDeleted }: { open: boolean; 
       }}
       onClose={onClose}
     >
-      {WORDS.deleteCopy.body}
+      <p>
+        {WORDS.deleteCopy.body} <span className="path">{fileName ?? 'pitoolkit-before-encryption-….db'}</span>
+      </p>
+      <p>{WORDS.deleteCopy.others}</p>
     </ConfirmDialog>
   );
 }

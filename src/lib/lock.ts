@@ -18,7 +18,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { insideApp, isTest } from './env';
 import { errorMessage } from './errors';
-import { addPreviewKeptDatabase, restartApp } from './files';
+import { addPreviewKeptDatabase, previewSimulation, restartApp, type DatabaseInfo } from './files';
 import { log } from './log';
 
 // ---------------------------------------------------------------------------
@@ -41,12 +41,14 @@ export type LockStatus =
       keyFile?: KeyFileState;
       /**
        * At this start (the restart after the change): protection was turned
-       * on or off, or the locked records were set aside to start again.
+       * on or off, the locked records were set aside to start again, or a
+       * turn-on (or a protected restore) stopped part-way and was undone.
        */
       justSwitched?: JustSwitched;
     };
 
-export type JustSwitched = 'on' | 'off' | 'started-again';
+export type JustSwitched = 'on' | 'off' | 'started-again' | 'on-undone' | 'restore-undone';
+const JUST_SWITCHED: readonly string[] = ['on', 'off', 'started-again', 'on-undone', 'restore-undone'];
 
 /** The recovery key, as it is shown once and printed. */
 export interface RecoveryKey {
@@ -93,7 +95,11 @@ export function unlock(password: string): Promise<LockResult<'wrong-password'>> 
   );
 }
 
-/** Opens the records with the recovery key (64 characters, 0–9 and A–F) and sets a new password. */
+/**
+ * Opens the records with the recovery key (64 characters, 0–9 and A–F) and
+ * sets a new password. Also from the damaged-records screen, for protected
+ * records whose key file has vanished: the shell tries the key on the records.
+ */
 export function unlockWithRecoveryKey(
   recoveryKey: string,
   newPassword: string,
@@ -173,18 +179,34 @@ export function stopProtecting(password: string): Promise<LockResult<'wrong-pass
   );
 }
 
-/** Whether the unprotected copy from before protection was turned on is still kept. */
-export async function unprotectedCopy(): Promise<{ kept: boolean }> {
+/** What is kept on this PC unprotected while the password is on. */
+export interface UnprotectedCopies {
+  /** The copy kept when the password was turned on is still there; "Delete it" deletes it. */
+  kept: boolean;
+  /** Its file name, which the delete dialog shows. */
+  fileName?: string;
+  /** How many other kept copies (kept by a restore, or set aside) are not protected. PIToolkit never deletes these. */
+  others: number;
+}
+
+/** Whether the unprotected copy from before protection was turned on is still kept, and what else is unprotected. */
+export async function unprotectedCopy(): Promise<UnprotectedCopies> {
   try {
     const answer = insideApp ? await invoke<unknown>('unprotected_copy') : preview.unprotectedCopy();
-    return { kept: typeof answer === 'object' && answer !== null && (answer as { kept?: unknown }).kept === true };
+    const { kept, fileName, others } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+    return {
+      kept: kept === true,
+      fileName: typeof fileName === 'string' && /^pitoolkit-before-encryption-[0-9-]+\.db$/.test(fileName) ? fileName : undefined,
+      others: typeof others === 'number' && Number.isInteger(others) && others >= 0 ? others : 0,
+    };
   } catch (error) {
     throw failure('unprotectedCopy', error, []);
   }
 }
 
 /**
- * Deletes the unprotected copy. The shell refuses (`records-not-open`) until
+ * Deletes the unprotected copy kept when the password was turned on, and
+ * nothing else. The shell refuses (`records-not-open`) until
  * the protected records have opened, so a copy is never deleted before the
  * protected records are known to be good.
  */
@@ -230,6 +252,94 @@ export async function removeBackupKeyFile(path: string): Promise<void> {
     await invoke('remove_backup_key_file', { path });
   } catch {
     log.warn('A backup key file could not be removed');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Restoring a protected backup.
+
+/** Whether a backup needs its own password: `key` when it is protected and the records' own key does not open it. */
+export type BackupNeeds = { needs: 'nothing' } | { needs: 'key'; keyFile: KeyFileState };
+
+/**
+ * Before a backup is checked: whether restoring it needs the password it was
+ * made with (its key file is beside it, `keyFile: 'ok'`) or its recovery key
+ * (the key file is missing, damaged or from a newer version). Only reads.
+ */
+export async function backupNeedsKey(path: string): Promise<BackupNeeds> {
+  try {
+    const answer = insideApp ? await invoke<unknown>('backup_needs_key', { path }) : preview.backupNeedsKey();
+    const { needs, keyFile } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+    if (needs === 'nothing') return { needs: 'nothing' };
+    if (needs === 'key' && typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile)) {
+      return { needs: 'key', keyFile: keyFile as KeyFileState };
+    }
+    throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+  } catch (error) {
+    throw failure('backupNeedsKey', error, []);
+  }
+}
+
+/** The answer typed for a protected backup. `newPassword` with the recovery key only when this PC's records are not protected. */
+export type BackupAnswer = { password: string } | { recoveryKey: string; newPassword?: string };
+
+export type BackupProblem = 'wrong-password' | 'not-a-recovery-key' | 'not-for-this-backup' | 'password-too-short';
+
+/**
+ * Opens a protected backup with its password or recovery key and checks it,
+ * changing nothing. On `ok`, `info` says what it holds, and the shell holds
+ * the backup's key for `stageProtectedBackup`.
+ */
+export async function openProtectedBackup(
+  path: string,
+  answer: BackupAnswer,
+): Promise<LockResult<BackupProblem> & { info?: DatabaseInfo }> {
+  const secrets = 'password' in answer ? [answer.password] : [answer.recoveryKey, answer.newPassword ?? ''];
+  let reply: unknown;
+  try {
+    reply = insideApp
+      ? await invoke<unknown>('open_protected_backup', {
+          path,
+          password: 'password' in answer ? answer.password : null,
+          recoveryKey: 'recoveryKey' in answer ? answer.recoveryKey : null,
+          newPassword: 'recoveryKey' in answer ? (answer.newPassword ?? null) : null,
+        })
+      : await preview.openProtectedBackup(path, answer);
+  } catch (error) {
+    throw failure('openProtectedBackup', error, secrets);
+  }
+  const result = readResult(reply, ['wrong-password', 'not-a-recovery-key', 'not-for-this-backup', 'password-too-short'] as const);
+  log.info('Password step', { operation: 'openProtectedBackup', outcome: result.ok ? 'ok' : result.problem });
+  if (!result.ok) return result;
+  const info = (reply as { info?: unknown }).info;
+  if (typeof info !== 'object' || info === null || typeof (info as { path?: unknown }).path !== 'string') {
+    throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+  }
+  return { ok: true, info: info as DatabaseInfo };
+}
+
+/**
+ * Makes the protected backup opened by `openProtectedBackup` ready to
+ * restore at the next start; then the app restarts. Onto unprotected records
+ * the records become protected by the backup's password (or the one chosen
+ * with its recovery key); onto protected ones they keep their own.
+ */
+export async function stageProtectedBackup(path: string): Promise<DatabaseInfo> {
+  try {
+    const info = insideApp ? await invoke<DatabaseInfo>('stage_protected_backup', { path }) : await preview.stageProtectedBackup(path);
+    log.info('Protected backup staged for the next start', { schemaVersion: info.schemaVersion, cases: info.cases });
+    return info;
+  } catch (error) {
+    throw failure('stageProtectedBackup', error, []);
+  }
+}
+
+/** Forgets a protected backup opened for a restore that was not made. Never throws. */
+export async function forgetProtectedBackup(): Promise<void> {
+  try {
+    if (insideApp) await invoke('forget_protected_backup');
+  } catch {
+    log.warn('A protected backup could not be forgotten');
   }
 }
 
@@ -324,7 +434,7 @@ export function readStatus(answer: unknown): LockStatus {
     state,
     keyId: typeof keyId === 'string' && KEY_ID.test(keyId) ? keyId : undefined,
     keyFile: typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile) ? (keyFile as KeyFileState) : state === 'off' ? undefined : 'ok',
-    justSwitched: justSwitched === 'on' || justSwitched === 'off' || justSwitched === 'started-again' ? justSwitched : undefined,
+    justSwitched: typeof justSwitched === 'string' && JUST_SWITCHED.includes(justSwitched) ? (justSwitched as JustSwitched) : undefined,
   };
 }
 
@@ -408,6 +518,13 @@ export const PREVIEW_LOCK_SIMULATIONS = [
   'locked-newer',
   /** Turning protection on fails at the last step, with the records untouched. */
   'protect-fails',
+  /** "Restore from a backup…" picks a protected backup, with its key file beside it (password: preview-password). */
+  'restore-protected',
+  /** The same, with its key file missing: only its recovery key (1234 typed 16 times) opens it. */
+  'restore-protected-no-key-file',
+  /** The one-time notices after a turn-on, or a protected restore, that stopped part-way and was undone. */
+  'on-undone',
+  'restore-undone',
 ] as const;
 export type PreviewLockSimulation = (typeof PREVIEW_LOCK_SIMULATIONS)[number];
 
@@ -437,6 +554,21 @@ interface PreviewMemory {
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const PREVIEW_COPY_STAMP = '20261120-091500';
+/** What preview's protected backup holds. */
+function previewBackupInfo(path: string): DatabaseInfo {
+  return {
+    fileName: path.split(/[\\/]/).pop() ?? path,
+    path,
+    modifiedMs: Date.now() - 3 * 24 * 60 * 60 * 1000,
+    size: 258_048,
+    schemaVersion: 10,
+    appSchemaVersion: 10,
+    cases: 23,
+    contacts: 41,
+    invoices: 7,
+  };
+}
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = () => {
   const now = new Date();
@@ -478,7 +610,8 @@ const preview = (() => {
       pending: null,
       atRestart: null,
     };
-    if (asked === null || asked === 'protect-fails') return base;
+    if (asked === 'on-undone' || asked === 'restore-undone') return { ...base, justSwitched: asked };
+    if (asked === null || asked === 'protect-fails' || asked.startsWith('restore-protected')) return base;
     return {
       ...base,
       on: true,
@@ -522,11 +655,15 @@ const preview = (() => {
     async unlockWithRecoveryKey(recoveryKey: string, newPassword: string) {
       await wait(PREVIEW_CHECK_MS);
       const m = mem();
+      if (!m.on && previewSimulation() === 'unreadable') {
+        // The damaged-records screen's link: preview's damaged file "was protected" by the preview key.
+        Object.assign(m, { on: true, key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' } });
+      }
       const key = requireOn(m);
       if (!/^[0-9A-F]{64}$/.test(recoveryKey)) return refuse('not-a-recovery-key');
       if (recoveryKey !== key.groups.join('')) return refuse('not-for-these-records');
       if (passwordProblem(newPassword)) return refuse('password-too-short');
-      if (m.keyFile === 'newer') throw new Error('Your password was set up by a newer version of PIToolkit. Nothing was changed.');
+      // A key file from a newer version is set aside, not written over, and a new one made.
       m.password = newPassword;
       m.keyFile = 'ok';
       m.unlocked = true;
@@ -581,8 +718,31 @@ const preview = (() => {
       m.atRestart = { switchTo: 'off' };
       return ok;
     },
-    unprotectedCopy() {
-      return { kept: mem().keptCopy };
+    unprotectedCopy(): UnprotectedCopies {
+      const m = mem();
+      return { kept: m.keptCopy, fileName: m.keptCopy ? `pitoolkit-before-encryption-${PREVIEW_COPY_STAMP}.db` : undefined, others: m.on ? 1 : 0 };
+    },
+    backupNeedsKey(): BackupNeeds {
+      const asked = previewLockSimulation();
+      if (asked === 'restore-protected') return { needs: 'key', keyFile: 'ok' };
+      if (asked === 'restore-protected-no-key-file') return { needs: 'key', keyFile: 'missing' };
+      return { needs: 'nothing' };
+    },
+    async openProtectedBackup(path: string, answer: BackupAnswer) {
+      await wait(PREVIEW_CHECK_MS);
+      const m = mem();
+      if ('password' in answer) {
+        if (previewLockSimulation() !== 'restore-protected' || answer.password !== PREVIEW_PASSWORD) return refuse('wrong-password');
+      } else {
+        if (!/^[0-9A-F]{64}$/.test(answer.recoveryKey)) return refuse('not-a-recovery-key');
+        if (answer.recoveryKey !== PREVIEW_RECOVERY_GROUPS.join('')) return refuse('not-for-this-backup');
+        if (!m.on && passwordProblem(answer.newPassword ?? '')) return refuse('password-too-short');
+      }
+      return { ok: true as const, info: previewBackupInfo(path) };
+    },
+    async stageProtectedBackup(path: string): Promise<DatabaseInfo> {
+      await wait(PREVIEW_CHECK_MS);
+      return previewBackupInfo(path);
     },
     async deleteUnprotectedCopy() {
       const m = mem();

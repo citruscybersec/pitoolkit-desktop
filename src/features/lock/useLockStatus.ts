@@ -15,3 +15,12 @@ export function useLockStatus(): LockStatus | null {
 export function useRestartCount(): number {
   return useSyncExternalStore(subscribeToLock, restartCount, restartCount);
 }
+
+/**
+ * Where protection stands as already read at start-up, or `null`; never
+ * reads it. For screens after the password gate (the start-up check), so a
+ * build without the password starts exactly as before.
+ */
+export function useKnownLockStatus(): LockStatus | null {
+  return useSyncExternalStore(subscribeToLock, currentLockStatus, currentLockStatus);
+}

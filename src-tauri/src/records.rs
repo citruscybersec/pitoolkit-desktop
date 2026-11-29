@@ -508,12 +508,17 @@ mod tests {
     fn the_contract_and_the_handler_list_name_the_same_commands() {
         let lock_ts = include_str!("../../src/lib/lock.ts");
         let lib_rs = include_str!("lib.rs");
+        // `invoke('name'` and `invoke<T>('name'`, as the TypeScript side's own test reads them.
         let named: std::collections::BTreeSet<String> = lock_ts
             .split("invoke")
             .skip(1)
-            .filter_map(|rest| rest.split('\'').nth(1).map(str::to_string))
-            .filter(|name| name.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+            .filter_map(|rest| {
+                let rest = if rest.starts_with('<') { &rest[rest.find('>')? + 1..] } else { rest };
+                let name = rest.strip_prefix("('")?.split('\'').next()?;
+                name.chars().all(|c| c.is_ascii_lowercase() || c == '_').then(|| name.to_string())
+            })
             .collect();
+        assert!(named.contains("lock_state") && named.contains("open_protected_backup"), "{named:?}");
         let handlers = lib_rs.split("generate_handler![").nth(1).unwrap().split(']').next().unwrap();
         let registered: std::collections::BTreeSet<String> =
             handlers.split(',').map(|h| h.trim().trim_start_matches("records::").to_string()).filter(|h| !h.is_empty()).collect();

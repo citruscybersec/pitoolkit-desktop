@@ -4,7 +4,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
-import { changePassword, restartToSwitch, showRecoveryKey, stopProtecting, unprotectedCopy, type RecoveryKey } from '../../lib/lock';
+import { listKeptDatabases, openFolder } from '../../lib/files';
+import {
+  changePassword,
+  restartToSwitch,
+  showRecoveryKey,
+  stopProtecting,
+  unprotectedCopy,
+  type RecoveryKey,
+  type UnprotectedCopies,
+} from '../../lib/lock';
 import { Badge, Button, Callout, Card, Dialog, More } from '../../ui';
 import { PasswordField } from './Fields';
 import { DeleteCopyDialog } from './Notice';
@@ -16,14 +25,25 @@ import { WORDS } from './words';
 export function PasswordSection({ backUp }: { backUp?: BackUpNow }) {
   const status = useLockStatus();
   const [dialog, setDialog] = useState<'protect' | 'change' | 'show' | 'stop' | 'delete' | null>(null);
-  const [kept, setKept] = useState(false);
+  const [copies, setCopies] = useState<UnprotectedCopies>({ kept: false, others: 0 });
   const [changed, setChanged] = useState(false);
+  const [folderProblem, setFolderProblem] = useState<string | null>(null);
 
   const on = status?.state === 'unlocked';
   const loadCopy = useCallback(async () => {
-    if (!on) return setKept(false);
-    setKept(await unprotectedCopy().then((copy) => copy.kept, () => false));
+    if (!on) return setCopies({ kept: false, others: 0 });
+    setCopies(await unprotectedCopy().catch(() => ({ kept: false, others: 0 })));
   }, [on]);
+  const kept = copies.kept;
+
+  async function openKeptFolder() {
+    setFolderProblem(null);
+    try {
+      await openFolder((await listKeptDatabases()).folder);
+    } catch (error) {
+      setFolderProblem(errorMessage(error));
+    }
+  }
 
   useEffect(() => {
     void loadCopy();
@@ -66,6 +86,22 @@ export function PasswordSection({ backUp }: { backUp?: BackUpNow }) {
                 <Button onClick={() => setDialog('delete')}>{WORDS.settings.deleteCopy}</Button>
               </div>
             )}
+            {copies.others > 0 && (
+              <div className="lock-settings-copy">
+                <p className="hint">
+                  {WORDS.settings.othersLine}
+                  <More label="More about kept copies">{WORDS.settings.othersMore}</More>
+                </p>
+                <Button variant="ghost" onClick={() => void openKeptFolder()}>
+                  {WORDS.settings.openFolder}
+                </Button>
+                {folderProblem !== null && (
+                  <Callout tone="warning">
+                    <p>{folderProblem}</p>
+                  </Callout>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className="lock-settings-row">
@@ -88,7 +124,12 @@ export function PasswordSection({ backUp }: { backUp?: BackUpNow }) {
       />
       <ShowKeyDialog open={dialog === 'show'} onClose={() => setDialog(null)} />
       <StopDialog open={dialog === 'stop'} onClose={() => setDialog(null)} />
-      <DeleteCopyDialog open={dialog === 'delete'} onClose={() => setDialog(null)} onDeleted={() => setKept(false)} />
+      <DeleteCopyDialog
+        open={dialog === 'delete'}
+        fileName={copies.fileName}
+        onClose={() => setDialog(null)}
+        onDeleted={() => void loadCopy()}
+      />
     </section>
   );
 }

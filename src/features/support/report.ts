@@ -11,6 +11,7 @@
 // would not open, say) says "not available" and the rest is still written.
 
 import { folderExists, getStartupReport, type StartupReport } from '../../lib/files';
+import { currentLockStatus, lockState, type LockStatus } from '../../lib/lock';
 import { localStamp, locationOf } from '../../lib/log';
 import {
   BACKUP_FOLDER,
@@ -60,6 +61,8 @@ export interface SupportFacts {
   system: string | null;
   webview: string | null;
   startup: Part<StartupReport>;
+  /** Where the password stands, in fixed words only. */
+  lock: LockStatus;
   schema: Part<number | null>;
   settings: Part<{ label: string; set: boolean; shown?: string }[]>;
   folders: Part<FolderCheck[]>;
@@ -157,6 +160,7 @@ async function checkCaseFolders(): Promise<CaseFolderGroup[]> {
 
 /** Gathers everything for the support file. Never rejects. */
 export async function gatherSupportFacts(now: Date = new Date()): Promise<SupportFacts> {
+  const lock = currentLockStatus() ?? (await lockState());
   const [system, webview, startup, schema, settings, folders, cases, records, lastBackupAt, log] = await Promise.all([
     operatingSystem(),
     webviewVersion(),
@@ -175,6 +179,7 @@ export async function gatherSupportFacts(now: Date = new Date()): Promise<Suppor
     system,
     webview,
     startup,
+    lock,
     schema,
     settings,
     folders,
@@ -185,8 +190,9 @@ export async function gatherSupportFacts(now: Date = new Date()): Promise<Suppor
   };
 }
 
-function startupWords(report: StartupReport): string {
+function startupWords(report: StartupReport, lock: LockStatus): string {
   const { status } = report;
+  if (lock.state === 'locked') return 'protected by a password, not opened yet';
   let words: string;
   switch (status.state) {
     case 'fresh':
@@ -214,6 +220,18 @@ function startupWords(report: StartupReport): string {
 }
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
+
+/** The password's state in fixed words: never a key, an ID or anything typed. */
+export function passwordWords(lock: LockStatus): string[] {
+  if (lock.state === 'not-available') return ['protected: not available in this build'];
+  const on = lock.state === 'locked' || lock.state === 'unlocked';
+  const lines = [`protected: ${yesNo(on)}`];
+  if (on) {
+    lines.push(`key file: ${lock.keyFile ?? 'ok'}`);
+    lines.push(`opened: ${yesNo(lock.state === 'unlocked')}`);
+  }
+  return lines;
+}
 
 function lastBackupWords(value: string | null, now: Date): string {
   if (value === null || value.trim() === '') return 'none recorded';
@@ -244,12 +262,15 @@ export function buildSupportText(facts: SupportFacts): string {
   lines.push(`PIToolkit: ${facts.appVersion}`);
   lines.push(`System: ${facts.system ?? NOT_AVAILABLE}`);
   lines.push(`WebView: ${facts.webview ?? NOT_AVAILABLE}`);
-  lines.push(`Records at start-up: ${facts.startup.ok ? startupWords(facts.startup.value) : NOT_AVAILABLE}`);
+  lines.push(`Records at start-up: ${facts.startup.ok ? startupWords(facts.startup.value, facts.lock) : NOT_AVAILABLE}`);
   lines.push(
     `Records format now: ${
       facts.schema.ok ? (facts.schema.value === null ? 'not recorded (preview applies every step without recording them)' : String(facts.schema.value)) : NOT_AVAILABLE
     }`,
   );
+
+  heading('Password');
+  lines.push(...passwordWords(facts.lock));
 
   heading('Settings filled in (values are not included)');
   if (facts.settings.ok) {
