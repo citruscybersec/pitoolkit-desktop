@@ -835,6 +835,8 @@ fn answers_have_the_shapes_the_screens_read() {
 }
 
 mod findings;
+mod fourth;
+mod rule;
 mod restoring;
 mod second;
 mod shell;

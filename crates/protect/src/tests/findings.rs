@@ -498,10 +498,20 @@ fn a_waiting_copy_with_nothing_moved_is_not_unfinished_and_can_be_cancelled() {
     let key = protect(&other);
     let out = TempFolder::new("fresh-waiting-out");
     back_up(&other.0, &out.0, "b.db", &schema(), Some(&key)).unwrap();
-    // A protected copy waiting on a new install, as a double failure could leave it.
+    // A protected copy waiting on a new install with its note, as a double failure could leave it.
     fs::copy(out.join("b.db"), dir.join(STAGED_FILE)).unwrap();
+    fs::write(dir.join(STAGED_INFO), "D:\\Backups\\b.db\n").unwrap();
     assert_eq!(unfinished_restore(&dir.0, None), None);
     cancel_restore(&dir.0, STAMP).unwrap();
     assert!(dir.names().is_empty());
+
+    // With no note to say where it came from, the copy could be the only
+    // copy of records a turn-on made (the fourth review): it is a switch's
+    // copy, kept while there are no records, and offered to Start again.
+    let dir = TempFolder::new("fresh-waiting-no-note");
+    fs::copy(out.join("b.db"), dir.join(STAGED_FILE)).unwrap();
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Missing { .. }));
+    assert!(cancel_restore(&dir.0, STAMP).is_err());
+    assert!(dir.join(STAGED_FILE).exists());
 }
 

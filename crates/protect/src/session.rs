@@ -18,8 +18,9 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::{
-    looks_encrypted, protected_restore_waiting, restore_wants_new_password, take_switch_note, BackupKey, KeyFileState, Lock, LockState, NotOpen,
-    Prepared, RecordsKey, Switched,
+    has_content, live, looks_encrypted, missing_here, missing_lock, note_is, password_evidence, protected_restore_waiting,
+    restore_wants_new_password, take_switch_note, BackupKey, KeyFileState, Lock, LockState, NotOpen, Opened, Prepared, RecordsKey,
+    Switched,
 };
 
 /// Wipes a password or a recovery key the screens sent, once the shell has
@@ -31,6 +32,27 @@ pub fn wipe(text: &mut String) {
 /// What the screens are told while writes are held for a switch.
 pub const HELD: &str =
     "PIToolkit is waiting to restart to finish the change to your password, so nothing can be saved now. Close PIToolkit and open it again.";
+
+/// What the screens are told when protected records are not in their place.
+pub const NOT_WHERE_KEPT: &str =
+    "Your protected records are not where PIToolkit keeps them, so they were not opened. Close PIToolkit and open it again.";
+
+/// What the shell does next after the password or the recovery key
+/// ([`Session::after_open`]).
+#[derive(Debug)]
+pub enum Next {
+    /// Open the encrypted records with this key, as they are.
+    OpenWithKey(RecordsKey),
+    /// Open the plain records just put in place, as they are.
+    OpenPlain,
+    /// The key is right, but the records file is damaged: nothing is opened.
+    Damaged,
+    /// A password was set, but the records file is missing or empty: nothing is opened.
+    Missing,
+    /// A restore moved the records aside and could not finish: nothing is
+    /// opened; the start-up screen offers to finish it or put them back.
+    NotInPlace,
+}
 
 /// What the screens are told when a second change to the password is asked
 /// for while one is being made.
@@ -62,7 +84,14 @@ pub fn lock_session(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 #[derive(Debug)]
 pub enum RecordsLock {
     /// Plain records, or none yet: the SQL plugin opens them as it always has.
+    /// Only ever from start-up's answer ([`crate::start`]), never after a key
+    /// was used, so it is the only state in which the SQL plugin is asked to
+    /// load the records (and so could make a new file).
     NoKeyNeeded,
+    /// Plain records put in place after the key was used (a switch to "off"
+    /// just finished, or a turn-on undone), opened by the shell as they are,
+    /// never made: the SQL plugin is handed the pool, as for encrypted ones.
+    PlainOpen,
     /// Encrypted records, not opened yet: they need their key.
     Locked { key_file: KeyFileState, key_id: Option<String> },
     /// Encrypted records, opened by the shell with this key, which is kept
@@ -109,7 +138,7 @@ impl RecordsLock {
             RecordsLock::Locked { .. } => Some(NotOpen::Locked),
             RecordsLock::Missing { .. } => Some(NotOpen::Missing),
             RecordsLock::Damaged(_) => Some(NotOpen::Damaged),
-            RecordsLock::NoKeyNeeded | RecordsLock::Unlocked(_) => None,
+            RecordsLock::NoKeyNeeded | RecordsLock::PlainOpen | RecordsLock::Unlocked(_) => None,
         }
     }
 }
@@ -205,7 +234,7 @@ impl Session {
         }
         let just_switched = self.switched.flatten();
         match &self.lock {
-            RecordsLock::NoKeyNeeded => {
+            RecordsLock::NoKeyNeeded | RecordsLock::PlainOpen => {
                 LockState {
                     state: "off",
                     key_id: None,
@@ -230,7 +259,9 @@ impl Session {
                 key_id: key_id.clone(),
                 key_file: Some(*key_file),
                 just_switched: None,
-                restore_waiting: false,
+                // A protected backup the PI chose for an install with no
+                // records is what waits: there are no protected records to look for.
+                restore_waiting: note_is(dir, Switched::RestoreProtected) && dbfiles::restore_pending(dir),
                 restore_new_password: false,
                 copy_waiting: crate::switch_copy_waiting(dir),
             },
@@ -251,8 +282,11 @@ impl Session {
 
     /// The answer to `records_opened_by_shell`: `false` for plain records
     /// (the SQL plugin loads them), `true` once the shell has opened
-    /// encrypted ones, refused while locked or while writes are held.
-    pub fn opened_by_shell(&self) -> Result<bool, String> {
+    /// encrypted ones (or plain ones after the key, `PlainOpen`), refused
+    /// while locked or while writes are held. `false` is never answered
+    /// with a sign of a password beside a records file that is missing or
+    /// empty, whatever the session holds: the SQL plugin would make one.
+    pub fn opened_by_shell(&self, dir: &Path) -> Result<bool, String> {
         if self.stopped {
             return Err(STOPPED.into());
         }
@@ -260,14 +294,13 @@ impl Session {
             return Err(HELD.into());
         }
         match &self.lock {
+            RecordsLock::NoKeyNeeded if password_evidence(dir) && !has_content(&live(dir)) => Err(NOT_WHERE_KEPT.into()),
             RecordsLock::NoKeyNeeded => Ok(false),
-            RecordsLock::Unlocked(_) => Ok(true),
+            RecordsLock::Unlocked(_) | RecordsLock::PlainOpen => Ok(true),
             RecordsLock::Locked { .. } => {
                 Err("Your records are protected by a password and have not been opened yet. Close PIToolkit and open it again.".into())
             }
-            RecordsLock::Missing { .. } => {
-                Err("Your protected records are not where PIToolkit keeps them, so they were not opened. Close PIToolkit and open it again.".into())
-            }
+            RecordsLock::Missing { .. } => Err(NOT_WHERE_KEPT.into()),
             RecordsLock::Damaged(_) => Err("Your records file is damaged, so it was not opened. Restore a backup, or close PIToolkit and open it again.".into()),
         }
     }
@@ -280,9 +313,7 @@ impl Session {
         match &self.lock {
             RecordsLock::Locked { .. } => Ok(()),
             RecordsLock::NoKeyNeeded if recovery && looks_encrypted(&dir.join(dbfiles::DATABASE_FILE)) => Ok(()),
-            RecordsLock::Missing { .. } => Err(
-                "Your protected records are not where PIToolkit keeps them, so they were not opened. Close PIToolkit and open it again.".into(),
-            ),
+            RecordsLock::Missing { .. } => Err(NOT_WHERE_KEPT.into()),
             RecordsLock::Damaged(_) => {
                 Err("Your records file is damaged, so it was not opened. Restore a backup, or close PIToolkit and open it again.".into())
             }
@@ -290,10 +321,55 @@ impl Session {
         }
     }
 
-    /// After the records were opened with `key`: unlocked if they are
-    /// encrypted, or no key needed if a switch just put plain records in place.
-    pub fn opened(&mut self, key: RecordsKey, encrypted: bool) {
-        self.lock = if encrypted { RecordsLock::Unlocked(key) } else { RecordsLock::NoKeyNeeded };
+    /// What the shell does after `crate::open` with `key`, decided here so it
+    /// is tested with the steps: it never answers "no key needed", so after a
+    /// key was used the SQL plugin is never asked to load the records.
+    ///
+    /// - A sign of a password beside a records file that is missing or empty
+    ///   (`Opened::missing`, or found so now): the session is "missing".
+    /// - Damaged: the key is kept for a restore.
+    /// - Encrypted records: [`Next::OpenWithKey`], with the key back; the
+    ///   shell opens them (never making them) and then calls [`Self::opened`].
+    /// - Plain records just put in place: [`Next::OpenPlain`]; the shell
+    ///   opens them as they are and then calls [`Self::opened_plain`].
+    /// - No records file, with no sign left (a restore part-way, its
+    ///   records in a kept file): unlocked with the key, so the start-up
+    ///   screen can finish the restore or put them back; nothing is opened.
+    pub fn after_open(&mut self, dir: &Path, key: RecordsKey, opened: &Opened) -> Next {
+        if opened.missing || missing_here(dir) {
+            self.now_missing(dir);
+            return Next::Missing;
+        }
+        if opened.damaged {
+            self.opened_damaged(key);
+            return Next::Damaged;
+        }
+        if !has_content(&live(dir)) {
+            self.lock = RecordsLock::Unlocked(key);
+            return Next::NotInPlace;
+        }
+        if opened.encrypted {
+            Next::OpenWithKey(key)
+        } else {
+            Next::OpenPlain
+        }
+    }
+
+    /// The shell opened encrypted records with `key` and handed them to the SQL plugin.
+    pub fn opened(&mut self, key: RecordsKey) {
+        self.lock = RecordsLock::Unlocked(key);
+    }
+
+    /// The shell opened plain records (after the key was used) and handed them to the SQL plugin.
+    pub fn opened_plain(&mut self) {
+        self.lock = RecordsLock::PlainOpen;
+    }
+
+    /// The records file was found missing or empty after the password or
+    /// the recovery key: "missing", whatever `crate::lock_now` would say now
+    /// (a backup the PI chose that failed may still be waiting).
+    pub fn now_missing(&mut self, dir: &Path) {
+        self.lock = RecordsLock::from_lock(missing_lock(dir));
     }
 
     /// The key was right, but the records file is damaged: it stays closed,

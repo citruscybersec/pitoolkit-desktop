@@ -110,13 +110,7 @@ fn internal() -> String {
 /// anywhere else the lock was held (`protect::lock_session`).
 pub fn with_session<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> Result<T, String> {
     let records = app.try_state::<Records>().ok_or_else(internal)?;
-    let mut session = protect::lock_session(&records.0);
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut session)));
-    if ran.is_err() {
-        session.stopped();
-    }
-    let close = session.take_close_records();
-    drop(session);
+    let (ran, close) = guarded(&records.0, f);
     if close {
         close_records_after_stop(app);
     }
@@ -126,27 +120,42 @@ pub fn with_session<T>(app: &AppHandle, f: impl FnOnce(&mut Session) -> T) -> Re
     }
 }
 
+/// `f` under the session's lock, a panic caught and the session stopped.
+/// Also answers whether the records must now be closed (once after a stop).
+fn guarded<T>(session: &Mutex<Session>, f: impl FnOnce(&mut Session) -> T) -> (std::thread::Result<T>, bool) {
+    let mut session = protect::lock_session(session);
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut session)));
+    if ran.is_err() {
+        session.stopped();
+    }
+    let close = session.take_close_records();
+    (ran, close)
+}
+
 /// After an internal error stopped a step part-way: the records are taken
 /// away from the SQL plugin and closed, so every write the screens send is
 /// refused until the restart, as `protect::STOPPED` says.
 fn close_records_after_stop(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let instances = app.state::<tauri_plugin_sql::DbInstances>();
-        let pool = instances.0.write().await.remove(DATABASE);
-        if let Some(tauri_plugin_sql::DbPool::Sqlite(pool)) = pool {
-            pool.close().await;
-        }
+        close_records(&app.state::<tauri_plugin_sql::DbInstances>()).await;
         log::warn!("After an internal error the records were closed; nothing more is saved until PIToolkit is opened again.");
     });
 }
 
+/// Takes the records away from the SQL plugin and closes their pool.
+async fn close_records(instances: &tauri_plugin_sql::DbInstances) {
+    let pool = instances.0.write().await.remove(DATABASE);
+    if let Some(tauri_plugin_sql::DbPool::Sqlite(pool)) = pool {
+        pool.close().await;
+    }
+}
+
 /// The records file was found missing or empty after the password or the
-/// recovery key: the session says so, as start-up would have, and nothing is
-/// opened or handed to the SQL plugin.
+/// recovery key: the session says "missing", and nothing is opened or
+/// handed to the SQL plugin.
 fn now_missing(app: &AppHandle, dir: &Path) -> Result<(), String> {
-    let lock = protect::lock_now(dir);
-    with_session(app, |s| s.lock = RecordsLock::from_lock(lock))?;
+    with_session(app, |s| s.now_missing(dir))?;
     log::warn!("The password is right, but the records file is missing or empty; nothing was opened.");
     Ok(())
 }
@@ -173,48 +182,97 @@ fn wipe(secrets: &mut [&mut String]) {
 // ---------------------------------------------------------------------------
 // Opening and closing the records for the SQL plugin.
 
-/// Opens encrypted records with `key`, before the screens open the database:
-/// the keyed start-up check, a restore or switch waiting for the key, then
-/// the pool, opened as the records are and handed to the SQL plugin. If
-/// plain records are in place after that (a switch to "off" was just
-/// finished), the plugin opens them as usual. Answers `Damaged` when the
-/// key is right but the records file is damaged: nothing is opened, and the
-/// key is kept for a restore.
+/// Opens the records with `key`, before the screens open the database: the
+/// keyed start-up check, a restore or switch waiting for the key, then the
+/// pool, opened as the records are and handed to the SQL plugin; plain
+/// records just put in place (a switch to "off" finished) are opened the
+/// same way, without a key. The SQL plugin is never asked to load the
+/// records after a key was used, and neither pool ever makes a records
+/// file, so a file that goes at any moment here is never made anew. What
+/// follows is decided by `Session::after_open`. Answers `Damaged` when the
+/// key is right but the records file is damaged (the key is kept for a
+/// restore), and `Missing` when a password was set but the records file is
+/// missing or empty, including after a restore that was waiting.
 pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, String> {
     let dir = folder(app)?;
     let opened = protect::open(&dir, &schema(), &stamp(), &key)?;
-    if let Some(outcome) = opened.outcome {
+    if let Some(outcome) = opened.outcome.clone() {
         if let Some(report) = app.try_state::<RestoreReport>() {
             if let Ok(mut held) = report.0.lock() {
                 *held = Some(outcome);
             }
         }
     }
-    if opened.missing {
-        drop(key);
-        now_missing(app, &dir)?;
-        return Ok(Opened::Missing);
-    }
-    if opened.damaged {
-        with_session(app, |s| s.opened_damaged(key))?;
-        log::warn!("The key is right, but the records file is damaged; it was not opened.");
-        return Ok(Opened::Damaged);
-    }
-    if !opened.encrypted {
-        with_session(app, |s| s.opened(key, false))?;
-        log::info!("Records are not encrypted after unlocking; the SQL plugin opens them.");
-        return Ok(Opened::Open);
-    }
+    let path = dir.join(dbfiles::DATABASE_FILE);
+    let next = with_session(app, |s| s.after_open(&dir, key, &opened))?;
+    let key = match next {
+        protect::Next::Missing => {
+            log::warn!("The password is right, but the records file is missing or empty; nothing was opened.");
+            return Ok(Opened::Missing);
+        }
+        protect::Next::Damaged => {
+            log::warn!("The key is right, but the records file is damaged; it was not opened.");
+            return Ok(Opened::Damaged);
+        }
+        protect::Next::NotInPlace => {
+            log::warn!("A restore moved the records aside and could not finish; nothing was opened.");
+            return Ok(Opened::Open);
+        }
+        protect::Next::OpenWithKey(key) => Some(key),
+        protect::Next::OpenPlain => None,
+    };
     let instances = app.state::<tauri_plugin_sql::DbInstances>();
     let mut pools = instances.0.write().await;
     if pools.contains_key(DATABASE) {
         return Err("The records are already open. Close PIToolkit and open it again.".into());
     }
-    let pool = dbfiles::open_records_pool_as_they_are(&dir.join(dbfiles::DATABASE_FILE), &key).await?;
+    let pool = match &key {
+        Some(key) => dbfiles::open_records_pool_as_they_are(&path, key).await,
+        None => dbfiles::open_plain_pool(&path).await,
+    };
+    let pool = match pool {
+        Ok(pool) => pool,
+        Err(e) => {
+            drop(pools);
+            // The file went in the moment between: "missing", as start-up would say.
+            if protect::password_evidence(&dir) && !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+                now_missing(app, &dir)?;
+                return Ok(Opened::Missing);
+            }
+            return Err(e);
+        }
+    };
     pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
-    with_session(app, |s| s.opened(key, true))?;
-    log::info!("Encrypted records unlocked and opened.");
+    match key {
+        Some(key) => {
+            with_session(app, |s| s.opened(key))?;
+            log::info!("Encrypted records unlocked and opened.");
+        }
+        None => {
+            with_session(app, |s| s.opened_plain())?;
+            log::info!("Records are not encrypted after unlocking; they were opened as they are.");
+        }
+    }
     Ok(Opened::Open)
+}
+
+/// For `records_opened_by_shell`: the records the shell opened with the key
+/// are handed to the SQL plugin if they are not there yet (a restore that
+/// moved the records aside was finished, or they were put back, from the
+/// start-up screen after the password). Opened as they are, never made.
+pub async fn ensure_open(app: &AppHandle) -> Result<(), String> {
+    let instances = app.state::<tauri_plugin_sql::DbInstances>();
+    let mut pools = instances.0.write().await;
+    if pools.contains_key(DATABASE) {
+        return Ok(());
+    }
+    let Some(key) = current_key(app) else {
+        return Err("The records are not open. Close PIToolkit and open it again.".into());
+    };
+    let path = folder(app)?.join(dbfiles::DATABASE_FILE);
+    let pool = dbfiles::open_records_pool_as_they_are(&path, &key).await?;
+    pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
+    Ok(())
 }
 
 /// What `open_with_key` did.
@@ -621,6 +679,41 @@ mod tests {
         assert!(lock.key().is_some() && !lock.is_locked());
         let records = Records::new(lock);
         assert!(records.key().is_some() && records.not_open().is_none());
+    }
+
+    /// A panic with the session's lock held: the session stops, the shell is
+    /// told once to close the records, and closing them takes the pool away
+    /// from the SQL plugin and closes it, so the plugin refuses every read
+    /// and write until the restart ("not loaded"). The same after a panic
+    /// elsewhere that left the lock poisoned.
+    #[test]
+    fn after_a_panic_the_records_are_taken_from_the_sql_plugin_and_closed() {
+        for poisoned_elsewhere in [false, true] {
+            let session = Mutex::new(Session::new(RecordsLock::Unlocked(RecordsKey::from_bytes(*b"made-up test key, not a real one"))));
+            let (ran, close) = if poisoned_elsewhere {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _held = session.lock().unwrap();
+                    panic!("made to fail for a test");
+                }));
+                guarded(&session, |_| ())
+            } else {
+                let (ran, close) = guarded(&session, |_| -> () { panic!("made to fail for a test") });
+                (ran.map(|_| ()), close)
+            };
+            assert_eq!(ran.is_err(), !poisoned_elsewhere);
+            assert!(close, "the shell is told to close the records");
+            assert!(!guarded(&session, |_| ()).1, "once");
+            assert_eq!(protect::lock_session(&session).refuse_while_held().unwrap_err(), protect::STOPPED);
+
+            tauri::async_runtime::block_on(async {
+                let instances = tauri_plugin_sql::DbInstances::default();
+                let pool = dbfiles::SqlitePool::connect("sqlite::memory:").await.unwrap();
+                instances.0.write().await.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool.clone()));
+                close_records(&instances).await;
+                assert!(!instances.0.read().await.contains_key(DATABASE), "the SQL plugin no longer has the records");
+                assert!(pool.is_closed(), "and their pool is closed");
+            });
+        }
     }
 
     #[test]

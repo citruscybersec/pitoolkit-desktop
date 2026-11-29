@@ -138,8 +138,9 @@ struct WorkingCopiesLeft(usize);
 /// is being built, before any window exists, so before the screens can ask
 /// the SQL plugin to open the database. First it puts right a change to
 /// the password that stopped part-way and decides whether the records need
-/// a key (`protect::start_up`). Encrypted records cannot be checked before
-/// they are unlocked, so a restore waiting beside them is applied by
+/// a key, and after a restore applied here, whether they are missing
+/// (`protect::start`). Encrypted records cannot be checked before they are
+/// unlocked, so a restore waiting beside them is applied by
 /// `records::open_with_key` instead.
 fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("restore-on-start")
@@ -149,17 +150,15 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
                 log::error!("The app's data folder could not be found, so no waiting restore could be looked for.");
             }
             let stamp = records::stamp();
-            let lock = folder.as_deref().map_or(records::RecordsLock::NoKeyNeeded, |folder| {
-                records::RecordsLock::from_lock(protect::start_up(folder, &schema(), &stamp))
-            });
+            let started = folder.as_deref().ok().map(|folder| protect::start(folder, &schema(), &stamp));
+            let (lock, outcome) = match started {
+                Some(protect::Started { lock, restore }) => (records::RecordsLock::from_lock(lock), restore),
+                None => (records::RecordsLock::NoKeyNeeded, None),
+            };
             if lock.is_locked() {
                 log::info!("Records are protected by a password; they wait for it.");
             }
             let left = folder.as_deref().map_or(0, dbfiles::working_copies_left);
-            let outcome = folder
-                .ok()
-                .filter(|_| !lock.is_locked())
-                .and_then(|folder| protect::restore_on_start(&folder, &schema(), &stamp));
             // Only what happened: the backup's path and the message can
             // contain names. The screens log the message after scrubbing it.
             match &outcome {
@@ -294,8 +293,10 @@ async fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
     if app.try_state::<records::Records>().is_none() {
         return Ok(false);
     }
-    let opened = records::with_session(&app, |s| s.opened_by_shell())??;
+    let dir = data_folder(&app)?;
+    let opened = records::with_session(&app, |s| s.opened_by_shell(&dir))??;
     if opened {
+        records::ensure_open(&app).await?;
         records::bring_up_to_date(&app).await?;
     }
     Ok(opened)

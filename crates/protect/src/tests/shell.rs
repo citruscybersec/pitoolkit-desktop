@@ -16,7 +16,7 @@ fn one_switch_at_a_time_decided_before_any_slow_work() {
     session.switch_ready();
     // Ready and waiting for the restart: writes are held, and no switch or restore may start.
     assert_eq!(session.begin_switch().unwrap_err(), HELD);
-    assert_eq!(session.opened_by_shell().unwrap_err(), HELD);
+    assert_eq!(session.opened_by_shell(Path::new(".")).unwrap_err(), HELD);
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn a_failed_switch_gives_writes_back_only_when_nothing_it_made_is_left() {
     assert!(session.switch_failed(&dir.0), "undone: writes may be given back");
     session.released();
     assert!(!session.writes_held());
-    assert_eq!(session.opened_by_shell(), Ok(true));
+    assert_eq!(session.opened_by_shell(&dir.0), Ok(true));
 
     session.begin_switch().unwrap();
     session.hold();
@@ -65,10 +65,13 @@ fn the_switch_note_is_read_once_the_records_are_open_and_reported_for_the_whole_
     assert!(dir.join(SWITCH_NOTE).exists());
     let key = unlock(&dir.0, PASSWORD).unwrap();
     let opened = open(&dir.0, &schema(), STAMP, &key).unwrap();
-    session.opened(key, opened.encrypted);
-    assert!(matches!(session.lock, RecordsLock::NoKeyNeeded), "a switch to off just put plain records in place");
+    // A switch to off just put plain records in place: the shell opens them
+    // as they are, and the SQL plugin is never asked to load them.
+    assert!(matches!(session.after_open(&dir.0, key, &opened), Next::OpenPlain));
+    session.opened_plain();
+    assert!(matches!(session.lock, RecordsLock::PlainOpen));
     assert_eq!(session.lock_state(&dir.0).just_switched, Some(Switched::Off));
-    assert_eq!(session.opened_by_shell(), Ok(false));
+    assert_eq!(session.opened_by_shell(&dir.0), Ok(true));
 }
 
 #[test]

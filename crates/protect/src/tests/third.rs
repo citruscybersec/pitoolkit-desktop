@@ -10,7 +10,7 @@ const LATER: &str = "20261128-101600";
 const LATER2: &str = "20261128-101700";
 
 /// Overwrites bytes `from..to` of a file in place with a fixed pattern.
-fn garble(path: &Path, from: usize, to: usize) {
+pub(super) fn garble(path: &Path, from: usize, to: usize) {
     let mut bytes = fs::read(path).unwrap();
     let to = to.min(bytes.len());
     for (i, b) in bytes[from..to].iter_mut().enumerate() {
@@ -20,7 +20,7 @@ fn garble(path: &Path, from: usize, to: usize) {
 }
 
 /// Moves the records file out of the data folder, as a security program would.
-fn take_away(dir: &TempFolder, away: &TempFolder) -> PathBuf {
+pub(super) fn take_away(dir: &TempFolder, away: &TempFolder) -> PathBuf {
     let to = away.join("held-by-a-security-program.db");
     fs::rename(dir.join(DATABASE_FILE), &to).unwrap();
     for side in ["-wal", "-shm", "-journal"] {
@@ -29,12 +29,12 @@ fn take_away(dir: &TempFolder, away: &TempFolder) -> PathBuf {
     to
 }
 
-fn groups_of(dir: &TempFolder) -> String {
+pub(super) fn groups_of(dir: &TempFolder) -> String {
     show_recovery_key(&dir.0, PASSWORD, DATE).unwrap().groups.join(" ")
 }
 
 /// A plain backup, as one made before the password was set.
-fn plain_backup(label: &str) -> (TempFolder, PathBuf) {
+pub(super) fn plain_backup(label: &str) -> (TempFolder, PathBuf) {
     let out = TempFolder::new(label);
     plain_records(&out);
     let path = out.join(DATABASE_FILE);
@@ -42,7 +42,7 @@ fn plain_backup(label: &str) -> (TempFolder, PathBuf) {
 }
 
 /// A protected backup made on another PC, with another password.
-fn other_protected_backup(label: &str) -> (TempFolder, TempFolder, PathBuf) {
+pub(super) fn other_protected_backup(label: &str) -> (TempFolder, TempFolder, PathBuf) {
     let (from, key) = protected_folder(label);
     let out = TempFolder::new(&format!("{label}-out"));
     back_up(&from.0, &out.0, BACKUP, &schema(), Some(&key)).unwrap();
@@ -69,7 +69,7 @@ fn the_right_password_after_the_records_file_went_shows_missing_and_keeps_the_ke
     // What the shell then holds: the records are missing, and never handed to the SQL plugin.
     let session = Session::new(RecordsLock::from_lock(lock_now(&dir.0)));
     assert!(session.lock.is_missing());
-    assert!(session.opened_by_shell().is_err());
+    assert!(session.opened_by_shell(&dir.0).is_err());
 
     // The recovery key on the same screen says the same, and writes no new key file.
     let typed = groups_of(&dir);
@@ -263,7 +263,7 @@ fn an_unfinished_turn_on_with_the_records_file_away_is_kept_and_missing() {
     let state = session.lock_state(&dir.0);
     assert_eq!(state.state, "missing");
     assert!(state.copy_waiting);
-    assert!(session.opened_by_shell().is_err(), "the SQL plugin makes no new records");
+    assert!(session.opened_by_shell(&dir.0).is_err(), "the SQL plugin makes no new records");
 
     // Once the file is back, the turn-on is undone as before: the records are as they were.
     fs::rename(&held, dir.join(DATABASE_FILE)).unwrap();
@@ -385,131 +385,7 @@ fn the_start_again_notice_says_what_was_set_aside() {
 }
 
 // ---------------------------------------------------------------------------
-// The one rule, at every entry point.
-
-/// What every entry point must answer, and leave, with the records file
-/// missing or empty beside a sign that a password was set.
-fn every_entry_point_answers_missing(dir: &TempFolder, key: &RecordsKey, case: &str) {
-    let before = dir.snapshot();
-    let same = |at: &str| assert_eq!(dir.snapshot(), before, "{case}: {at} changed the data folder");
-    let (_plain_out, plain) = plain_backup("rule-plain");
-    let (_from, _out, other) = other_protected_backup("rule-other");
-
-    assert!(matches!(start_up(&dir.0, &schema(), LATER), Lock::Missing { .. }), "{case}: start_up");
-    same("start_up");
-    assert!(matches!(lock_now(&dir.0), Lock::Missing { .. }), "{case}: lock_now");
-    let mut session = Session::new(RecordsLock::from_lock(start_up(&dir.0, &schema(), LATER)));
-    assert_eq!(session.lock_state(&dir.0).state, "missing", "{case}");
-    assert!(session.opened_by_shell().is_err(), "{case}: the SQL plugin is never given the records");
-    assert!(session.may_unlock(&dir.0, false).is_err() && session.may_unlock(&dir.0, true).is_err(), "{case}");
-    same("lock_state");
-
-    if let Ok(unlocked) = unlock(&dir.0, PASSWORD) {
-        assert!(open(&dir.0, &schema(), LATER, &unlocked).unwrap().missing, "{case}: open after the password");
-    }
-    let opened = open(&dir.0, &schema(), LATER, key).unwrap();
-    assert!(opened.missing && opened.outcome.is_none(), "{case}: open");
-    same("open");
-    let typed = "1234 ".repeat(16);
-    assert_eq!(
-        unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD, LATER).map(|_| ()),
-        Err(Refused::Problem(Problem::RecordsMissing)),
-        "{case}: the recovery key"
-    );
-    same("unlock_with_recovery_key");
-
-    assert_eq!(restore_on_start(&dir.0, &schema(), LATER), None, "{case}: restore_on_start");
-    assert_eq!(finish_restore(&dir.0, &schema(), LATER, None), None, "{case}: finish_restore");
-    assert_eq!(finish_restore(&dir.0, &schema(), LATER, Some(key)), None, "{case}: finish_restore with a key");
-    assert_eq!(unfinished_restore(&dir.0, None), None, "{case}: unfinished_restore");
-    assert!(cancel_restore(&dir.0, LATER).is_err(), "{case}: cancel_restore");
-    same("the restore steps");
-
-    assert!(check_backup(&dir.0, &plain, &schema(), None).is_err(), "{case}: check_backup with a plain backup");
-    assert!(stage_restore(&dir.0, &plain, &schema(), None).is_err(), "{case}: stage_restore with a plain backup");
-    let (backup, _) = open_backup(&dir.0, &other, &schema(), BackupAnswer::Password(PASSWORD), true).unwrap();
-    assert!(stage_backup(&dir.0, &schema(), &backup, None).is_err(), "{case}: stage_backup with another password");
-    same("the restores");
-
-    match startup_status(&dir.0, &schema(), None, Some(NotOpen::Missing), true) {
-        DatabaseStatus::Unreadable { message } => assert!(message.contains("not where PIToolkit keeps it"), "{case}"),
-        other => panic!("{case}: {other:?}"),
-    }
-    same("startup_status");
-}
-
-#[test]
-fn with_a_sign_of_a_password_and_no_records_every_entry_point_creates_nothing_and_says_missing() {
-    type Setup = fn() -> (TempFolder, RecordsKey);
-    let cases: Vec<(&str, Setup)> = vec![
-        ("a good key file", || {
-            let (dir, key) = protected_folder("rule-key");
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            (dir, key)
-        }),
-        ("a .new key file only", || {
-            let (dir, key) = protected_folder("rule-new");
-            fs::rename(dir.join(KEY_FILE), keyfile::new_path(&dir.join(KEY_FILE))).unwrap();
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            (dir, key)
-        }),
-        ("the switch note for on", || {
-            let dir = TempFolder::new("rule-note-on");
-            write_note(&dir.0, Switched::On, None).unwrap();
-            (dir, RecordsKey::from_bytes(*b"made-up test key, not a real one"))
-        }),
-        ("the switch note for off", || {
-            let dir = TempFolder::new("rule-note-off");
-            write_note(&dir.0, Switched::Off, None).unwrap();
-            (dir, RecordsKey::from_bytes(*b"made-up test key, not a real one"))
-        }),
-        ("the switch note for a protected restore", || {
-            let dir = TempFolder::new("rule-note-restore");
-            write_note(&dir.0, Switched::RestoreProtected, None).unwrap();
-            (dir, RecordsKey::from_bytes(*b"made-up test key, not a real one"))
-        }),
-        ("a turn-on copy waiting, its key file half-written", || {
-            let dir = TempFolder::new("rule-copy-on-new");
-            plain_records(&dir);
-            let prepared = prepare(PASSWORD, DATE).unwrap();
-            assert!(stop_at(Point::OnKeyWritten, |hook| turn_on_with(&dir.0, &schema(), &prepared, hook)));
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            (dir, RecordsKey::from_bytes(*b"made-up test key, not a real one"))
-        }),
-        ("a turn-on copy waiting, its key file in place", || {
-            let dir = TempFolder::new("rule-copy-on");
-            plain_records(&dir);
-            let prepared = prepare(PASSWORD, DATE).unwrap();
-            turn_on(&dir.0, &schema(), &prepared).unwrap();
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            let key = unlock(&dir.0, PASSWORD).unwrap();
-            (dir, key)
-        }),
-        ("a turn-on copy waiting, nothing else", || {
-            let dir = TempFolder::new("rule-copy-on-alone");
-            plain_records(&dir);
-            let prepared = prepare(PASSWORD, DATE).unwrap();
-            assert!(stop_at(Point::OnStaged, |hook| turn_on_with(&dir.0, &schema(), &prepared, hook)));
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            (dir, RecordsKey::from_bytes(*b"made-up test key, not a real one"))
-        }),
-        ("a turn-off copy waiting", || {
-            let (dir, key) = protected_folder("rule-copy-off");
-            turn_off(&dir.0, &schema(), &key).unwrap();
-            fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
-            (dir, key)
-        }),
-    ];
-    for (case, setup) in cases {
-        for emptied in [false, true] {
-            let (dir, key) = setup();
-            if emptied {
-                fs::write(dir.join(DATABASE_FILE), b"").unwrap();
-            }
-            every_entry_point_answers_missing(&dir, &key, &format!("{case}, records file {}", if emptied { "empty" } else { "missing" }));
-        }
-    }
-}
+// With no sign of a password (the table with one is in `rule.rs`).
 
 #[test]
 fn with_no_sign_of_a_password_and_no_records_file_every_entry_point_is_as_before() {
@@ -535,7 +411,7 @@ fn with_no_sign_of_a_password_and_no_records_file_every_entry_point_is_as_before
             assert_eq!(cancel_restore(&dir.0, STAMP), Ok(()), "{case}");
             assert_eq!(startup_status(&dir.0, &schema(), None, None, true), DatabaseStatus::Fresh, "{case}");
             let session = Session::new(RecordsLock::from_lock(start_up(&dir.0, &schema(), STAMP)));
-            assert_eq!(session.opened_by_shell(), Ok(false), "{case}: the SQL plugin opens a new install as always");
+            assert_eq!(session.opened_by_shell(&dir.0), Ok(false), "{case}: the SQL plugin opens a new install as always");
             same("the checks");
             // A plain backup restores onto a new install as before.
             let (_out, plain) = plain_backup("fresh-backup");
@@ -559,5 +435,5 @@ fn after_a_recovered_panic_the_shell_is_told_once_to_close_the_records() {
     assert!(held.take_close_records(), "the records are taken from the SQL plugin");
     assert!(!held.take_close_records(), "once");
     assert_eq!(held.refuse_while_held().unwrap_err(), STOPPED);
-    assert_eq!(held.opened_by_shell().unwrap_err(), STOPPED);
+    assert_eq!(held.opened_by_shell(Path::new(".")).unwrap_err(), STOPPED);
 }

@@ -328,7 +328,7 @@ fn missing_protected_records_are_shown_as_missing_and_never_opened() {
     assert!(matches!(lock, Lock::Missing { key_file: KeyFileState::Ok, key_id: Some(_) }), "{lock:?}");
     let mut session = Session::new(RecordsLock::from_lock(lock));
     assert!(session.is_locked());
-    assert!(session.opened_by_shell().is_err(), "the SQL plugin would make new, empty records");
+    assert!(session.opened_by_shell(&dir.0).is_err(), "the SQL plugin would make new, empty records");
     assert!(session.may_unlock(&dir.0, false).is_err());
     let state = serde_json::to_value(session.lock_state(&dir.0)).unwrap();
     assert_eq!(state["state"], "missing");
@@ -399,7 +399,7 @@ fn damaged_protected_records_keep_the_key_for_a_restore_and_stay_closed() {
     session.opened_damaged(key.duplicate());
     assert!(session.is_locked());
     assert!(session.key().is_some_and(|k| k.same_as(&key)));
-    assert!(session.opened_by_shell().is_err());
+    assert!(session.opened_by_shell(&dir.0).is_err());
     assert!(session.may_unlock(&dir.0, false).is_err());
     assert_eq!(serde_json::to_value(session.lock_state(&dir.0)).unwrap()["state"], "damaged");
     assert_eq!(serde_json::to_value(Problem::RecordsDamaged).unwrap(), serde_json::json!("records-damaged"));
@@ -444,7 +444,7 @@ fn a_panic_with_the_session_lock_held_leaves_a_safe_held_state() {
     let mut session = lock_session(&shared);
     assert_eq!(session.refuse_while_held().unwrap_err(), session::STOPPED);
     assert_eq!(session.begin_switch().unwrap_err(), session::STOPPED);
-    assert_eq!(session.opened_by_shell().unwrap_err(), session::STOPPED);
+    assert_eq!(session.opened_by_shell(Path::new(".")).unwrap_err(), session::STOPPED);
     // Where protection stands is still answered.
     assert_eq!(serde_json::to_value(session.lock_state(Path::new("."))).unwrap()["state"], "off");
     drop(session);
