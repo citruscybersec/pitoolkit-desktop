@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { runCaseFileSavedHooks } from '../../app/registry';
-import { saveDrop, type DropSnapshot } from '../../lib/drop';
+import { NEW_OUTLOOK_LINE, fromNewOutlook, saveDrop, type DropSnapshot } from '../../lib/drop';
 import { errorMessage } from '../../lib/errors';
 import { listCaseFilesDeep, type FileEntry } from '../../lib/files';
 import { formatBytes } from '../../lib/format';
@@ -109,7 +109,11 @@ export function EvidenceFiles({ evidenceId, caseId, folderPath, onChanged }: Pro
       const parts: string[] = [];
       let warn = false;
       if (report.files.length === 0) {
-        parts.push('Nothing arrived as a file, so nothing was saved.');
+        parts.push(
+          fromNewOutlook(report)
+            ? `${NEW_OUTLOOK_LINE} Save it from Outlook into the case folder, then add it here.`
+            : 'Nothing arrived as a file, so nothing was saved.',
+        );
         warn = true;
       }
       if (savedNames.length > 0) {
