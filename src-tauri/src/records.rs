@@ -259,7 +259,9 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, S
 /// For `records_opened_by_shell`: the records the shell opened with the key
 /// are handed to the SQL plugin if they are not there yet (a restore that
 /// moved the records aside was finished, or they were put back, from the
-/// start-up screen after the password). Opened as they are, never made.
+/// start-up screen after the password). Opened as they are, never made:
+/// plain records put back after a protected backup's restore stopped over
+/// them are opened plain, as `open_with_key` opens them.
 pub async fn ensure_open(app: &AppHandle) -> Result<(), String> {
     let instances = app.state::<tauri_plugin_sql::DbInstances>();
     let mut pools = instances.0.write().await;
@@ -270,8 +272,12 @@ pub async fn ensure_open(app: &AppHandle) -> Result<(), String> {
         return Err("The records are not open. Close PIToolkit and open it again.".into());
     };
     let path = folder(app)?.join(dbfiles::DATABASE_FILE);
-    let pool = dbfiles::open_records_pool_as_they_are(&path, &key).await?;
+    let plain = dbfiles::is_plain_sqlite(&path);
+    let pool = if plain { dbfiles::open_plain_pool(&path).await? } else { dbfiles::open_records_pool_as_they_are(&path, &key).await? };
     pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
+    if plain {
+        with_session(app, |s| s.opened_plain())?;
+    }
     Ok(())
 }
 

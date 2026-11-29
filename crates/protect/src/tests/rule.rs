@@ -653,7 +653,7 @@ fn starting_again_from_the_missing_screen_walked_through_the_next_starts() {
 
 /// Protected records with a backup made with their own key waiting, stopped
 /// just after the restore moved the records aside (step 4).
-fn moved_aside(label: &str) -> (TempFolder, RecordsKey, String) {
+pub(super) fn moved_aside(label: &str) -> (TempFolder, RecordsKey, String) {
     let (dir, key) = protected_folder(label);
     let out = TempFolder::new(&format!("{label}-out"));
     back_up(&dir.0, &out.0, BACKUP, &schema(), Some(&key)).unwrap();

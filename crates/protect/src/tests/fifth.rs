@@ -163,3 +163,94 @@ fn item_6_a_damaged_restore_whose_note_was_lost_says_the_backup_was_not_restored
     assert_eq!(session.opened_by_shell(&dir.0), Ok(false));
     assert_eq!(plain_titles(&dir.join(DATABASE_FILE)), three());
 }
+
+// ---------------------------------------------------------------------------
+// Finding 4, and the same-session walk: "Finish the restore" and "Put back
+// my previous records" from the start-up screen, then more, with no restart.
+
+/// `records_opened_by_shell` as the shell answers it: the session's answer,
+/// then `records::ensure_open` the first time (plain records opened plain,
+/// others with the session's key, never made), then the records are used.
+fn shell_asks_for_records(dir: &TempFolder, session: &mut Session, pool_open: &mut bool) -> Result<bool, String> {
+    let opened = session.opened_by_shell(&dir.0)?;
+    if opened && !*pool_open {
+        let live = dir.join(DATABASE_FILE);
+        let plain = dbfiles::is_plain_sqlite(&live);
+        open_pool(&live, if plain { None } else { session.key() }.as_ref())?;
+        if plain {
+            session.opened_plain();
+        }
+        *pool_open = true;
+    }
+    Ok(opened)
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FromStartUpScreen {
+    Finish,
+    PutBack,
+}
+
+#[test]
+fn the_start_up_screens_finish_and_put_back_then_more_in_the_same_session() {
+    for over_plain in [true, false] {
+        for choice in [FromStartUpScreen::Finish, FromStartUpScreen::PutBack] {
+            let case = format!("over plain {over_plain}, {choice:?}");
+            let (dir, kept) = if over_plain {
+                protected_backup_moved_aside_over_plain("f5-walk")
+            } else {
+                let (dir, _key, kept) = super::rule::moved_aside("f5-walk-own");
+                fs::write(with_suffix(&dir.join(DATABASE_FILE), "-wal"), vec![7u8; 5000]).unwrap();
+                (dir, kept)
+            };
+            let mut session = unlocked_not_in_place(&dir);
+            assert_eq!(session.lock_state(&dir.0).state, "unlocked", "{case}");
+            fs::remove_file(with_suffix(&dir.join(DATABASE_FILE), "-wal")).unwrap();
+            let key = session.key().unwrap();
+            match choice {
+                FromStartUpScreen::Finish => {
+                    assert!(
+                        matches!(finish_restore(&dir.0, &schema(), "20261128-101700", Some(&key)), Some(RestoreOutcome::Applied { .. })),
+                        "{case}"
+                    );
+                    assert!(!dir.join(SWITCH_NOTE).exists(), "{case}: {:?}", dir.names());
+                }
+                FromStartUpScreen::PutBack => assert_eq!(dbfiles::put_back_previous(&dir.0).unwrap(), kept, "{case}"),
+            }
+            // The screens ask for the records, and again, and use them.
+            let mut pool_open = false;
+            assert_eq!(shell_asks_for_records(&dir, &mut session, &mut pool_open), Ok(true), "{case}");
+            assert_eq!(shell_asks_for_records(&dir, &mut session, &mut pool_open), Ok(true), "{case}");
+            let put_back_plain = over_plain && matches!(choice, FromStartUpScreen::PutBack);
+            let state = session.lock_state(&dir.0);
+            assert_eq!(state.state, if put_back_plain { "off" } else { "unlocked" }, "{case}");
+            assert!(!state.restore_waiting && !state.copy_waiting, "{case}");
+            let titles = if put_back_plain {
+                plain_titles(&dir.join(DATABASE_FILE))
+            } else {
+                encrypted_titles(&dir.join(DATABASE_FILE), &key, false).unwrap()
+            };
+            assert_eq!(titles.len(), 3, "{case}");
+            // A backup now, in the same session, and the support file's view.
+            let out = TempFolder::new("f5-walk-out");
+            let held = if put_back_plain { None } else { session.key() };
+            back_up(&dir.0, &out.0, BACKUP, &schema(), held.as_ref()).unwrap();
+            assert!(!records_missing(&dir.0) && unfinished_restore(&dir.0, held.as_ref()).is_none(), "{case}");
+            assert!(cancel_restore(&dir.0, "20261128-101750").is_ok(), "{case}: nothing waits, nothing changes");
+
+            // The next start, and the one after.
+            let password = if put_back_plain { None } else { Some(PASSWORD) };
+            let next = a_start(&dir, "20261128-101800", password);
+            assert_eq!(
+                (next.state, next.by_shell.clone()),
+                if put_back_plain { ("off", Ok(false)) } else { ("unlocked", Ok(true)) },
+                "{case}"
+            );
+            if put_back_plain {
+                assert!(!dir.join(KEY_FILE).exists(), "{case}: the backup's key file is set aside: {:?}", dir.names());
+            }
+            let after = a_start(&dir, "20261128-101900", password);
+            assert_eq!(after.state, next.state, "{case}");
+        }
+    }
+}
