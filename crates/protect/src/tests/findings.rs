@@ -473,7 +473,13 @@ fn an_encrypted_copy_part_way_in_is_offered_as_put_back_without_the_key() {
     turn_on(&dir.0, &schema(), &prepared).unwrap();
     // As a restore stopped after moving the records aside leaves it.
     let kept = format!("{}{STAMP}.db", dbfiles::UNENCRYPTED_KEPT_PREFIX);
-    fs::rename(dir.join(DATABASE_FILE), dir.join(&kept)).unwrap();
+    // On Windows a connection just closed may hold the file for a moment.
+    let mut tries = 0;
+    while let Err(e) = fs::rename(dir.join(DATABASE_FILE), dir.join(&kept)) {
+        tries += 1;
+        assert!(tries < 50, "{e}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     fs::write(dir.join("pitoolkit-restore-moving.txt"), format!("{kept}\n")).unwrap();
     let without = unfinished_restore(&dir.0, None).unwrap();
     assert_eq!((without.kept.as_deref(), without.can_finish), (Some(kept.as_str()), false));
