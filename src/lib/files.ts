@@ -724,7 +724,7 @@ const previewSetAside: KeptDatabase[] = [];
  * aside (starting again without locked records). Does nothing inside the app.
  */
 export function addPreviewKeptDatabase(fileName: string, kind: KeptKind = 'setAside'): void {
-  if (insideApp) return;
+  if (insideApp || previewSetAside.some((file) => file.fileName === fileName)) return;
   const folder = 'C:\\Users\\Preview\\AppData\\Roaming\\com.pitoolkit.desktop';
   previewSetAside.unshift({
     fileName,

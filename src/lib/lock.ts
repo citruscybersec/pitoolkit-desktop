@@ -612,6 +612,8 @@ const preview = (() => {
     };
     if (asked === 'on-undone' || asked === 'restore-undone') return { ...base, justSwitched: asked };
     if (asked === null || asked === 'protect-fails' || asked.startsWith('restore-protected')) return base;
+    // A protected install in preview also keeps one plain copy from before its password, as a restore would leave it.
+    addPreviewKeptDatabase(`pitoolkit-before-restore-${PREVIEW_COPY_STAMP}.db`, 'beforeRestore');
     return {
       ...base,
       on: true,
@@ -720,7 +722,7 @@ const preview = (() => {
     },
     unprotectedCopy(): UnprotectedCopies {
       const m = mem();
-      return { kept: m.keptCopy, fileName: m.keptCopy ? `pitoolkit-before-encryption-${PREVIEW_COPY_STAMP}.db` : undefined, others: m.on ? 1 : 0 };
+      return { kept: m.keptCopy, fileName: m.keptCopy ? `pitoolkit-before-encryption-${PREVIEW_COPY_STAMP}.db` : undefined, others: m.on && (previewLockSimulation() ?? '').startsWith('locked') ? 1 : 0 };
     },
     backupNeedsKey(): BackupNeeds {
       const asked = previewLockSimulation();

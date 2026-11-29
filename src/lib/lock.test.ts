@@ -116,8 +116,7 @@ describe('preview: protected', () => {
     expect(await lockState()).toMatchObject({ state: 'unlocked', justSwitched: 'on' });
     expect(await unprotectedCopy()).toMatchObject({ kept: true, fileName: 'pitoolkit-before-encryption-20261120-091500.db' });
     await deleteUnprotectedCopy();
-    // Deleted; preview keeps one other unprotected copy while the password is on.
-    expect(await unprotectedCopy()).toEqual({ kept: false, fileName: undefined, others: 1 });
+    expect(await unprotectedCopy()).toEqual({ kept: false, fileName: undefined, others: 0 });
   });
 
   it('says "just turned on" only at the first start after it', async () => {
