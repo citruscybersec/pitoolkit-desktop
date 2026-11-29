@@ -346,6 +346,8 @@ pub enum Point {
     Cancel,
     /// Just before a file moved by starting again is moved back.
     MoveBack,
+    /// Just before the unprotected copy is deleted.
+    Delete,
 }
 
 pub(crate) type Hook<'a> = &'a mut dyn FnMut(Point) -> io::Result<()>;
@@ -1157,9 +1159,16 @@ pub fn unprotected_copies(dir: &Path) -> Result<UnprotectedCopies, String> {
 /// restore and records set aside to start again are never deleted. Returns
 /// the name deleted.
 pub fn delete_unprotected_copy(dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<String, String> {
+    delete_unprotected_copy_with(dir, schema, key, &mut go_on)
+}
+
+pub(crate) fn delete_unprotected_copy_with(dir: &Path, schema: &Schema, key: &RecordsKey, hook: Hook) -> Result<String, String> {
     let Some(name) = deletable_copy(dir) else {
         return Err("There is no unprotected copy from setting the password to delete. Nothing was changed.".into());
     };
+    hook(Point::Delete).map_err(|e| {
+        format!("The unprotected copy \"{name}\" could not be deleted ({e}). It is still there; nothing was changed. Close any other program that might be using PIToolkit's files, then try again.")
+    })?;
     dbfiles::delete_unencrypted_copy(dir, schema, key, &name)?;
     let _ = fs::remove_file(dir.join(UNPROTECTED_NOTE));
     info!("The unprotected copy from setting the password was deleted.");

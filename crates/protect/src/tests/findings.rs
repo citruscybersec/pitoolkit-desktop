@@ -221,7 +221,14 @@ fn a_failed_delete_of_the_unprotected_copy_keeps_it_and_says_so() {
     let error = delete_unprotected_copy(&dir.0, &schema(), &key).unwrap_err();
     assert!(error.contains("nothing was deleted"), "{error}");
     assert!(dir.join(&copy).exists());
-    assert_eq!(unprotected_copies(&dir.0).unwrap().file_name, Some(copy));
+    dbfiles::cancel_pending_restore(&dir.0).unwrap();
+    // A delete that fails (the file held by another program) says so and keeps everything.
+    let before = dir.snapshot();
+    let error = delete_unprotected_copy_with(&dir.0, &schema(), &key, &mut fail_at(Point::Delete)).unwrap_err();
+    assert!(error.contains("could not be deleted") && error.contains(&copy), "{error}");
+    assert_eq!(dir.snapshot(), before);
+    assert_eq!(unprotected_copies(&dir.0).unwrap().file_name, Some(copy.clone()));
+    assert_eq!(delete_unprotected_copy(&dir.0, &schema(), &key).unwrap(), copy);
 }
 
 // ---------------------------------------------------------------------------

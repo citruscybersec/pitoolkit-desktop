@@ -109,6 +109,16 @@ fn a_protected_backup_restores_onto_records_protected_by_another_password_into_t
     let (dir, ours) = protected_folder("other-key-to");
     add_case_encrypted(&dir, &ours);
     assert_eq!(backup_needs_key(&dir.0, &backup, &schema(), Some(&ours)), BackupNeeds::Key { key_file: KeyFileState::Ok });
+    // Without its key file, only its recovery key opens it.
+    let companion = companion_of(&backup);
+    let saved = fs::read(&companion).unwrap();
+    fs::remove_file(&companion).unwrap();
+    assert_eq!(backup_needs_key(&dir.0, &backup, &schema(), Some(&ours)), BackupNeeds::Key { key_file: KeyFileState::Missing });
+    assert_eq!(
+        open_backup(&dir.0, &backup, &schema(), BackupAnswer::Password(PASSWORD), true).unwrap_err(),
+        Refused::Problem(Problem::WrongPassword)
+    );
+    fs::write(&companion, saved).unwrap();
     let before = dir.snapshot();
     assert_eq!(
         open_backup(&dir.0, &backup, &schema(), BackupAnswer::Password(OTHER_PASSWORD), true).unwrap_err(),
@@ -147,6 +157,10 @@ fn set_aside_records_restore_with_their_password_once_the_sheet_turns_up() {
     assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Off);
     let set_aside = dir.join(&base);
     assert_eq!(backup_needs_key(&dir.0, &set_aside, &schema(), None), BackupNeeds::Key { key_file: KeyFileState::Ok });
+    assert_eq!(
+        open_backup(&dir.0, &set_aside, &schema(), BackupAnswer::Password(OTHER_PASSWORD), false).unwrap_err(),
+        Refused::Problem(Problem::WrongPassword)
+    );
     let (held, info) = open_backup(&dir.0, &set_aside, &schema(), BackupAnswer::Password(PASSWORD), false).unwrap();
     assert_eq!(info.cases, 4, "with their log");
     stage_backup(&dir.0, &schema(), &held, None).unwrap();
@@ -164,6 +178,16 @@ fn records_kept_when_the_password_was_turned_off_restore_with_it() {
     // A plain check of a protected file says what to do, and changes nothing.
     assert_eq!(check_backup(&dir.0, &kept_path, &schema(), None).unwrap_err(), OPENS_WITH_ITS_OWN_KEY);
     assert_eq!(backup_needs_key(&dir.0, &kept_path, &schema(), None), BackupNeeds::Key { key_file: KeyFileState::Ok });
+    // Its key file gone: the recovery key, with a new password.
+    let companion = companion_of(&kept_path);
+    let saved = fs::read(&companion).unwrap();
+    fs::remove_file(&companion).unwrap();
+    assert_eq!(backup_needs_key(&dir.0, &kept_path, &schema(), None), BackupNeeds::Key { key_file: KeyFileState::Missing });
+    assert_eq!(
+        open_backup(&dir.0, &kept_path, &schema(), BackupAnswer::Password(PASSWORD), false).unwrap_err(),
+        Refused::Problem(Problem::WrongPassword)
+    );
+    fs::write(&companion, saved).unwrap();
     let (held, _) = open_backup(&dir.0, &kept_path, &schema(), BackupAnswer::Password(PASSWORD), false).unwrap();
     stage_backup(&dir.0, &schema(), &held, None).unwrap();
     finish_with(&dir, PASSWORD, &key, 3);
