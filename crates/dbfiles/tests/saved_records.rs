@@ -9,9 +9,11 @@
 //! checksums sqlx recorded for them are of that text, not of the files.
 //!
 //! The same files are also encrypted, as turning encryption on would do,
-//! and must pass every check with the key. And `tests/fixtures/` holds a
-//! records file encrypted by this build (`encrypted-records-NNNN.db`, made by
-//! `npm run fixture:encrypted-records`), which must open forever.
+//! and must pass every check with the key. And `tests/fixtures/` holds
+//! records files encrypted by earlier builds, which must open forever:
+//! `encrypted-records-NNNN.db` (SQLCipher 4.5.7) and
+//! `encrypted-records-NNNN-sqlcipher-X.Y.Z.db` (written by that release),
+//! made by `npm run fixture:encrypted-records`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -210,7 +212,8 @@ fn encrypted_fixtures() -> Vec<(i64, PathBuf)> {
         .map(|e| e.unwrap().path())
         .filter_map(|p| {
             let name = p.file_name()?.to_str()?.to_string();
-            let level = name.strip_prefix("encrypted-records-")?.strip_suffix(".db")?.parse().ok()?;
+            let rest = name.strip_prefix("encrypted-records-")?.strip_suffix(".db")?;
+            let level = rest.split('-').next()?.parse().ok()?;
             Some((level, p))
         })
         .collect();
@@ -350,16 +353,18 @@ fn every_encrypted_fixture_still_opens_with_its_key_and_passes_every_check() {
     }
 }
 
-/// Writes `tests/fixtures/encrypted-records-NNNN.db` from the newest saved
-/// plain records file, encrypted with `FIXTURE_KEY` the way turning
-/// encryption on does. Run by `npm run fixture:encrypted-records`; it never
+/// Writes `tests/fixtures/encrypted-records-NNNN-sqlcipher-X.Y.Z.db` from the
+/// newest saved plain records file, encrypted with `FIXTURE_KEY` the way
+/// turning encryption on does, by the SQLCipher release X.Y.Z this build has. Run by `npm run fixture:encrypted-records`; it never
 /// replaces a file, which must stay exactly as the build that wrote it left it.
 #[test]
 #[ignore = "writes into the source tree; run by npm run fixture:encrypted-records"]
 fn write_encrypted_records_fixture() {
     let schema = desktop_schema();
     let (level, source) = saved_files().pop().unwrap();
-    let target = repo().join(format!("crates/dbfiles/tests/fixtures/encrypted-records-{level:04}.db"));
+    let version = dbfiles::sqlcipher_version().expect("this build has SQLCipher");
+    let release = version.split_whitespace().next().unwrap();
+    let target = repo().join(format!("crates/dbfiles/tests/fixtures/encrypted-records-{level:04}-sqlcipher-{release}.db"));
     assert!(!target.exists(), "{} already exists and is never replaced. Nothing was written.", target.display());
     let data = TempFolder::new("fixture-write");
     stage_restore_converted(&data.0, &source, None, &schema, Some(&fixture_key())).unwrap();
