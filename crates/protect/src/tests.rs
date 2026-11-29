@@ -28,7 +28,12 @@ struct TempFolder(PathBuf);
 
 impl TempFolder {
     fn new(label: &str) -> Self {
-        let unique = format!("protect-test-{label}-{}-{:?}", std::process::id(), std::thread::current().id());
+        // A new folder every time: on Windows a connection still closing can
+        // keep a removed folder's files for a moment, and a test looping in
+        // one folder would then meet the last round's files.
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let unique = format!("protect-test-{label}-{}-{n}", std::process::id());
         let path = std::env::temp_dir().join(unique);
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
