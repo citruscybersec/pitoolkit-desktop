@@ -407,7 +407,8 @@ function Damaged({ extras }: { extras: GateExtras }) {
 
   return (
     <LockScreen title={WORDS.damagedRecords.title}>
-      <p>{WORDS.damagedRecords.line}</p>
+      {/* A restore that was tried may have written the file's log into it: then only "not opened" is said. */}
+      <p>{failed === null ? WORDS.damagedRecords.line : WORDS.damagedRecords.lineAfterRestore}</p>
       {failed !== null && (
         <Callout tone="warning">
           <p>
@@ -417,9 +418,11 @@ function Damaged({ extras }: { extras: GateExtras }) {
           {failed.waiting && (
             <>
               <p>{WORDS.damagedRecords.stillWaiting}</p>
-              <Button variant="ghost" onClick={() => void cancel()} busy={busy} busyLabel={WORDS.damagedRecords.cancellingRestore}>
-                {WORDS.damagedRecords.cancelRestore}
-              </Button>
+              <div className="actions">
+                <Button onClick={() => void cancel()} busy={busy} busyLabel={WORDS.damagedRecords.cancellingRestore}>
+                  {WORDS.damagedRecords.cancelRestore}
+                </Button>
+              </div>
             </>
           )}
           {problem !== null && <p>{problem}</p>}
@@ -557,11 +560,6 @@ function Recover({
           disabled={busy}
         />
         <PasswordField label={WORDS.recover.againLabel} value={again} onChange={setAgain} error={errors.again} disabled={busy} />
-        {cannotTell && (
-          <p className="hint">
-            <More label="More about this">{WORDS.recover.notForTheseOrDamagedMore}</More>
-          </p>
-        )}
         {problem !== null && (
           <Callout tone="warning">
             <p>{problem}</p>
@@ -576,8 +574,16 @@ function Recover({
               {keyFile === 'ok' ? WORDS.recover.back : WORDS.damaged.back}
             </button>
           )}
-          {cannotTell && support}
         </div>
+        {cannotTell && (
+          <div className="lock-start-again">
+            <p className="hint">
+              {WORDS.recover.cannotTellLine}
+              <More label="More about a damaged records file">{WORDS.recover.cannotTellMore}</More>
+            </p>
+            {support !== undefined && <div className="actions">{support}</div>}
+          </div>
+        )}
         {keyFile !== 'vanished' && (
         <div className="lock-start-again">
           <p className="hint">

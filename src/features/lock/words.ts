@@ -46,6 +46,7 @@ export const WORDS = {
   damagedRecords: {
     title: 'Your records file is damaged',
     line: 'Your password is right, but PIToolkit cannot read your records file, so it has not opened or changed it.',
+    lineAfterRestore: 'Your password is right, but PIToolkit cannot read your records file, so it has not opened it.',
     restoreLine: 'Restore a backup to carry on. Your password stays as it is.',
     restoreMore:
       'PIToolkit keeps the damaged file under a new name beside the restored records, and never deletes it. If no backup will do, save a support file for whoever helps you with PIToolkit.',
@@ -72,8 +73,9 @@ export const WORDS = {
     notForThese: 'That recovery key is for other records. Check that the sheet is the one for this PC.',
     notForTheseOrDamaged:
       'That recovery key did not open your records. Either it is for other records, or your records file is damaged.',
-    notForTheseOrDamagedMore:
-      'With the key file damaged or gone, PIToolkit cannot tell which. If the sheet is the one for this PC, save a support file for whoever helps you with PIToolkit.',
+    cannotTellLine: 'With the key file damaged or gone, PIToolkit cannot tell which.',
+    cannotTellMore:
+      'If the sheet is the one for this PC, the records file is damaged: save a support file for whoever helps you with PIToolkit. A backup can be restored after starting again.',
     lostBoth: 'Lost the recovery key too?',
     newer: 'Your password was set up by a newer version of PIToolkit. Use your recovery key to open your records here instead.',
     useKey: 'Use your recovery key',

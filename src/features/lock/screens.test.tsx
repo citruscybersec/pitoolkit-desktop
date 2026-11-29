@@ -772,6 +772,9 @@ describe('the right password on a damaged records file', () => {
     await press('Open');
     expect(heading()).toBe('Your records file is damaged');
     expect(text()).toContain('The backup you chose was not restored.');
+    // The tried restore may have written the file's log into it: "or changed it" is not said.
+    expect(text()).toContain('so it has not opened it.');
+    expect(text()).not.toContain('has not opened or changed it');
     expect(text()).toContain('It is still waiting. Try again makes another attempt; or cancel it and choose another backup.');
     expect(text()).not.toContain('Nothing was changed');
     await more('More about what happened');
