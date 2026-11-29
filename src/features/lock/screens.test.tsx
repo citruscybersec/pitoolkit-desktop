@@ -685,7 +685,7 @@ describe('the records file is not where PIToolkit keeps it', () => {
   it('says so in plain words, opens nothing, and offers Try again, a restore and Start again', async () => {
     await open('?simulate=locked-missing');
     expect(heading()).toBe('PIToolkit cannot find your records');
-    expect(text()).toContain('Your protected records are not where PIToolkit keeps them. Nothing has been changed.');
+    expect(text()).toContain('Your protected records are not where PIToolkit keeps them, so nothing has been opened.');
     expect(text()).toContain('An antivirus or other security program may have moved the file.');
     expect(button('Try again')).toBeDefined();
     expect(button('Restore from a backup…')).toBeDefined();

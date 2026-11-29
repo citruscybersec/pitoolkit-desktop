@@ -26,7 +26,7 @@ export const WORDS = {
   },
   missing: {
     title: 'PIToolkit cannot find your records',
-    line: 'Your protected records are not where PIToolkit keeps them. Nothing has been changed.',
+    line: 'Your protected records are not where PIToolkit keeps them, so nothing has been opened.',
     check:
       'An antivirus or other security program may have moved the file. Check it, put the file back, then choose Try again.',
     checkMore:
