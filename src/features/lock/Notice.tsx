@@ -86,7 +86,7 @@ export function useLockNotice(recordsOpen: boolean): ReactNode {
         </Notice>
       ) : null;
     case 'restore-undone':
-      return status.state === 'off' ? (
+      return status.state === 'off' || status.state === 'unlocked' ? (
         <Notice title={WORDS.after.restoreUndoneTitle} onContinue={finish}>
           <p>{WORDS.after.restoreUndoneLine}</p>
         </Notice>

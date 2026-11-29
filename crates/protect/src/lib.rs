@@ -195,7 +195,8 @@ pub enum Switched {
     OnUndone,
     /// Restoring a protected backup onto unprotected records stopped before
     /// the key file was in place and was undone, or its copy was gone at the
-    /// next start: the backup was not restored.
+    /// next start; or, on a protected install, a waiting copy with nothing
+    /// to say what it was for was removed: the backup was not restored.
     RestoreUndone,
     /// The password was to be turned off, but the plain copy was gone at the
     /// next start: the records are still protected.
@@ -706,7 +707,15 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
         let plain = dbfiles::is_plain_sqlite(&staged(dir));
         let asked = if plain { note_is(dir, Switched::Off) } else { note_is(dir, Switched::On) };
         if !asked {
+            // With nothing to say what it was, beside protected records, it
+            // can be a backup the PI chose whose note was lost: they are told
+            // it was not restored.
+            let chosen = staged_from(dir).is_none() && read_note(dir).is_none() && !plain && not_plain(&live(dir));
             match cancel_waiting(dir, hook) {
+                Ok(()) if chosen => {
+                    let _ = write_note(dir, Switched::RestoreUndone, None);
+                    info!("A copy with nothing to say what it was for was removed.");
+                }
                 Ok(()) => info!("A copy left by a change to the password that did not happen was removed."),
                 Err(_) => warn!("A copy left by a change to the password that did not happen could not be removed."),
             }
@@ -954,10 +963,8 @@ pub fn take_switch_note(dir: &Path) -> Option<Switched> {
         | Switched::StartedAgainMissing
         | Switched::StartedAgainCopy
         | Switched::StartedAgainCopyWaiting
-        | Switched::OnUndone
-        | Switched::RestoreUndone => {
-            not_protected.then_some(switched)
-        }
+        | Switched::OnUndone => not_protected.then_some(switched),
+        Switched::RestoreUndone => (not_protected || protected).then_some(switched),
         Switched::OffUndone => protected.then_some(switched),
     };
     remove_note(dir);

@@ -115,3 +115,30 @@ fn finding_2_a_note_left_by_a_stop_just_after_its_restore_is_removed_at_the_next
     assert_eq!(a_start(&dir, LATER, Some(PASSWORD)).state, "missing");
     same_key_restore_fails_then_cancel(&dir, &out);
 }
+
+// ---------------------------------------------------------------------------
+// Finding 3: a backup the PI chose, whose name note was lost, on a protected install.
+
+#[test]
+fn finding_3_a_chosen_restore_whose_note_was_lost_is_said_not_to_be_restored() {
+    let (dir, key) = protected_folder("f5-3");
+    let out = TempFolder::new("f5-3-out");
+    back_up(&dir.0, &out.0, BACKUP, &schema(), Some(&key)).unwrap();
+    stage_restore(&dir.0, &out.join(BACKUP), &schema(), Some(&key)).unwrap();
+    fs::remove_file(dir.join(STAGED_INFO)).unwrap();
+    let started = start(&dir.0, &schema(), LATER);
+    assert!(!dbfiles::restore_pending(&dir.0), "taken for a switch's copy and removed");
+    assert!(out.join(BACKUP).exists(), "the backup itself is untouched");
+    let mut session = Session::new(RecordsLock::from_lock(started.lock));
+    assert_eq!(session.lock_state(&dir.0).state, "locked");
+    let key = unlock(&dir.0, PASSWORD).unwrap();
+    let opened = open(&dir.0, &schema(), LATER, &key).unwrap();
+    assert!(matches!(session.after_open(&dir.0, key, &opened), Next::OpenWithKey(_)));
+    session.opened(unlock(&dir.0, PASSWORD).unwrap());
+    // The PI was told it would be restored at the restart: now they are told it was not.
+    let state = session.lock_state(&dir.0);
+    assert_eq!((state.state, state.just_switched), ("unlocked", Some(Switched::RestoreUndone)));
+    // Once.
+    let mut again = Session::new(RecordsLock::NoKeyNeeded);
+    assert_eq!(again.lock_state(&dir.0).just_switched, None);
+}
