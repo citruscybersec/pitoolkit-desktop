@@ -144,7 +144,7 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
             if folder.is_err() {
                 log::error!("The app's data folder could not be found, so no waiting restore could be looked for.");
             }
-            let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
+            let stamp = records::stamp();
             let lock = folder.as_deref().map_or(records::RecordsLock::NoKeyNeeded, |folder| {
                 records::RecordsLock::from_lock(protect::start_up(folder, &schema(), &stamp))
             });
@@ -154,7 +154,7 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
             let outcome = folder
                 .ok()
                 .filter(|_| !lock.is_locked())
-                .and_then(|folder| dbfiles::apply_pending_restore(&folder, &schema(), &stamp, None));
+                .and_then(|folder| protect::finish_restore(&folder, &schema(), &stamp, None));
             // Only what happened: the backup's path and the message can
             // contain names. The screens log the message after scrubbing it.
             match &outcome {
@@ -196,15 +196,12 @@ fn report_for(app: &AppHandle, folder: &Path, restore: Option<RestoreOutcome>, r
     StartupReport {
         // Encrypted records are opened by the shell when they are unlocked,
         // after the full keyed check (`records::open_with_key`), so by the
-        // time the screens ask they are open: read them as open ones.
-        status: if recover && !locked && key.is_none() {
-            dbfiles::database_status(folder, &schema(), key.as_ref())
-        } else {
-            dbfiles::database_status_while_open(folder, &schema(), key.as_ref())
-        },
+        // time the screens ask they are open: `startup_status` reads them as
+        // open ones, and never reads locked ones at all.
+        status: protect::startup_status(folder, &schema(), key.as_ref(), locked, recover),
         restore,
         restore_pending: dbfiles::restore_pending(folder),
-        unfinished: dbfiles::unfinished_restore(folder),
+        unfinished: protect::unfinished_restore(folder, key.as_ref()),
         folder: folder.to_string_lossy().into_owned(),
     }
 }
@@ -223,9 +220,8 @@ fn startup_report(app: AppHandle, recover: Option<bool>) -> Result<StartupReport
 #[tauri::command(async)]
 fn finish_restore(app: AppHandle) -> Result<StartupReport, String> {
     let folder = data_folder(&app)?;
-    let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
     let key = records::current_key(&app);
-    let outcome = dbfiles::apply_pending_restore(&folder, &schema(), &stamp, key.as_ref());
+    let outcome = protect::finish_restore(&folder, &schema(), &records::stamp(), key.as_ref());
     match &outcome {
         Some(RestoreOutcome::Applied { .. }) => log::info!("Unfinished restore finished from the start-up screen."),
         Some(RestoreOutcome::Failed { .. }) => log::warn!("Unfinished restore could not be finished from the start-up screen."),
@@ -256,40 +252,42 @@ fn check_backup(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
     protect::check_backup(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
-/// Copies a checked backup into the data folder, to be put in place at the next start.
+/// Copies a checked backup into the data folder, to be put in place at the
+/// next start. A protected backup that needs its own password goes through
+/// `records::stage_protected_backup` instead.
 #[tauri::command(async)]
 fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
     records::refuse_while_held(&app)?;
     protect::stage_restore(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
-/// Gives up a restore that is waiting. The backup it came from is not touched.
+/// Gives up a restore that is waiting. The backup it came from is not
+/// touched. A protected backup's key file, waiting with it beside records
+/// that are not protected, is set aside.
 #[tauri::command(async)]
 fn cancel_restore(app: AppHandle) -> Result<(), String> {
     records::refuse_while_held(&app)?;
-    dbfiles::cancel_pending_restore(&data_folder(&app)?)
+    protect::cancel_restore(&data_folder(&app)?, &records::stamp())
 }
 
 /// Whether the shell opened the records itself (they are encrypted and were
 /// unlocked, see `records.rs`), in which case the screens use them without
 /// asking the SQL plugin to load them. For plain records, as on every
 /// install today, it is `false` and the plugin loads them as always.
-#[tauri::command]
-fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
-    let Some(records) = app.try_state::<records::Records>() else {
+/// Encrypted records are brought up to date here, as the plugin brings
+/// plain ones up to date when it loads them: the screens first ask from
+/// the start-up check's update step (after it offered a backup), or when
+/// they open the app.
+#[tauri::command(async)]
+async fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
+    if app.try_state::<records::Records>().is_none() {
         return Ok(false);
-    };
-    let held = records.0.lock().map_err(|_| "The records could not be opened because of an internal error.".to_string())?;
-    if held.writes_held {
-        return Err(records::HELD.into());
     }
-    match &held.lock {
-        records::RecordsLock::NoKeyNeeded => Ok(false),
-        records::RecordsLock::Unlocked(_) => Ok(true),
-        records::RecordsLock::Locked { .. } => {
-            Err("Your records are protected by a password and have not been opened yet. Close PIToolkit and open it again.".into())
-        }
+    let opened = records::with_session(&app, |s| s.opened_by_shell())??;
+    if opened {
+        records::bring_up_to_date(&app).await?;
     }
+    Ok(opened)
 }
 
 /// Closes and reopens the app. The SQL plugin closes the database on the way out.
@@ -717,6 +715,10 @@ pub fn run() {
             records::start_again_without_records,
             records::write_backup_key_file,
             records::remove_backup_key_file,
+            records::backup_needs_key,
+            records::open_protected_backup,
+            records::stage_protected_backup,
+            records::forget_protected_backup,
             shell_info,
             email_problem_report,
         ])
