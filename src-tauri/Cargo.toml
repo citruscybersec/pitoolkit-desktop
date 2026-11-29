@@ -54,3 +54,11 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 # WebView2's offer to save a password (see `no_password_saving` in lib.rs).
 webview2-com = "0.39"
 windows-core = "0.62"
+
+# libsqlite3-sys 0.30.1, the version sqlx 0.8 needs, built from the current
+# SQLCipher release instead of the SQLCipher 4.5.7 it carries. Only its build
+# wiring differs; see patched/libsqlite3-sys/README.md. The same line is in
+# crates/dbfiles/Cargo.toml and crates/protect/Cargo.toml. Remove it with that folder once the SQL
+# plugin uses an sqlx that takes libsqlite3-sys 0.40 or later.
+[patch.crates-io]
+libsqlite3-sys = { path = "../patched/libsqlite3-sys" }

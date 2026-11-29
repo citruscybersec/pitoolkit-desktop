@@ -64,6 +64,7 @@ npm run tauri build  # the installer
 | `templates/` | The built-in Word templates and the script that builds them |
 | `docs/` | How releases are made, and the Word template tags |
 | `licenses/` | The licence texts of SQLCipher and OpenSSL, which are built into the app |
+| `patched/libsqlite3-sys/` | A build-wiring copy of `libsqlite3-sys` 0.30.1 that compiles the current SQLCipher; see its README |
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md), which hold the rules every change follows. [ROADMAP.md](ROADMAP.md) shows what is planned.
 
