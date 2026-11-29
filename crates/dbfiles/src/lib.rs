@@ -111,8 +111,7 @@ pub fn local_time(format: &'static str) -> Result<String> {
     run_sqlite(async move {
         use sqlx::{ConnectOptions, Connection, Row};
         use std::str::FromStr;
-        let mut conn = sqlx::sqlite::SqliteConnectOptions::from_str("sqlite::memory:")
-            .map_err(|e| e.to_string())?
+        let mut conn = check::quiet(sqlx::sqlite::SqliteConnectOptions::from_str("sqlite::memory:").map_err(|e| e.to_string())?)
             .disable_statement_logging()
             .connect()
             .await

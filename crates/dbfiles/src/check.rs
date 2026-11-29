@@ -209,10 +209,24 @@ async fn open(path: &Path, mode: Mode, key: Option<&KeyText>) -> Result<SqliteCo
     connect_keyed(options, key).await
 }
 
+/// SQLCipher 4.6 and later write their own warnings to stderr unless told
+/// not to, for example "hmac check failed" on a wrong key. They would land
+/// outside the app's log, unscrubbed. `PRAGMA cipher_log_level = NONE` is
+/// SQLCipher's documented way to turn that off. The level is one setting for
+/// the whole program, so sending it on every connection keeps it off
+/// whatever ran before; sqlx sends it after the key and before the first
+/// read, which is where a wrong key is found. The build also sets the
+/// default level to none (`patched/libsqlite3-sys`), so the SQL plugin's
+/// own connections are quiet from the start. Plain SQLite ignores the pragma.
+pub(crate) fn quiet(options: SqliteConnectOptions) -> SqliteConnectOptions {
+    options.pragma("cipher_log_level", "NONE")
+}
+
 /// Connects, giving SQLCipher the key first when there is one, and makes sure
 /// the key was really used: plain SQLite ignores `PRAGMA key` without a
 /// word, and would then read or write the file unencrypted.
 pub(crate) async fn connect_keyed(options: SqliteConnectOptions, key: Option<&KeyText>) -> Result<SqliteConnection, sqlx::Error> {
+    let options = quiet(options);
     let Some(key) = key else {
         return options.connect().await;
     };

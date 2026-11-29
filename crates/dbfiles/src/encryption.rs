@@ -18,15 +18,15 @@ use sqlx::ConnectOptions;
 
 pub use sqlx::SqlitePool;
 
-use crate::check::{confirm_sqlcipher, connect_keyed};
+use crate::check::{confirm_sqlcipher, connect_keyed, quiet};
 use crate::key::RecordsKey;
 
 /// The version of SQLCipher this program is built with, as SQLCipher gives
-/// it (`4.5.7 community`), or `None` if it is plain SQLite after all.
+/// it (`4.20.0 community`), or `None` if it is plain SQLite after all.
 pub fn sqlcipher_version() -> Option<String> {
     crate::run_sqlite(async {
         use sqlx::Connection;
-        let mut conn = SqliteConnectOptions::new().filename(":memory:").disable_statement_logging().connect().await.ok()?;
+        let mut conn = quiet(SqliteConnectOptions::new().filename(":memory:").disable_statement_logging()).connect().await.ok()?;
         let version: Option<String> = sqlx::query_scalar("PRAGMA cipher_version").fetch_optional(&mut conn).await.ok().flatten();
         let _ = conn.close().await;
         version.filter(|v| !v.is_empty())
@@ -39,11 +39,14 @@ pub fn sqlcipher_version() -> Option<String> {
 ///
 /// Statement logging is off: the `key` pragma is sent as SQL text, and sqlx
 /// writes the text of a slow statement to the log. A key must never reach it.
+/// SQLCipher's own log is off too (`quiet`).
 fn options(path: &Path, key: &RecordsKey) -> SqliteConnectOptions {
-    SqliteConnectOptions::new()
-        .filename(path)
-        .pragma("key", key.pragma_value().as_str().to_owned())
-        .disable_statement_logging()
+    quiet(
+        SqliteConnectOptions::new()
+            .filename(path)
+            .pragma("key", key.pragma_value().as_str().to_owned())
+            .disable_statement_logging(),
+    )
 }
 
 #[derive(Debug)]
@@ -130,7 +133,7 @@ pub async fn open_plain_pool(path: &Path) -> Result<SqlitePool, String> {
         return Err("The records file is not a plain records file, so it was not opened. Nothing was changed.".into());
     }
     SqlitePoolOptions::new()
-        .connect_with(SqliteConnectOptions::new().filename(path))
+        .connect_with(quiet(SqliteConnectOptions::new().filename(path)))
         .await
         .map_err(|e| format!("The records could not be opened ({e})."))
 }
