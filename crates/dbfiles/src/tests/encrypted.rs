@@ -466,7 +466,7 @@ fn applying_with_no_key_or_a_wrong_key_leaves_an_encrypted_restore_waiting() {
 }
 
 #[test]
-fn an_encrypted_backup_restores_onto_a_plain_install_and_the_plain_records_are_kept_by_name() {
+fn an_encrypted_backup_restores_onto_a_plain_install_and_the_plain_records_are_kept_as_by_any_restore() {
     let schema = app_schema();
     let dir = TempFolder::new("enc-onto-plain");
     let data = TempFolder::new("enc-onto-plain-data");
@@ -488,11 +488,16 @@ fn an_encrypted_backup_restores_onto_a_plain_install_and_the_plain_records_are_k
     assert!(info.encrypted);
     assert!(records_encrypted_on_disk(&data.0), "an encrypted restore is waiting");
     let outcome = apply_pending_restore(&data.0, &schema, STAMP, Some(&key())).unwrap();
-    let kept = format!("{UNENCRYPTED_KEPT_PREFIX}{STAMP}.db");
+    // A restore, not the password being turned on: the plain records are
+    // kept as before any restore, never as the copy that may be deleted.
+    let kept = format!("{KEPT_PREFIX}{STAMP}.db");
     assert!(matches!(&outcome, RestoreOutcome::Applied { kept_as: Some(k), .. } if *k == kept), "{outcome:?}");
     assert_eq!(titles_with(&live, key()).unwrap(), vec![TITLE; 3]);
     assert_eq!(case_titles(&data.join(&kept)), vec!["Case 0", "Case 1"]);
-    assert_eq!(unencrypted_copies(&data.0).unwrap().iter().map(|k| k.file_name.clone()).collect::<Vec<_>>(), vec![kept]);
+    let plain = unencrypted_copies(&data.0).unwrap();
+    assert_eq!(plain.iter().map(|k| (k.file_name.clone(), k.kind)).collect::<Vec<_>>(), vec![(kept.clone(), KeptKind::BeforeRestore)]);
+    assert!(delete_unencrypted_copy(&data.0, &schema, &key(), &kept).unwrap_err().contains("not the unprotected copy"));
+    assert!(data.join(&kept).exists());
 }
 
 #[test]
@@ -636,9 +641,9 @@ fn turning_encryption_on_then_off_keeps_every_record_and_the_unencrypted_copy_un
     // The unencrypted copy is reported until it is deleted, and only the right key deletes it.
     let copies = unencrypted_copies(&data.0).unwrap();
     assert_eq!(copies.iter().map(|k| k.file_name.as_str()).collect::<Vec<_>>(), vec![kept.as_str()]);
-    assert!(delete_unencrypted_copies(&data.0, &schema, &wrong_key()).is_err());
+    assert!(delete_unencrypted_copy(&data.0, &schema, &wrong_key(), &kept).is_err());
     assert!(data.join(&kept).exists());
-    assert_eq!(delete_unencrypted_copies(&data.0, &schema, &key()).unwrap(), vec![kept.clone()]);
+    delete_unencrypted_copy(&data.0, &schema, &key(), &kept).unwrap();
     assert!(!data.join(&kept).exists());
     assert!(unencrypted_copies(&data.0).unwrap().is_empty());
     assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
@@ -658,7 +663,7 @@ fn turning_encryption_on_then_off_keeps_every_record_and_the_unencrypted_copy_un
     assert_eq!(kept_list.len(), 1);
     assert!(kept_list[0].file_name.starts_with(KEPT_PREFIX) && kept_list[0].encrypted);
     // Plain records: nothing to delete, and a key cannot be used to pretend otherwise.
-    assert!(delete_unencrypted_copies(&data.0, &schema, &key()).is_err());
+    assert!(delete_unencrypted_copy(&data.0, &schema, &key(), &kept).is_err());
 }
 
 #[test]
@@ -751,7 +756,8 @@ fn no_log_line_or_message_holds_the_key() {
         messages.push(check_backup(&dir.0, &live, &schema, Some(&k)).map(|i| format!("{i:?}")).unwrap_or_else(|e| e));
         messages.push(stage_decryption(&data.0, &schema, &k).map(|i| format!("{i:?}")).unwrap_or_else(|e| e));
         messages.push(cancel_pending_restore(&data.0).err().unwrap_or_default());
-        messages.push(delete_unencrypted_copies(&data.0, &schema, &k).map(|d| d.join(",")).unwrap_or_else(|e| e));
+        let copy = format!("{UNENCRYPTED_KEPT_PREFIX}{STAMP}.db");
+        messages.push(delete_unencrypted_copy(&data.0, &schema, &k, &copy).map(|()| String::new()).unwrap_or_else(|e| e));
         let folder = TempFolder::new("enc-no-key-folder");
         messages.push(copy_database_to_folder(&data.0, &folder.0, "x.db", &schema, Some(&k)).map(|s| s.path).unwrap_or_else(|e| e));
     }

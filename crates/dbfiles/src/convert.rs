@@ -301,21 +301,26 @@ pub fn records_encrypted_on_disk(data_dir: &Path) -> bool {
     })
 }
 
-/// The unencrypted copies of the records kept in the data folder, newest
-/// first: the `pitoolkit-before-encryption-….db` left when encryption was
-/// turned on, and any older kept file that is plain. Empty when there are none.
+/// Every unencrypted copy of the records kept in the data folder, newest
+/// first, whatever its kind: the `pitoolkit-before-encryption-….db` left
+/// when encryption was turned on, plain records kept by a restore, and plain
+/// records set aside to start again. Empty when there are none. Listed so the
+/// screens can say they are not protected; only the first kind is ever
+/// deleted, and only by name (`delete_unencrypted_copy`).
 pub fn unencrypted_copies(data_dir: &Path) -> Result<Vec<KeptFile>> {
     Ok(list_kept(data_dir)?.into_iter().filter(|k| !k.encrypted).collect())
 }
 
-/// Deletes the unencrypted copies `unencrypted_copies` lists, and returns
-/// their names. Only once the records are encrypted and open with `key`, and
-/// no restore is waiting or part-way, so this can never delete the only
-/// copy of the records. Nothing else is touched.
+/// Deletes one unencrypted copy, `name`: a `pitoolkit-before-encryption-….db`
+/// that is plain. Only once the records are encrypted and open with `key`,
+/// and no restore is waiting or part-way, so this can never delete the only
+/// copy of the records. Records kept by a restore and records set aside to
+/// start again are never deleted here, whatever they are. Nothing else is
+/// touched.
 ///
 /// Deleting a file does not reliably wipe it from an SSD; the PI should
 /// keep the disk itself encrypted (BitLocker).
-pub fn delete_unencrypted_copies(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<Vec<String>> {
+pub fn delete_unencrypted_copy(data_dir: &Path, schema: &Schema, key: &RecordsKey, name: &str) -> Result<()> {
     if restore_pending(data_dir) || unfinished_restore(data_dir).is_some() {
         return Err("A restore is waiting to be finished, so nothing was deleted. Close PIToolkit and open it again, then try again.".into());
     }
@@ -327,17 +332,19 @@ pub fn delete_unencrypted_copies(data_dir: &Path, schema: &Schema, key: &Records
     if is_plain_sqlite(&live) || !live_has_records(&live) || !usable {
         return Err("Your records are not encrypted, or could not be opened with the key, so the unencrypted copy was not deleted. Nothing was changed.".into());
     }
-    let mut deleted = Vec::new();
-    for kept in unencrypted_copies(data_dir)? {
-        let path = data_dir.join(&kept.file_name);
-        if let Err(e) = std::fs::remove_file(&path) {
-            return Err(format!(
-                "The unencrypted copy \"{}\" could not be deleted ({e}). Close any other program that might be using PIToolkit's files, then try again.",
-                kept.file_name
-            ));
-        }
-        remove_own(&path);
-        deleted.push(kept.file_name);
+    let Some(kept) = list_kept(data_dir)?.into_iter().find(|k| k.file_name == name) else {
+        return Err("The unencrypted copy is no longer there, so nothing was deleted.".into());
+    };
+    if kept.kind != crate::KeptKind::BeforeProtection || kept.encrypted {
+        return Err("That file is not the unprotected copy from before the password, so it was not deleted. Nothing was changed.".into());
     }
-    Ok(deleted)
+    let path = data_dir.join(&kept.file_name);
+    std::fs::remove_file(&path).map_err(|e| {
+        format!(
+            "The unencrypted copy \"{}\" could not be deleted ({e}). Close any other program that might be using PIToolkit's files, then try again.",
+            kept.file_name
+        )
+    })?;
+    remove_own(&path);
+    Ok(())
 }

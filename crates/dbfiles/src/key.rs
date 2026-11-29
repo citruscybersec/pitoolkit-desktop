@@ -26,6 +26,16 @@ impl RecordsKey {
         RecordsKey(zeroize::Zeroizing::new(bytes))
     }
 
+    /// A key copied straight from bytes someone else holds (the key file's
+    /// unwrapped key), with no unwiped copy of its own on the way: the bytes
+    /// go into the wiped buffer in place. The caller's copy is the caller's
+    /// to wipe.
+    pub fn copy_of(bytes: &[u8; 32]) -> Self {
+        let mut key = zeroize::Zeroizing::new([0u8; 32]);
+        key.copy_from_slice(bytes);
+        RecordsKey(key)
+    }
+
     /// True when both are the same key. Compares every byte, whatever differs.
     pub fn same_as(&self, other: &RecordsKey) -> bool {
         self.0.iter().zip(other.0.iter()).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
@@ -33,7 +43,7 @@ impl RecordsKey {
 
     /// A copy of the key, wiped when dropped like the original.
     pub fn duplicate(&self) -> Self {
-        Self::from_bytes(*self.0)
+        Self::copy_of(&self.0)
     }
 
     /// SQLCipher's raw-key form, `x'<64 hex digits>'`. SQLCipher reads a key

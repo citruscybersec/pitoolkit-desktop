@@ -70,6 +70,19 @@ pub async fn open_records_pool(
     key: &RecordsKey,
     migrations: Vec<(i64, &'static str, &'static str)>,
 ) -> Result<SqlitePool, String> {
+    let pool = open_records_pool_as_they_are(path, key).await?;
+    if let Err(e) = bring_up_to_date(&pool, migrations).await {
+        pool.close().await;
+        return Err(e);
+    }
+    Ok(pool)
+}
+
+/// `open_records_pool` without applying the migrations: the records are
+/// opened exactly as they are, so the start-up check can still find them
+/// older and offer a backup first, as it does for plain records. Bring them
+/// up to date afterwards with `bring_up_to_date`.
+pub async fn open_records_pool_as_they_are(path: &Path, key: &RecordsKey) -> Result<SqlitePool, String> {
     if crate::check::is_plain_sqlite(path) {
         return Err("The records file is not encrypted, so it is not opened with a key. Nothing was changed.".into());
     }
@@ -103,7 +116,13 @@ pub async fn open_records_pool(
             "The records could not be opened with this key, or the file is damaged. Nothing was changed. ({e})"
         ));
     }
+    Ok(pool)
+}
 
+/// Applies `migrations` to records opened with `open_records_pool_as_they_are`,
+/// the way the SQL plugin applies them to plain records. Each step is its own
+/// transaction (sqlx), so a step that fails is undone and the ones before it kept.
+pub async fn bring_up_to_date(pool: &SqlitePool, migrations: Vec<(i64, &'static str, &'static str)>) -> Result<(), String> {
     let list = migrations
         .into_iter()
         .map(|(version, description, sql)| {
@@ -111,14 +130,10 @@ pub async fn open_records_pool(
         })
         .collect();
     let migrated = match Migrator::new(List(list)).await {
-        Ok(migrator) => migrator.run(&pool).await.map_err(|e| e.to_string()),
+        Ok(migrator) => migrator.run(pool).await.map_err(|e| e.to_string()),
         Err(e) => Err(e.to_string()),
     };
-    if let Err(e) = migrated {
-        pool.close().await;
-        return Err(format!("The records could not be brought up to date ({e})."));
-    }
-    Ok(pool)
+    migrated.map_err(|e| format!("The records could not be brought up to date ({e})."))
 }
 
 /// Opens plain records as the SQL plugin does (`sqlite:` and the path, with

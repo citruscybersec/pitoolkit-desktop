@@ -41,10 +41,12 @@ pub use check::{Facts, Problem};
 use check::{check_file, fold_side_files, remove_empty_sides, side_file, Mode, SIDE_SUFFIXES};
 pub use check::{has_pending_side, is_plain_sqlite};
 pub use convert::{
-    delete_unencrypted_copies, records_encrypted_on_disk, stage_decryption, stage_encryption, stage_restore_converted,
+    delete_unencrypted_copy, records_encrypted_on_disk, stage_decryption, stage_encryption, stage_restore_converted,
     unencrypted_copies,
 };
-pub use encryption::{open_plain_pool, open_records_pool, sqlcipher_version, SqlitePool};
+pub use encryption::{
+    bring_up_to_date, open_plain_pool, open_records_pool, open_records_pool_as_they_are, sqlcipher_version, SqlitePool,
+};
 pub use key::RecordsKey;
 pub use schema::Schema;
 
@@ -72,7 +74,7 @@ const RESTORE_MOVING: &str = "pitoolkit-restore-moving.txt";
 pub const KEPT_PREFIX: &str = "pitoolkit-before-restore-";
 /// Unencrypted records moved aside when encrypted ones were put in their
 /// place: `pitoolkit-before-encryption-YYYYMMDD-HHMMSS.db`. Kept until the PI
-/// deletes them (`delete_unencrypted_copies`).
+/// deletes it (`delete_unencrypted_copy`).
 pub const UNENCRYPTED_KEPT_PREFIX: &str = "pitoolkit-before-encryption-";
 /// Locked records set aside when the PI had lost both the password and the
 /// recovery key and started again with no records:
@@ -360,8 +362,10 @@ pub fn pending_restore_backup(data_dir: &Path) -> Option<String> {
 /// Gives up a restore that is waiting: removes the app's own staged copy.
 /// The backup it was copied from is not touched.
 pub fn cancel_pending_restore(data_dir: &Path) -> Result<()> {
-    if unfinished_restore(data_dir).is_some() {
-        // Cancelling now would leave no records in place, and the app would open onto a new, empty database.
+    if unfinished_restore(data_dir).is_some_and(|u| u.kept.is_some()) {
+        // Cancelling now would leave no records in place, and the app would
+        // open onto a new, empty database. (With nothing kept, nothing was
+        // moved: there were no records before, and cancelling leaves none.)
         return Err("The restore cannot be cancelled now, because it has already started: your records are not in place. Finish the restore, or put your previous records back.".into());
     }
     let staged = data_dir.join(STAGED_FILE);
@@ -453,7 +457,8 @@ pub fn move_new(from: &Path, to: &Path) -> io::Result<()> {
 /// alike: turning encryption on or off stages a copy that is not. When plain
 /// records are moved aside for encrypted ones, `kept` is named
 /// `pitoolkit-before-encryption-…` instead, so the unencrypted copy is easy
-/// to see and to delete (`delete_unencrypted_copies`). With no key, an
+/// to see and to delete (`delete_unencrypted_copy`). Plain records replaced by a
+/// restored backup are kept under the ordinary `pitoolkit-before-restore-` name. With no key, an
 /// encrypted staged copy cannot be checked, so nothing is changed and the
 /// restore stays waiting.
 ///
@@ -574,8 +579,14 @@ pub(crate) fn apply_with(
                     "The restore could not be started, because files that belong with your records ({left}) could not be combined into them. Nothing was changed: your records are as they were. Ask for help, and give them this message."
                 ));
             }
-            // 3. Say where the records are going, before they go.
-            let unencrypted_for_encrypted = is_plain_sqlite(&live) && staged_facts.as_ref().is_ok_and(|f| f.encrypted);
+            // 3. Say where the records are going, before they go. Plain
+            // records are named as the copy from before the password only
+            // when the password is being turned on (the staged copy was made
+            // from the records themselves); plain records replaced by a
+            // restored backup are kept like any other restore's.
+            let from_the_records = backup == DATABASE_FILE;
+            let unencrypted_for_encrypted =
+                from_the_records && is_plain_sqlite(&live) && staged_facts.as_ref().is_ok_and(|f| f.encrypted);
             let prefix = if unencrypted_for_encrypted { UNENCRYPTED_KEPT_PREFIX } else { KEPT_PREFIX };
             let name = kept_name_with(data_dir, prefix, stamp);
             if let Err(e) = write_synced(&note, &format!("{name}\n")) {
