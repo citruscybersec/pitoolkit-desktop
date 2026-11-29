@@ -6,12 +6,14 @@ import { formatDateTime } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
 import type { CaseRecord } from '../../shared/cases';
 import { FolderOffline, saysUnreachable } from '../../shared/FolderOffline';
-import { Badge, Button, ButtonLink, Callout, EmptyState, Table } from '../../ui';
+import { Badge, Button, ButtonLink, Callout, EmptyState, ShowMore, Table, useShowMore } from '../../ui';
 import { EmailViewer } from './EmailViewer';
 import { listCaseEmails, type CaseEmail } from './repo';
 
 /** The emails recorded for a case, with the one it was started from marked. */
 export function EmailsTab({ record }: { record: CaseRecord }) {
+  // A busy case can have thousands of emails: 100 at a time.
+  const emailsShown = useShowMore(record.id);
   const caseId = record.id;
   const [emails, setEmails] = useState<CaseEmail[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -98,47 +100,50 @@ export function EmailsTab({ record }: { record: CaseRecord }) {
       )}
 
       {emails !== null && emails.length > 0 && (
-        <Table
-          caption="Emails in this case"
-          rows={emails}
-          rowKey={(email) => email.id}
-          columns={[
-            {
-              key: 'subject',
-              header: 'Subject',
-              render: (email) => (
-                <>
-                  <button type="button" className="link intake-email-open" onClick={() => setViewing(email)}>
-                    {email.subject || 'No subject'}
-                  </button>
-                  {email.isIntake && (
-                    <>
-                      {' '}
-                      <Badge tone="accent">Started the case</Badge>
-                    </>
-                  )}
-                </>
-              ),
-            },
-            {
-              key: 'from',
-              header: 'From',
-              render: (email) => (
-                <>
-                  {email.senderName || email.senderEmail || <span className="muted">Not known</span>}
-                  {email.senderName && email.senderEmail && <div className="muted intake-email-address">{email.senderEmail}</div>}
-                </>
-              ),
-            },
-            {
-              key: 'sent',
-              className: 'col-fit',
-              header: 'Sent',
-              render: (email) => (email.sentAt ? formatDateTime(email.sentAt) : <span className="muted">Not known</span>),
-            },
-            { key: 'file', header: 'File', className: 'file-name', render: (email) => email.fileName },
-          ]}
-        />
+        <>
+          <Table
+            caption="Emails in this case"
+            rows={emails.slice(0, emailsShown.limit)}
+            rowKey={(email) => email.id}
+            columns={[
+              {
+                key: 'subject',
+                header: 'Subject',
+                render: (email) => (
+                  <>
+                    <button type="button" className="link intake-email-open" onClick={() => setViewing(email)}>
+                      {email.subject || 'No subject'}
+                    </button>
+                    {email.isIntake && (
+                      <>
+                        {' '}
+                        <Badge tone="accent">Started the case</Badge>
+                      </>
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'from',
+                header: 'From',
+                render: (email) => (
+                  <>
+                    {email.senderName || email.senderEmail || <span className="muted">Not known</span>}
+                    {email.senderName && email.senderEmail && <div className="muted intake-email-address">{email.senderEmail}</div>}
+                  </>
+                ),
+              },
+              {
+                key: 'sent',
+                className: 'col-fit',
+                header: 'Sent',
+                render: (email) => (email.sentAt ? formatDateTime(email.sentAt) : <span className="muted">Not known</span>),
+              },
+              { key: 'file', header: 'File', className: 'file-name', render: (email) => email.fileName },
+            ]}
+          />
+          <ShowMore shown={Math.min(emailsShown.limit, emails.length)} total={emails.length} noun="emails" onMore={emailsShown.more} />
+        </>
       )}
       {emails !== null && emails.length > 0 && <p className="hint">Select a subject to read the email.</p>}
 

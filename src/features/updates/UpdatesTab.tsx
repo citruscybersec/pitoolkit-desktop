@@ -21,6 +21,8 @@ import {
   Table,
   TextArea,
   TextInput,
+  ShowMore,
+  useShowMore,
 } from '../../ui';
 import {
   hasProblems,
@@ -40,6 +42,7 @@ const METHOD_OPTIONS = UPDATE_METHODS.map((value) => ({ value, label: UPDATE_MET
 
 /** The log of what the client was told, newest first, with the next update due. */
 export function UpdatesTab({ record }: { record: CaseRecord }) {
+  const updatesShown = useShowMore(record.id);
   const [updates, setUpdates] = useState<ClientUpdate[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -133,38 +136,41 @@ export function UpdatesTab({ record }: { record: CaseRecord }) {
       )}
 
       {updates !== null && updates.length > 0 && (
-        <Table
-          caption="Client updates, newest first"
-          rows={updates}
-          rowKey={(update) => update.id}
-          columns={[
-            { key: 'when', className: 'col-fit', header: 'When', render: (u) => formatDateTime(u.sentAt) },
-            { key: 'to', header: 'To', render: (u) => u.recipient || <span className="muted">Not recorded</span> },
-            { key: 'how', className: 'col-fit', header: 'How', render: (u) => UPDATE_METHOD_LABELS[u.method] },
-            { key: 'summary', header: 'Summary', className: 'updates-summary-cell', render: (u) => u.summary },
-            {
-              key: 'next',
-              className: 'col-fit',
-              header: 'Next update due',
-              render: (u) => (u.nextUpdateDue ? formatDate(u.nextUpdateDue) : <span className="muted">None</span>),
-            },
-            {
-              key: 'actions',
-              className: 'col-fit',
-              header: <span className="visually-hidden">Actions</span>,
-              render: (u) => (
-                <div className="actions">
-                  <Button variant="ghost" onClick={() => setDialog({ editing: u })} aria-label={`Edit update from ${formatDateTime(u.sentAt)}`}>
-                    Edit
-                  </Button>
-                  <Button variant="ghost" onClick={() => setDeleting(u)} aria-label={`Delete update from ${formatDateTime(u.sentAt)}`}>
-                    Delete
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
+        <>
+          <Table
+            caption="Client updates, newest first"
+            rows={updates.slice(0, updatesShown.limit)}
+            rowKey={(update) => update.id}
+            columns={[
+              { key: 'when', className: 'col-fit', header: 'When', render: (u) => formatDateTime(u.sentAt) },
+              { key: 'to', header: 'To', render: (u) => u.recipient || <span className="muted">Not recorded</span> },
+              { key: 'how', className: 'col-fit', header: 'How', render: (u) => UPDATE_METHOD_LABELS[u.method] },
+              { key: 'summary', header: 'Summary', className: 'updates-summary-cell', render: (u) => u.summary },
+              {
+                key: 'next',
+                className: 'col-fit',
+                header: 'Next update due',
+                render: (u) => (u.nextUpdateDue ? formatDate(u.nextUpdateDue) : <span className="muted">None</span>),
+              },
+              {
+                key: 'actions',
+                className: 'col-fit',
+                header: <span className="visually-hidden">Actions</span>,
+                render: (u) => (
+                  <div className="actions">
+                    <Button variant="ghost" onClick={() => setDialog({ editing: u })} aria-label={`Edit update from ${formatDateTime(u.sentAt)}`}>
+                      Edit
+                    </Button>
+                    <Button variant="ghost" onClick={() => setDeleting(u)} aria-label={`Delete update from ${formatDateTime(u.sentAt)}`}>
+                      Delete
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
+          <ShowMore shown={Math.min(updatesShown.limit, updates.length)} total={updates.length} noun="updates" onMore={updatesShown.more} />
+        </>
       )}
 
       {dialog !== null && (

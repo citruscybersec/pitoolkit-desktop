@@ -3,13 +3,30 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, todayIso } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
-import { Badge, Button, Callout, Card, Checkbox, ConfirmDialog, DateInput, Dialog, EmptyState, Field, TextArea, TextInput } from '../../ui';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  DateInput,
+  Dialog,
+  EmptyState,
+  Field,
+  ShowMore,
+  TextArea,
+  TextInput,
+  useShowMore,
+} from '../../ui';
 import { createTask, deleteTask, listTasks, MAX_NOTES_LENGTH, MAX_TITLE_LENGTH, setTaskDone, updateTask, type Task } from './repo';
 import { isOverdue } from './taskRules';
 
 /** The case's task list: add, edit, tick off, delete. */
 export function TasksTab({ record }: { record: CaseRecord }) {
   const caseId = record.id;
+  const openShown = useShowMore(caseId);
+  const doneShown = useShowMore(caseId);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -113,20 +130,24 @@ export function TasksTab({ record }: { record: CaseRecord }) {
       )}
 
       {open.length > 0 && (
-        <Card padded={false}>
-          <ul className="tasks-list" aria-label="Open tasks">
-            {open.map(renderTask)}
-          </ul>
-        </Card>
+        <>
+          <Card padded={false}>
+            <ul className="tasks-list" aria-label="Open tasks">
+              {open.slice(0, openShown.limit).map(renderTask)}
+            </ul>
+          </Card>
+          <ShowMore shown={Math.min(openShown.limit, open.length)} total={open.length} noun="open tasks" onMore={openShown.more} />
+        </>
       )}
       {done.length > 0 && (
         <>
           <h3 className="tasks-heading">Done</h3>
           <Card padded={false}>
             <ul className="tasks-list" aria-label="Done tasks">
-              {done.map(renderTask)}
+              {done.slice(0, doneShown.limit).map(renderTask)}
             </ul>
           </Card>
+          <ShowMore shown={Math.min(doneShown.limit, done.length)} total={done.length} noun="done tasks" onMore={doneShown.more} />
         </>
       )}
 

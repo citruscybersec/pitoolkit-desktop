@@ -9,7 +9,7 @@ import { formatDate, formatMinutes, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_HOURLY_RATE_CENTS, getIntegerSetting } from '../../lib/settings';
 import type { CaseRecord } from '../../shared/cases';
-import { Button, ButtonLink, Callout, Card, ConfirmDialog, EmptyState, Table } from '../../ui';
+import { Button, ButtonLink, Callout, Card, ConfirmDialog, EmptyState, ShowMore, Table, useShowMore } from '../../ui';
 import { ExpenseDialog } from './ExpenseDialog';
 import { ItemPickerDialog } from './ItemPickerDialog';
 import { timeWorking } from './invoiceText';
@@ -46,6 +46,9 @@ interface Data {
 type Deleting = { kind: 'time'; item: TimeEntry } | { kind: 'expense'; item: Expense };
 
 export function BillingTab({ record }: { record: CaseRecord }) {
+  // A busy case can have thousands of time entries: 100 at a time. The totals still count every one.
+  const timeShown = useShowMore(record.id);
+  const expensesShown = useShowMore(record.id);
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editingTime, setEditingTime] = useState<TimeEntry | null | 'new'>(null);
@@ -157,31 +160,34 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             Record the hours you work on this case. Billable time can then be put on an invoice.
           </EmptyState>
         ) : (
-          <Table
-            caption="Time"
-            rows={data.time}
-            rowKey={(entry) => entry.id}
-            columns={[
-              { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (entry) => formatDate(entry.workDate) },
-              { key: 'what', header: 'Description', className: 'billing-wrap', render: (entry) => entry.description },
-              { key: 'time', className: 'col-fit', header: 'Time and rate', render: (entry) => timeWorking(entry.minutes, entry.rateCents) },
-              { key: 'amount', header: 'Amount', numeric: true, render: (entry) => formatMoney(entry.amountCents) },
-              { key: 'billed', className: 'col-fit', header: 'Invoice', render: (entry) => <ItemBillingCell item={entry} billable={entry.billable} /> },
-              {
-                key: 'actions',
-                className: 'col-fit',
-                header: <span className="visually-hidden">Actions</span>,
-                render: (entry) => (
-                  <ItemActions
-                    item={entry}
-                    label={`time on ${formatDate(entry.workDate)}`}
-                    onEdit={() => setEditingTime(entry)}
-                    onDelete={() => setDeleting({ kind: 'time', item: entry })}
-                  />
-                ),
-              },
-            ]}
-          />
+          <>
+            <Table
+              caption="Time"
+              rows={data.time.slice(0, timeShown.limit)}
+              rowKey={(entry) => entry.id}
+              columns={[
+                { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (entry) => formatDate(entry.workDate) },
+                { key: 'what', header: 'Description', className: 'billing-wrap', render: (entry) => entry.description },
+                { key: 'time', className: 'col-fit', header: 'Time and rate', render: (entry) => timeWorking(entry.minutes, entry.rateCents) },
+                { key: 'amount', header: 'Amount', numeric: true, render: (entry) => formatMoney(entry.amountCents) },
+                { key: 'billed', className: 'col-fit', header: 'Invoice', render: (entry) => <ItemBillingCell item={entry} billable={entry.billable} /> },
+                {
+                  key: 'actions',
+                  className: 'col-fit',
+                  header: <span className="visually-hidden">Actions</span>,
+                  render: (entry) => (
+                    <ItemActions
+                      item={entry}
+                      label={`time on ${formatDate(entry.workDate)}`}
+                      onEdit={() => setEditingTime(entry)}
+                      onDelete={() => setDeleting({ kind: 'time', item: entry })}
+                    />
+                  ),
+                },
+              ]}
+            />
+            <ShowMore shown={Math.min(timeShown.limit, data.time.length)} total={data.time.length} noun="time entries" onMore={timeShown.more} />
+          </>
         )}
       </div>
 
@@ -195,30 +201,33 @@ export function BillingTab({ record }: { record: CaseRecord }) {
             Record costs for this case, such as parking, copies or filing fees, so they can be billed.
           </EmptyState>
         ) : (
-          <Table
-            caption="Expenses"
-            rows={data.expenses}
-            rowKey={(expense) => expense.id}
-            columns={[
-              { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (expense) => formatDate(expense.expenseDate) },
-              { key: 'what', header: 'Description', className: 'billing-wrap', render: (expense) => expense.description },
-              { key: 'amount', header: 'Amount', numeric: true, render: (expense) => formatMoney(expense.amountCents) },
-              { key: 'billed', className: 'col-fit', header: 'Invoice', render: (expense) => <ItemBillingCell item={expense} billable={expense.billable} /> },
-              {
-                key: 'actions',
-                className: 'col-fit',
-                header: <span className="visually-hidden">Actions</span>,
-                render: (expense) => (
-                  <ItemActions
-                    item={expense}
-                    label={`expense on ${formatDate(expense.expenseDate)}`}
-                    onEdit={() => setEditingExpense(expense)}
-                    onDelete={() => setDeleting({ kind: 'expense', item: expense })}
-                  />
-                ),
-              },
-            ]}
-          />
+          <>
+            <Table
+              caption="Expenses"
+              rows={data.expenses.slice(0, expensesShown.limit)}
+              rowKey={(expense) => expense.id}
+              columns={[
+                { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (expense) => formatDate(expense.expenseDate) },
+                { key: 'what', header: 'Description', className: 'billing-wrap', render: (expense) => expense.description },
+                { key: 'amount', header: 'Amount', numeric: true, render: (expense) => formatMoney(expense.amountCents) },
+                { key: 'billed', className: 'col-fit', header: 'Invoice', render: (expense) => <ItemBillingCell item={expense} billable={expense.billable} /> },
+                {
+                  key: 'actions',
+                  className: 'col-fit',
+                  header: <span className="visually-hidden">Actions</span>,
+                  render: (expense) => (
+                    <ItemActions
+                      item={expense}
+                      label={`expense on ${formatDate(expense.expenseDate)}`}
+                      onEdit={() => setEditingExpense(expense)}
+                      onDelete={() => setDeleting({ kind: 'expense', item: expense })}
+                    />
+                  ),
+                },
+              ]}
+            />
+            <ShowMore shown={Math.min(expensesShown.limit, data.expenses.length)} total={data.expenses.length} noun="expenses" onMore={expensesShown.more} />
+          </>
         )}
       </div>
 
