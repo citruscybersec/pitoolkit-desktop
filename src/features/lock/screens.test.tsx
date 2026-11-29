@@ -395,7 +395,7 @@ describe('the unlock screen', () => {
     // The recovery key still opens the records here.
     await press('Use your recovery key');
     expect(heading()).toBe('Use your recovery key');
-    expect(text()).toContain('Your recovery key still opens your records here.');
+    expect(text()).toContain('Use your recovery key to open your records here instead.');
     await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(''));
     await type('New password', 'a new password');
     await type('Type the new password again', 'a new password');

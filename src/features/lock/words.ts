@@ -58,8 +58,8 @@ export const WORDS = {
   recover: {
     title: 'Use your recovery key',
     line: 'Type the 16 groups from your recovery sheet, then choose a new password.',
-    missing: 'Your password cannot be checked on this PC, because PIToolkit’s key file is missing. Your recovery key still opens your records.',
-    damaged: 'Your password cannot be checked on this PC, because PIToolkit’s key file is damaged. Your recovery key still opens your records.',
+    missing: 'Your password cannot be checked on this PC, because PIToolkit’s key file is missing. Use your recovery key to open your records instead.',
+    damaged: 'Your password cannot be checked on this PC, because PIToolkit’s key file is damaged. Use your recovery key to open your records instead.',
     keyFileMore:
       'The key file is kept beside your records. A clean-up or antivirus program may have removed or changed it. Opening with the recovery key makes a new one.',
     keyLabel: 'Recovery key',
@@ -75,7 +75,7 @@ export const WORDS = {
     notForTheseOrDamagedMore:
       'With the key file damaged or gone, PIToolkit cannot tell which. If the sheet is the one for this PC, save a support file for whoever helps you with PIToolkit.',
     lostBoth: 'Lost the recovery key too?',
-    newer: 'Your password was set up by a newer version of PIToolkit. Your recovery key still opens your records here.',
+    newer: 'Your password was set up by a newer version of PIToolkit. Use your recovery key to open your records here instead.',
     useKey: 'Use your recovery key',
     startAgain: 'Start again with no records…',
     lostBothMore:

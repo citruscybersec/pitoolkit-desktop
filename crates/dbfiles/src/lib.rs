@@ -635,10 +635,14 @@ pub(crate) fn apply_with(
     }
     remove_own_sides(&staged);
 
+    // Whether step 2 wrote a log into the records file: then "Nothing was
+    // changed" is no longer true, even when everything after it is undone.
+    let mut folded = false;
     let kept = match resumed {
         Some(kept) => Some(kept),
         None if live.symlink_metadata().is_ok() && live_has_records(&live) => {
             // 2. One self-contained file to keep: anything still in its log goes into it first.
+            folded = has_pending_side(&live);
             if let Err(e) = fold_side_files(&live, key) {
                 // SQLite may have written the log into the file, and removed
                 // it, before it failed: "nothing was changed" may not be true.
@@ -648,7 +652,8 @@ pub(crate) fn apply_with(
             }
             if let Err(left) = clear_live_name(&live) {
                 return failed(format!(
-                    "The restore could not be started, because files that belong with your records ({left}) could not be combined into them. Nothing was changed: your records are as they were. Ask for help, and give them this message."
+                    "The restore could not be started, because files that belong with your records ({left}) could not be combined into them. {} Ask for help, and give them this message.",
+                    as_they_were(folded)
                 ));
             }
             // 3. Say where the records are going, before they go. Plain
@@ -663,14 +668,16 @@ pub(crate) fn apply_with(
             let name = kept_name_with(data_dir, prefix, stamp);
             if let Err(e) = write_synced(&note, &format!("{name}\n")) {
                 return failed(format!(
-                    "The restore could not be started, because PIToolkit could not write in its own folder ({e}). Nothing was changed: your records are as they were. Check that the disk is not full, then try again."
+                    "The restore could not be started, because PIToolkit could not write in its own folder ({e}). {} Check that the disk is not full, then try again.",
+                    as_they_were(folded)
                 ));
             }
             // 4. Move them aside.
             if let Err(e) = mover(&live, &data_dir.join(&name)) {
                 let _ = fs::remove_file(&note);
                 return failed(format!(
-                    "The restore could not be finished, because the current records could not be moved aside ({e}). Nothing was changed: your records are as they were. Close any other program that might be using PIToolkit's files, then try again."
+                    "The restore could not be finished, because the current records could not be moved aside ({e}). {} Close any other program that might be using PIToolkit's files, then try again.",
+                    as_they_were(folded)
                 ));
             }
             Some(name)
@@ -681,14 +688,14 @@ pub(crate) fn apply_with(
     // 5. Nothing may be left beside the name the restored records go to.
     if let Err(left) = clear_live_name(&live) {
         let detail = format!("files that do not belong to the restored records are in the way: {left}");
-        return failed(undo_or_stuck(data_dir, &kept, &detail, "Ask for help, and give them this message.", mover));
+        return failed(undo_or_stuck(data_dir, &kept, folded, &detail, "Ask for help, and give them this message.", mover));
     }
 
     // 6. Put the restored records in place.
     if let Err(e) = mover(&staged, &live) {
         let detail = format!("the backup could not be put in place ({e})");
         let advice = "Close any other program that might be using PIToolkit's files, then try again.";
-        return failed(undo_or_stuck(data_dir, &kept, &detail, advice, mover));
+        return failed(undo_or_stuck(data_dir, &kept, folded, &detail, advice, mover));
     }
 
     // 7. Tidy up.
@@ -701,6 +708,7 @@ pub(crate) fn apply_with(
 fn undo_or_stuck(
     data_dir: &Path,
     kept: &Option<String>,
+    folded: bool,
     detail: &str,
     advice: &str,
     mover: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
@@ -708,14 +716,22 @@ fn undo_or_stuck(
     match kept {
         None => format!("The restore could not be finished, because {detail}. Nothing was changed. {advice}"),
         Some(kept) => match put_back_moved(data_dir, kept, mover) {
-            Ok(()) => format!(
-                "The restore could not be finished, because {detail}. Nothing was changed: your records are as they were. {advice}"
-            ),
+            Ok(()) => format!("The restore could not be finished, because {detail}. {} {advice}", as_they_were(folded)),
             Err(e) => {
                 let live = data_dir.join(DATABASE_FILE);
                 format!("{} ({detail})", stuck_message(&e, &[(live, data_dir.join(kept))]))
             }
         },
+    }
+}
+
+/// What a restore that was undone says about the records: nothing was
+/// changed, or, when step 2 wrote their log into the file first, only that.
+fn as_they_were(folded: bool) -> &'static str {
+    if folded {
+        "Your records are in their place, with the changes from their log written into the file, as opening them would do. The backup has not been put in place."
+    } else {
+        "Nothing was changed: your records are as they were."
     }
 }
 

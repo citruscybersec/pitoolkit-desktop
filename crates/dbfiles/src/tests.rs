@@ -607,6 +607,25 @@ fn a_failure_at_any_step_leaves_the_original_database_intact_and_readable() {
 }
 
 #[test]
+fn a_failure_after_the_log_was_written_into_the_records_never_says_nothing_was_changed() {
+    let data = TempFolder::new("apply-wal-fail");
+    let elsewhere = TempFolder::new("apply-wal-fail-elsewhere");
+    let schema = app_schema();
+    let crashed = crash_copy_with_wal(&data, DATABASE_FILE, "Only in the log");
+    let backup = make_backup(&elsewhere, "b.db", 99, 1);
+    stage_restore(&data.0, &backup, &schema, None).unwrap();
+    // Step 2 folds the log into the file; then moving the records aside fails.
+    let outcome = apply_with(&data.0, &schema, STAMP, None, &mut |_, _| {
+        Err(io::Error::new(io::ErrorKind::PermissionDenied, "in use by another program"))
+    });
+    let Some(RestoreOutcome::Failed { message, .. }) = outcome else { panic!("{outcome:?}") };
+    assert!(!message.contains("Nothing was changed"), "{message}");
+    assert!(message.contains("with the changes from their log written into the file"), "{message}");
+    assert_eq!(case_titles(&crashed), vec!["Case 0".to_string(), "Only in the log".to_string()]);
+    assert!(restore_pending(&data.0));
+}
+
+#[test]
 fn a_failure_that_cannot_be_undone_says_where_everything_is_and_the_next_start_finishes() {
     let schema = app_schema();
     let (data, _elsewhere, backup) = restore_setup("stuck", 2, 7);
