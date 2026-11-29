@@ -16,9 +16,9 @@ export const LICENCES = [
     text: pitoolkitText,
   },
   {
-    name: 'SQLCipher 4.5.7, which includes SQLite 3.45.3',
+    name: 'SQLCipher 4.20.0, which includes SQLite 3.54.1',
     what: 'Stores your records, and protects them when you set a password. SQLite itself is in the public domain.',
-    licence: 'BSD 3-clause licence. Copyright (c) 2008-2020 Zetetic LLC. All rights reserved.',
+    licence: 'BSD 3-clause licence. Copyright (c) 2025, ZETETIC LLC. All rights reserved.',
     text: sqlcipherText,
   },
   {
