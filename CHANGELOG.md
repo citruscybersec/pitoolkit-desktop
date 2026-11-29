@@ -15,6 +15,7 @@ PIToolkit fits itself to how you work.
 
 - The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
 - The Backup section in Settings links to the steps for moving to a new computer.
+- Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
 
 ### Fixed
 - The screens PIToolkit shows when it cannot open your records now scroll in a small window, so their buttons can always be reached.
