@@ -74,10 +74,12 @@ export async function setOwnEventDone(id: number, done: boolean): Promise<void> 
 export async function listOwnEventDates(from: string, to: string, options: CalendarQueryOptions = {}): Promise<CalendarEvent[]> {
   const db = await getDb();
   const before = options.openOnlyBefore ?? null;
-  const rows = await db.select<OwnEvent>(
+  // Only what a date on the calendar shows: no notes or place.
+  const listed = 'SELECT id, case_id AS caseId, title, kind, event_date AS eventDate, start_time AS startTime, done_at AS doneAt FROM calendar_events';
+  const rows = await db.select<Pick<OwnEvent, 'id' | 'caseId' | 'title' | 'kind' | 'eventDate' | 'startTime' | 'doneAt'>>(
     before === null
-      ? `${SELECT} WHERE event_date >= $1 AND event_date <= $2 ORDER BY event_date, start_time, id`
-      : `${SELECT} WHERE event_date >= $1 AND event_date <= $2
+      ? `${listed} WHERE event_date >= $1 AND event_date <= $2 ORDER BY event_date, start_time, id`
+      : `${listed} WHERE event_date >= $1 AND event_date <= $2
            AND (event_date >= $3 OR (done_at IS NULL AND kind IN ('deadline', 'reminder')))
          ORDER BY event_date, start_time, id`,
     before === null ? [from, to] : [from, to, before],
