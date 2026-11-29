@@ -504,6 +504,8 @@ export const PREVIEW_SIMULATIONS = [
   'restore-waiting',
   'upgrade-failed',
   'restore-check',
+  /** The password screen's damaged-records screen, after a restore chosen there did not finish and is still waiting. */
+  'locked-damaged-restore-failed',
   /** The folder new case folders are made in (the folder picker's `Z:\\Cases`) cannot be reached; case folders inside it still can. */
   'storage-offline',
 ] as const;
@@ -804,6 +806,19 @@ function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
               folder,
               message:
                 'The restore could not be finished, because the current records could not be moved aside (simulated: in use by another program). Nothing was changed: your records are as they were. Close any other program that might be using PIToolkit\'s files, then try again.',
+            },
+          };
+        case 'locked-damaged-restore-failed':
+          return {
+            ...base,
+            status: { state: 'unreadable', message: 'The records are protected by a password, and the right password was typed, but the records file is damaged, so it was not opened.' },
+            restorePending: !previewRestoreCancelled,
+            restore: {
+              outcome: 'failed',
+              backup: sampleBackup,
+              folder,
+              message:
+                'The restore could not be started, because PIToolkit could not finish saving the records you have now into one file (simulated: database disk image is malformed). While trying, it may have written their last changes into that file. The records file has not been moved, and the backup has not been put in place. Ask for help, and give them this message.',
             },
           };
         default:

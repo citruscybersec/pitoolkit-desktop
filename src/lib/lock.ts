@@ -48,15 +48,46 @@ export type LockStatus =
       /** While locked: what is locked is a protected backup waiting to be restored onto records that are not protected. */
       restoreWaiting?: boolean;
       /**
+       * With `restoreWaiting`: the password it waits for is the new one the
+       * PI chose when they opened the backup with its recovery key, not the
+       * password the backup was made with.
+       */
+      restoreNewPassword?: boolean;
+      /** While missing: a copy PIToolkit made of the records while changing the password is waiting in its folder. */
+      copyWaiting?: boolean;
+      /**
        * At this start (the restart after the change): protection was turned
-       * on or off, the locked records were set aside to start again, or a
-       * turn-on, a turn-off or a protected restore did not happen.
+       * on or off, PIToolkit started again with no records (`started-again`:
+       * the locked records were set aside; `-own`: the PI's own records,
+       * which were not protected; `-missing`: the records file was not
+       * there, so only its key file; `-copy`: the key file and the copy of
+       * the records a change to the password had made), or a turn-on, a
+       * turn-off or a protected restore did not happen.
        */
       justSwitched?: JustSwitched;
     };
 
-export type JustSwitched = 'on' | 'off' | 'started-again' | 'on-undone' | 'restore-undone' | 'off-undone';
-const JUST_SWITCHED: readonly string[] = ['on', 'off', 'started-again', 'on-undone', 'restore-undone', 'off-undone'];
+export type JustSwitched =
+  | 'on'
+  | 'off'
+  | 'started-again'
+  | 'started-again-own'
+  | 'started-again-missing'
+  | 'started-again-copy'
+  | 'on-undone'
+  | 'restore-undone'
+  | 'off-undone';
+const JUST_SWITCHED: readonly string[] = [
+  'on',
+  'off',
+  'started-again',
+  'started-again-own',
+  'started-again-missing',
+  'started-again-copy',
+  'on-undone',
+  'restore-undone',
+  'off-undone',
+];
 
 /** The recovery key, as it is shown once and printed. */
 export interface RecoveryKey {
@@ -99,10 +130,12 @@ export async function lockState(): Promise<LockStatus> {
 /**
  * Opens the records with the password. `wrong-password` also covers a damaged
  * key file: no more is known. `records-damaged`: the password is right, but
- * the records file is damaged; nothing was opened or changed.
+ * the records file is damaged; it was not opened. `records-missing`: the
+ * records file went (or was emptied) after start-up; nothing was opened,
+ * made or set aside, and `lockState` now answers `missing`.
  */
-export function unlock(password: string): Promise<LockResult<'wrong-password' | 'records-damaged'>> {
-  return run('unlock', [password], ['wrong-password', 'records-damaged'], () =>
+export function unlock(password: string): Promise<LockResult<'wrong-password' | 'records-damaged' | 'records-missing'>> {
+  return run('unlock', [password], ['wrong-password', 'records-damaged', 'records-missing'], () =>
     insideApp ? invoke('unlock_records', { password }) : preview.unlock(password),
   );
 }
@@ -111,15 +144,22 @@ export function unlock(password: string): Promise<LockResult<'wrong-password' | 
  * Opens the records with the recovery key (64 characters, 0–9 and A–F) and
  * sets a new password. Also from the damaged-records screen, for protected
  * records whose key file has vanished: the shell tries the key on the records.
+ * `not-for-these-or-damaged`: the key did not open the records, and with
+ * their key file damaged or gone it cannot be told whether the key is for
+ * other records or the records file is damaged. `records-missing` as for `unlock`.
  */
 export function unlockWithRecoveryKey(
   recoveryKey: string,
   newPassword: string,
-): Promise<LockResult<'not-a-recovery-key' | 'not-for-these-records' | 'password-too-short' | 'records-damaged'>> {
+): Promise<
+  LockResult<
+    'not-a-recovery-key' | 'not-for-these-records' | 'not-for-these-or-damaged' | 'password-too-short' | 'records-damaged' | 'records-missing'
+  >
+> {
   return run(
     'unlockWithRecoveryKey',
     [recoveryKey, newPassword],
-    ['not-a-recovery-key', 'not-for-these-records', 'password-too-short', 'records-damaged'],
+    ['not-a-recovery-key', 'not-for-these-records', 'not-for-these-or-damaged', 'password-too-short', 'records-damaged', 'records-missing'],
     () =>
     insideApp
       ? invoke('unlock_with_recovery_key', { recoveryKey, newPassword })
@@ -449,7 +489,7 @@ const KEY_ID = /^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/;
 /** The shell's answer to `lock_state`. Anything else is thrown, and so read as not available. */
 export function readStatus(answer: unknown): LockStatus {
   if (typeof answer !== 'object' || answer === null) throw new Error('unreadable');
-  const { state, keyId, keyFile, justSwitched, restoreWaiting } = answer as Record<string, unknown>;
+  const { state, keyId, keyFile, justSwitched, restoreWaiting, restoreNewPassword, copyWaiting } = answer as Record<string, unknown>;
   if (state !== 'off' && state !== 'locked' && state !== 'unlocked' && state !== 'missing' && state !== 'damaged') {
     throw new Error('unreadable');
   }
@@ -459,6 +499,8 @@ export function readStatus(answer: unknown): LockStatus {
     keyFile: typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile) ? (keyFile as KeyFileState) : state === 'off' ? undefined : 'ok',
     justSwitched: typeof justSwitched === 'string' && JUST_SWITCHED.includes(justSwitched) ? (justSwitched as JustSwitched) : undefined,
     restoreWaiting: restoreWaiting === true ? true : undefined,
+    restoreNewPassword: restoreWaiting === true && restoreNewPassword === true ? true : undefined,
+    copyWaiting: state === 'missing' && copyWaiting === true ? true : undefined,
   };
 }
 
@@ -553,10 +595,20 @@ export const PREVIEW_LOCK_SIMULATIONS = [
   'off-undone',
   /** A password was set, but the records file is not where PIToolkit keeps it. */
   'locked-missing',
+  /** The same, with the copy a turn-off made of the records waiting beside the key file. */
+  'locked-missing-copy',
+  /** The records file goes while the password screen is showing: the right password (preview-password) leads to the missing screen. */
+  'locked-goes-missing',
   /** The password (preview-password) is right, but the records file is damaged. */
   'locked-damaged',
+  /** The same, after a restore chosen from the damaged screen did not finish and is still waiting. */
+  'locked-damaged-restore-failed',
   /** A protected backup waits to be restored onto records that are not protected; its password is asked first. */
   'locked-restore-waiting',
+  /** The same, opened with its recovery key and a new password (preview-password), which is asked first. */
+  'locked-restore-waiting-new',
+  /** The recovery key (1234 typed 16 times) on records whose key file is damaged, which do not open with it. */
+  'locked-key-file-damaged-records-damaged',
 ] as const;
 export type PreviewLockSimulation = (typeof PREVIEW_LOCK_SIMULATIONS)[number];
 
@@ -565,6 +617,12 @@ export function previewLockSimulation(): PreviewLockSimulation | null {
   if (insideApp || typeof window === 'undefined') return null;
   const asked = new URLSearchParams(window.location.search).get('simulate');
   return (PREVIEW_LOCK_SIMULATIONS as readonly string[]).includes(asked ?? '') ? (asked as PreviewLockSimulation) : null;
+}
+
+/** Preview's protected backup waiting to be restored onto records that are not protected. */
+function waitingSimulation(): boolean {
+  const asked = previewLockSimulation();
+  return asked === 'locked-restore-waiting' || asked === 'locked-restore-waiting-new';
 }
 
 /** How long preview pretends a check takes, so the busy state can be seen. */
@@ -581,11 +639,19 @@ interface PreviewMemory {
   keptCopy: boolean;
   /** `missing` or `damaged`, as the shell would find them. */
   found: 'missing' | 'damaged' | null;
+  /** The records file goes once the password is typed (`locked-goes-missing`). */
+  goesMissing: boolean;
   /** Made by `startProtecting`, waiting for `finishProtecting`. */
   pending: { password: string; key: RecoveryKey } | null;
   /** What the next restart puts in place. */
-  atRestart: { switchTo: 'on'; password: string; key: RecoveryKey } | { switchTo: 'off' | 'started-again' } | null;
+  atRestart:
+    | { switchTo: 'on'; password: string; key: RecoveryKey }
+    | { switchTo: 'off' }
+    | { switchTo: 'started-again'; setAside: StartedAgain }
+    | null;
 }
+
+type StartedAgain = Extract<JustSwitched, `started-again${string}`>;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const PREVIEW_COPY_STAMP = '20261120-091500';
@@ -642,6 +708,7 @@ const preview = (() => {
       justSwitched: undefined,
       keptCopy: false,
       found: null,
+      goesMissing: false,
       pending: null,
       atRestart: null,
     };
@@ -658,8 +725,20 @@ const preview = (() => {
       password: PREVIEW_PASSWORD,
       key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' },
       keyFile:
-        asked === 'locked-no-key-file' ? 'missing' : asked === 'locked-key-file-damaged' ? 'damaged' : asked === 'locked-newer' ? 'newer' : 'ok',
-      found: asked === 'locked-missing' ? 'missing' : asked === 'locked-damaged' ? 'damaged' : null,
+        asked === 'locked-no-key-file'
+          ? 'missing'
+          : asked === 'locked-key-file-damaged' || asked === 'locked-key-file-damaged-records-damaged'
+            ? 'damaged'
+            : asked === 'locked-newer'
+              ? 'newer'
+              : 'ok',
+      found:
+        asked === 'locked-missing' || asked === 'locked-missing-copy'
+          ? 'missing'
+          : asked === 'locked-damaged' || asked === 'locked-damaged-restore-failed'
+            ? 'damaged'
+            : null,
+      goesMissing: asked === 'locked-goes-missing',
     };
   }
 
@@ -678,14 +757,17 @@ const preview = (() => {
     state(): LockStatus {
       const m = mem();
       if (!m.on) return { state: 'off', justSwitched: m.justSwitched };
-      if (m.found === 'missing') return { state: 'missing', keyId: m.key?.keyId, keyFile: m.keyFile };
+      if (m.found === 'missing') {
+        return { state: 'missing', keyId: m.key?.keyId, keyFile: m.keyFile, copyWaiting: previewLockSimulation() === 'locked-missing-copy' ? true : undefined };
+      }
       if (m.found === 'damaged' && m.unlocked) return { state: 'damaged', keyId: m.key?.keyId, keyFile: 'ok' };
       return {
         state: m.unlocked ? 'unlocked' : 'locked',
         keyId: m.key?.keyId,
         keyFile: m.keyFile,
         justSwitched: m.unlocked ? m.justSwitched : undefined,
-        restoreWaiting: !m.unlocked && previewLockSimulation() === 'locked-restore-waiting' ? true : undefined,
+        restoreWaiting: !m.unlocked && waitingSimulation() ? true : undefined,
+        restoreNewPassword: !m.unlocked && previewLockSimulation() === 'locked-restore-waiting-new' ? true : undefined,
       };
     },
     async unlock(password: string) {
@@ -693,6 +775,10 @@ const preview = (() => {
       const m = mem();
       requireOn(m);
       if (m.keyFile !== 'ok' || password !== m.password) return refuse('wrong-password');
+      if (m.goesMissing) {
+        m.found = 'missing';
+        return refuse('records-missing');
+      }
       m.unlocked = true;
       if (m.found === 'damaged') return refuse('records-damaged');
       return ok;
@@ -705,7 +791,12 @@ const preview = (() => {
         Object.assign(m, { on: true, key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' } });
       }
       const key = requireOn(m);
+      if (m.found === 'missing' || m.goesMissing) {
+        m.found = 'missing';
+        return refuse('records-missing');
+      }
       if (!/^[0-9A-F]{64}$/.test(recoveryKey)) return refuse('not-a-recovery-key');
+      if (previewLockSimulation() === 'locked-key-file-damaged-records-damaged') return refuse('not-for-these-or-damaged');
       if (recoveryKey !== key.groups.join('')) return refuse('not-for-these-records');
       if (passwordProblem(newPassword)) return refuse('password-too-short');
       // A key file from a newer version is set aside, not written over, and a new one made.
@@ -801,7 +892,17 @@ const preview = (() => {
       const m = mem();
       requireOn(m);
       if (m.unlocked && m.found !== 'damaged') throw new Error('Your records are open. Nothing was changed.');
-      m.atRestart = { switchTo: 'started-again' };
+      // What was set aside, as the shell notes it for the notice.
+      const asked = previewLockSimulation();
+      const setAside: StartedAgain =
+        m.found === 'missing'
+          ? asked === 'locked-missing-copy'
+            ? 'started-again-copy'
+            : 'started-again-missing'
+          : waitingSimulation()
+            ? 'started-again-own'
+            : 'started-again';
+      m.atRestart = { switchTo: 'started-again', setAside };
       return ok;
     },
     restart() {
@@ -816,9 +917,9 @@ const preview = (() => {
       } else if (next?.switchTo === 'off') {
         Object.assign(m, { on: false, password: '', key: null, keptCopy: false, justSwitched: 'off' });
       } else if (next?.switchTo === 'started-again') {
-        Object.assign(m, { on: false, password: '', key: null, keyFile: 'ok', keptCopy: false, justSwitched: 'started-again' });
-        // Its key file is kept beside it, under the same name with `.key`.
-        addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`, 'setAside');
+        Object.assign(m, { on: false, password: '', key: null, keyFile: 'ok', keptCopy: false, justSwitched: next.setAside });
+        // Its key file is kept beside it, under the same name with `.key`. Nothing but the key file when the records were missing.
+        if (next.setAside !== 'started-again-missing') addPreviewKeptDatabase(`pitoolkit-locked-${stamp()}.db`, 'setAside');
       }
       m.unlocked = false;
     },

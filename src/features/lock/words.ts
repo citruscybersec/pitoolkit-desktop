@@ -20,6 +20,8 @@ export const WORDS = {
     wrong: 'That password did not open your records.',
     forgot: 'Forgot your password?',
     restoreWaiting: 'A protected backup is waiting to be restored. Type the password it was made with.',
+    restoreWaitingNew:
+      'A protected backup is waiting to be restored. Type the new password you chose when you opened it with its recovery key.',
     cancelRestoreLine: 'Chose the wrong backup, or do not know its password?',
     cancelRestore: 'Cancel the restore',
     cancellingRestore: 'Cancelling…',
@@ -34,7 +36,11 @@ export const WORDS = {
     tryAgain: 'Try again',
     trying: 'Restarting…',
     notRestarted: 'PIToolkit did not restart. Close it and open it again.',
-    restoreLine: 'Or restore a backup in their place.',
+    restoreLine: 'Or restore a backup made while your password was on.',
+    restoreMore:
+      'A backup made before you set the password, or with another password, is not restored here: your password would then not open your records if they come back. If they are gone for good, choose Start again, then restore it from Settings.',
+    copyLine:
+      'PIToolkit still has a copy of your records, made while the password was being changed. If the file does not come back, Start again keeps that copy for you to restore from Settings.',
     goneLine: 'Records gone for good, and no backup?',
   },
   damagedRecords: {
@@ -43,6 +49,11 @@ export const WORDS = {
     restoreLine: 'Restore a backup to carry on. Your password stays as it is.',
     restoreMore:
       'PIToolkit keeps the damaged file under a new name beside the restored records, and never deletes it. If no backup will do, save a support file for whoever helps you with PIToolkit.',
+    restoreFailed: 'The backup you chose was not restored.',
+    restoreFailedMore: 'More about what happened',
+    stillWaiting: 'It is still waiting. Try again makes another attempt; or cancel it and choose another backup.',
+    cancelRestore: 'Cancel the restore',
+    cancellingRestore: 'Cancelling…',
   },
   recover: {
     title: 'Use your recovery key',
@@ -59,6 +70,10 @@ export const WORDS = {
     back: 'Back to the password',
     notAKey: 'That is not a recovery key. It has 16 groups of 4 letters and numbers.',
     notForThese: 'That recovery key is for other records. Check that the sheet is the one for this PC.',
+    notForTheseOrDamaged:
+      'That recovery key did not open your records. Either it is for other records, or your records file is damaged.',
+    notForTheseOrDamagedMore:
+      'With the key file damaged or gone, PIToolkit cannot tell which. If the sheet is the one for this PC, save a support file for whoever helps you with PIToolkit.',
     lostBoth: 'Lost the recovery key too?',
     newer: 'Your password was set up by a newer version of PIToolkit. Your recovery key still opens your records here.',
     useKey: 'Use your recovery key',
@@ -73,10 +88,18 @@ export const WORDS = {
       'Your own records, which are not protected, are not deleted. They are set aside on this PC, and the backup waiting to be restored is not restored. You can restore your records from Settings.',
     keptMissing:
       'Your records file is not here, so only its key file is set aside. If the file turns up, your recovery key opens it.',
+    keptMissingCopy:
+      'Your records file is not here, so its key file is set aside, with the copy of your records PIToolkit made while the password was being changed. If the file turns up, your recovery key opens it.',
     restart: 'PIToolkit restarts with no records and no password.',
     backup: 'A backup made before you set the password can be restored afterwards from Settings.',
     confirm: 'Set the locked records aside and start again',
-    notRestarted: 'Your locked records were set aside. Close PIToolkit and open it again to start with no records.',
+    notRestarted: {
+      locked: 'Your locked records were set aside. Close PIToolkit and open it again to start with no records.',
+      'restore-waiting': 'Your own records were set aside. Close PIToolkit and open it again to start with no records.',
+      missing: 'The key file was set aside. Close PIToolkit and open it again to start with no records.',
+      'missing-copy':
+        'The key file and the copy of your records were set aside. Close PIToolkit and open it again to start with no records.',
+    },
   },
   newer: {
     title: 'This version of PIToolkit is too old for your password',
@@ -180,6 +203,13 @@ export const WORDS = {
     offMore: 'Backups made while the password was on still need it, or the recovery key, to be restored.',
     setAsideTitle: 'Your locked records were set aside',
     setAsideLine: 'They are listed under Kept before a restore in Settings.',
+    setAsideOwnTitle: 'Your records were set aside',
+    setAsideOwnLine: 'They were not protected. They are listed under Kept before a restore in Settings.',
+    setAsideMissingTitle: 'PIToolkit started again with no records',
+    setAsideMissingLine:
+      'Your records file was not here, so only its key file was set aside. If the file turns up, your recovery key opens it.',
+    setAsideCopyLine:
+      'Your records file was not here, so its key file was set aside, with the copy of your records PIToolkit made while the password was being changed. That copy is listed under Kept before a restore in Settings.',
     onUndoneTitle: 'Your records were not protected',
     onUndoneLine: 'The password could not be set, so your records are as they were, without a password. You can set it again in Settings.',
     restoreUndoneTitle: 'The backup was not restored',

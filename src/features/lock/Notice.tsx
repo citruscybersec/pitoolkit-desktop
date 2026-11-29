@@ -5,7 +5,9 @@
 //    unprotected copy (only now, once the protected records are known to be
 //    good) or keep it for now;
 //  - protection was just turned off: say so;
-//  - the locked records were just set aside to start again: say where they are;
+//  - PIToolkit just started again with no records: say what was set aside
+//    (the locked records, the PI's own unprotected records, only the key
+//    file of a records file that was missing, or that and a copy) and where;
 //  - turning on, turning off or restoring a protected backup did not happen
 //    (it stopped part-way and was undone, or its copy was gone at this
 //    start): say so, and what the records are now.
@@ -47,6 +49,19 @@ export function useLockNotice(recordsOpen: boolean): ReactNode {
       return status.state === 'off' ? (
         <Notice title={WORDS.after.setAsideTitle} onContinue={finish}>
           <p>{WORDS.after.setAsideLine}</p>
+        </Notice>
+      ) : null;
+    case 'started-again-own':
+      return status.state === 'off' ? (
+        <Notice title={WORDS.after.setAsideOwnTitle} onContinue={finish}>
+          <p>{WORDS.after.setAsideOwnLine}</p>
+        </Notice>
+      ) : null;
+    case 'started-again-missing':
+    case 'started-again-copy':
+      return status.state === 'off' ? (
+        <Notice title={WORDS.after.setAsideMissingTitle} onContinue={finish}>
+          <p>{status.justSwitched === 'started-again-copy' ? WORDS.after.setAsideCopyLine : WORDS.after.setAsideMissingLine}</p>
         </Notice>
       ) : null;
     case 'on-undone':

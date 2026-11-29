@@ -130,6 +130,14 @@ async function press(label: string) {
   await settle();
 }
 
+/** Opens the More whose name for screen readers is `label`. */
+async function more(label: string) {
+  const el = all().find((b) => b.localName === 'button' && b.getAttribute('aria-label') === label);
+  if (!el) throw new Error(`No More "${label}"`);
+  await act(async () => el.click());
+  await settle();
+}
+
 function input(label: string): TestElement {
   const labels = all().filter((el) => el.localName === 'label' && textOf(el) === label);
   const id = labels[labels.length - 1]?.getAttribute('for');
@@ -706,7 +714,74 @@ describe('the records file is not where PIToolkit keeps it', () => {
   });
 });
 
+describe('the records file goes, or is a switch’s copy, while PIToolkit is closed or locked', () => {
+  it('the right password after the file went leads to the missing screen, never to an empty new install', async () => {
+    await open('?simulate=locked-goes-missing');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(heading()).toBe('PIToolkit cannot find your records');
+    expect(showsShell()).toBe(false);
+    expect(control.order).not.toContain('records');
+    expect(control.order).not.toContain('startup-check');
+  });
+
+  it('says which backups it restores there, and why not the others', async () => {
+    await open('?simulate=locked-missing');
+    expect(text()).toContain('Or restore a backup made while your password was on.');
+    await more('More about which backups');
+    expect(text()).toContain('your password would then not open your records if they come back');
+  });
+
+  it('says a copy of the records is kept, offers no restore over it, and Start again says the copy is kept', async () => {
+    await open('?simulate=locked-missing-copy');
+    expect(heading()).toBe('PIToolkit cannot find your records');
+    expect(text()).toContain('PIToolkit still has a copy of your records, made while the password was being changed.');
+    expect(() => button('Restore from a backup…')).toThrow();
+    expect(button('Try again')).toBeDefined();
+    await press('Start again with no records…');
+    expect(text()).toContain('its key file is set aside, with the copy of your records PIToolkit made while the password was being changed');
+    expect(text()).not.toContain('only its key file');
+  });
+
+  it.each([
+    ['locked-missing', 'PIToolkit started again with no records', 'Your records file was not here, so only its key file was set aside.'],
+    ['locked-missing-copy', 'PIToolkit started again with no records', 'That copy is listed under Kept before a restore in Settings.'],
+  ])('%s: the notice after starting again says what was set aside', async (name, title, line) => {
+    await open(`?simulate=${name}`);
+    await press('Start again with no records…');
+    await press('Set the locked records aside and start again');
+    expect(heading()).toBe(title);
+    expect(text()).toContain(line);
+    expect(text()).not.toContain('Your locked records were set aside');
+  });
+
+  it('starting again while a protected backup waits says the PI’s own records were set aside', async () => {
+    await open('?simulate=locked-restore-waiting');
+    await press('Forgot your password?');
+    await press('Start again with no records…');
+    await press('Set the locked records aside and start again');
+    expect(heading()).toBe('Your records were set aside');
+    expect(text()).toContain('They were not protected.');
+  });
+});
+
 describe('the right password on a damaged records file', () => {
+  it('after a restore chosen there did not finish: says so, that it is still waiting, and offers to cancel it', async () => {
+    await open('?simulate=locked-damaged-restore-failed');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(heading()).toBe('Your records file is damaged');
+    expect(text()).toContain('The backup you chose was not restored.');
+    expect(text()).toContain('It is still waiting. Try again makes another attempt; or cancel it and choose another backup.');
+    expect(text()).not.toContain('Nothing was changed');
+    await more('More about what happened');
+    expect(text()).toContain('The records file has not been moved');
+    await press('Cancel the restore');
+    expect(text()).not.toContain('It is still waiting.');
+    expect(button('Restore from a backup…')).toBeDefined();
+    expect(showsShell()).toBe(false);
+  });
+
   it('says the records file is damaged, never "Nothing was changed" in front of something else, and offers a restore', async () => {
     await open('?simulate=locked-damaged');
     await type('Password', PREVIEW_PASSWORD);
@@ -742,6 +817,27 @@ describe('a protected backup waiting to be restored onto records that are not pr
     await press('Start again with no records…');
     expect(text()).toContain('Your own records, which are not protected, are not deleted.');
     expect(text()).not.toContain('Your locked records are not deleted');
+  });
+});
+
+describe('a protected backup opened with its recovery key, waiting to be restored', () => {
+  it('asks for the new password chosen with the recovery key, not the backup’s own', async () => {
+    await open('?simulate=locked-restore-waiting-new');
+    expect(text()).toContain('Type the new password you chose when you opened it with its recovery key.');
+    expect(text()).not.toContain('Type the password it was made with.');
+  });
+});
+
+describe('the recovery key on damaged records whose key file is damaged too', () => {
+  it('is not told it is for other records: either may be so, and a support file is offered', async () => {
+    await open('?simulate=locked-key-file-damaged-records-damaged');
+    await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(' '));
+    await type('New password', 'river stone lamp');
+    await type('Type the new password again', 'river stone lamp');
+    await press('Open with the new password');
+    expect(text()).toContain('That recovery key did not open your records. Either it is for other records, or your records file is damaged.');
+    expect(text()).not.toContain('That recovery key is for other records.');
+    expect(button('Save a support file…')).toBeDefined();
   });
 });
 

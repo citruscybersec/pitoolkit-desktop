@@ -8,10 +8,14 @@
 //  - Both the password and the recovery key are lost: start again with no
 //    records, the locked ones set aside (never deleted).
 //  - A password was set, but the records file is not where PIToolkit keeps
-//    it: say so, with Try again (a restart), a restore and Start again.
-//    Nothing is opened, so no new, empty records are made.
+//    it: say so, with Try again (a restart), a restore of a backup made with
+//    the password, and Start again. Nothing is opened, made, removed or set
+//    aside, so no new, empty records are made and the key file stays. Also
+//    when the file goes while the password screen is showing: the right
+//    password then leads here.
 //  - The password or recovery key was right, but the records file is
-//    damaged: say so, and offer a restore, which keeps the password.
+//    damaged: say so, and offer a restore, which keeps the password. A
+//    restore chosen there that did not finish is said, with its way on.
 //
 // The restore and the support file come from the shell (`extras`), because
 // they belong to the data-safety feature.
@@ -25,7 +29,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 
 import { isPreview } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
-import { cancelRestore } from '../../lib/files';
+import { cancelRestore, getStartupReport, type RestoreOutcome } from '../../lib/files';
 import {
   lockState,
   PREVIEW_PASSWORD,
@@ -50,7 +54,7 @@ type Screen =
   | { kind: 'unlock' }
   | { kind: 'recover'; keyFile: RecoverKeyFile }
   | { kind: 'newer' }
-  | { kind: 'missing' }
+  | { kind: 'missing'; copyWaiting: boolean }
   | { kind: 'damaged' };
 
 /** What the shell hands the start-up screens from the data-safety feature. */
@@ -70,7 +74,7 @@ export function screenFor(status: LockStatus): Screen | null {
     case 'unlocked':
       return null;
     case 'missing':
-      return { kind: 'missing' };
+      return { kind: 'missing', copyWaiting: status.copyWaiting === true };
     case 'damaged':
       return { kind: 'damaged' };
     case 'locked':
@@ -82,12 +86,14 @@ export function screenFor(status: LockStatus): Screen | null {
 
 export function LockGate({ onOpen, extras = {} }: { onOpen: () => void; extras?: GateExtras }) {
   const [screen, setScreen] = useState<Screen>({ kind: 'checking' });
-  const [restoreWaiting, setRestoreWaiting] = useState(false);
+  const [restoreWaiting, setRestoreWaiting] = useState<'backup' | 'new' | null>(null);
 
   async function decide() {
     // Never rejects: no answer is "not available", which opens as before.
     const status = await lockState();
-    setRestoreWaiting(status.state === 'locked' && status.restoreWaiting === true);
+    setRestoreWaiting(
+      status.state === 'locked' && status.restoreWaiting === true ? (status.restoreNewPassword === true ? 'new' : 'backup') : null,
+    );
     const next = screenFor(status);
     if (next === null) {
       onOpen();
@@ -113,14 +119,15 @@ export function LockGate({ onOpen, extras = {} }: { onOpen: () => void; extras?:
         />
       );
     case 'missing':
-      return <Missing extras={extras} />;
+      return <Missing extras={extras} copyWaiting={screen.copyWaiting} />;
     case 'damaged':
       return <Damaged extras={extras} />;
     case 'recover':
       return (
         <Recover
           keyFile={screen.keyFile}
-          restoreWaiting={restoreWaiting}
+          restoreWaiting={restoreWaiting !== null}
+          support={extras.support}
           onUnlocked={() => void decide()}
           onBack={
             screen.keyFile === 'ok'
@@ -181,7 +188,8 @@ function Unlock({
   onUnlocked,
   onForgot,
 }: {
-  restoreWaiting: boolean;
+  /** A protected backup waits to be restored: `backup` wants its own password, `new` the one chosen with its recovery key. */
+  restoreWaiting: 'backup' | 'new' | null;
   onUnlocked: () => void;
   onForgot: () => void;
 }) {
@@ -203,7 +211,8 @@ function Unlock({
     setBusy(true);
     try {
       const result = await unlock(password);
-      if (result.ok || result.problem === 'records-damaged') {
+      // Damaged or missing records: the shell's state now says which screen follows.
+      if (result.ok || result.problem === 'records-damaged' || result.problem === 'records-missing') {
         setPassword('');
         onUnlocked();
         return;
@@ -220,7 +229,7 @@ function Unlock({
 
   return (
     <LockScreen title={WORDS.unlock.title}>
-      {restoreWaiting && <p>{WORDS.unlock.restoreWaiting}</p>}
+      {restoreWaiting !== null && <p>{restoreWaiting === 'new' ? WORDS.unlock.restoreWaitingNew : WORDS.unlock.restoreWaiting}</p>}
       <form className="lock-form" onSubmit={(event) => void submit(event)} noValidate>
         <PasswordField
           label={WORDS.unlock.label}
@@ -248,7 +257,7 @@ function Unlock({
           </button>
         </div>
       </form>
-      {restoreWaiting && <CancelWaitingRestore disabled={busy} />}
+      {restoreWaiting !== null && <CancelWaitingRestore disabled={busy} />}
     </LockScreen>
   );
 }
@@ -314,8 +323,12 @@ function TryAgain() {
   );
 }
 
-/** A password was set, but the records file is not where PIToolkit keeps it. Nothing is opened. */
-function Missing({ extras }: { extras: GateExtras }) {
+/**
+ * A password was set, but the records file is not where PIToolkit keeps it.
+ * Nothing is opened, made, removed or set aside. `copyWaiting`: a copy a
+ * change to the password made of the records is kept beside the key file.
+ */
+function Missing({ extras, copyWaiting }: { extras: GateExtras; copyWaiting: boolean }) {
   const [startingAgain, setStartingAgain] = useState(false);
   return (
     <LockScreen title={WORDS.missing.title}>
@@ -324,13 +337,17 @@ function Missing({ extras }: { extras: GateExtras }) {
         {WORDS.missing.check}
         <More label="More about the records file">{WORDS.missing.checkMore}</More>
       </p>
+      {copyWaiting && <p>{WORDS.missing.copyLine}</p>}
       <div className="actions lock-gate-actions">
         <TryAgain />
         {extras.support}
       </div>
-      {extras.restore !== undefined && (
+      {extras.restore !== undefined && !copyWaiting && (
         <>
-          <p>{WORDS.missing.restoreLine}</p>
+          <p>
+            {WORDS.missing.restoreLine}
+            <More label="More about which backups">{WORDS.missing.restoreMore}</More>
+          </p>
           {extras.restore}
         </>
       )}
@@ -340,16 +357,74 @@ function Missing({ extras }: { extras: GateExtras }) {
           {WORDS.recover.startAgain}
         </Button>
       </div>
-      <StartAgainDialog open={startingAgain} onClose={() => setStartingAgain(false)} kind="missing" />
+      <StartAgainDialog
+        open={startingAgain}
+        onClose={() => setStartingAgain(false)}
+        kind={copyWaiting ? 'missing-copy' : 'missing'}
+      />
     </LockScreen>
   );
 }
 
-/** The password or recovery key was right, but the records file is damaged. Nothing is opened or changed. */
+/**
+ * The password or recovery key was right, but the records file is damaged.
+ * Nothing is opened. A restore chosen here that did not finish at this
+ * start (the shell's report says so) is said, with what to do: it is still
+ * waiting, so Try again makes another attempt, or it can be cancelled.
+ */
 function Damaged({ extras }: { extras: GateExtras }) {
+  const [failed, setFailed] = useState<{ outcome: Extract<RestoreOutcome, { outcome: 'failed' }>; waiting: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let gone = false;
+    // Only reads: the records are not opened or changed by it.
+    getStartupReport()
+      .then((report) => {
+        if (!gone && report.restore?.outcome === 'failed') setFailed({ outcome: report.restore, waiting: report.restorePending });
+      })
+      .catch(() => {
+        // Without the report the screen says what it always did.
+      });
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  async function cancel() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await cancelRestore();
+      setFailed((now) => (now ? { ...now, waiting: false } : now));
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <LockScreen title={WORDS.damagedRecords.title}>
       <p>{WORDS.damagedRecords.line}</p>
+      {failed !== null && (
+        <Callout tone="warning">
+          <p>
+            {WORDS.damagedRecords.restoreFailed}
+            <More label={WORDS.damagedRecords.restoreFailedMore}>{failed.outcome.message}</More>
+          </p>
+          {failed.waiting && (
+            <>
+              <p>{WORDS.damagedRecords.stillWaiting}</p>
+              <Button variant="ghost" onClick={() => void cancel()} busy={busy} busyLabel={WORDS.damagedRecords.cancellingRestore}>
+                {WORDS.damagedRecords.cancelRestore}
+              </Button>
+            </>
+          )}
+          {problem !== null && <p>{problem}</p>}
+        </Callout>
+      )}
       <p>
         {WORDS.damagedRecords.restoreLine}
         <More label="More about restoring">{WORDS.damagedRecords.restoreMore}</More>
@@ -376,11 +451,14 @@ export function RecoverDamagedRecords({ onUnlocked, onBack }: { onUnlocked: () =
 function Recover({
   keyFile,
   restoreWaiting = false,
+  support,
   onUnlocked,
   onBack,
 }: {
   keyFile: RecoverKeyFile | 'vanished';
   restoreWaiting?: boolean;
+  /** "Save a support file…", offered when the key cannot be told from damage. */
+  support?: ReactNode;
   onUnlocked: () => void;
   onBack?: () => void;
 }) {
@@ -392,6 +470,7 @@ function Recover({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [startingAgain, setStartingAgain] = useState(false);
+  const [cannotTell, setCannotTell] = useState(false);
   const keyRef = useRef<HTMLTextAreaElement>(null);
 
   const errors = tried ? newPasswordErrors(password, again) : { password: null, again: null };
@@ -412,7 +491,8 @@ function Recover({
     setBusy(true);
     try {
       const result = await unlockWithRecoveryKey(key, password);
-      if (result.ok || result.problem === 'records-damaged') {
+      setCannotTell(false);
+      if (result.ok || result.problem === 'records-damaged' || result.problem === 'records-missing') {
         setTyped('');
         setPassword('');
         setAgain('');
@@ -421,6 +501,10 @@ function Recover({
       }
       if (result.problem === 'password-too-short') {
         setProblem(WORDS.password.tooShort);
+      } else if (result.problem === 'not-for-these-or-damaged') {
+        setKeyError(WORDS.recover.notForTheseOrDamaged);
+        setCannotTell(true);
+        keyRef.current?.focus();
       } else {
         setKeyError(
           result.problem === 'not-a-recovery-key'
@@ -473,6 +557,11 @@ function Recover({
           disabled={busy}
         />
         <PasswordField label={WORDS.recover.againLabel} value={again} onChange={setAgain} error={errors.again} disabled={busy} />
+        {cannotTell && (
+          <p className="hint">
+            <More label="More about this">{WORDS.recover.notForTheseOrDamagedMore}</More>
+          </p>
+        )}
         {problem !== null && (
           <Callout tone="warning">
             <p>{problem}</p>
@@ -487,6 +576,7 @@ function Recover({
               {keyFile === 'ok' ? WORDS.recover.back : WORDS.damaged.back}
             </button>
           )}
+          {cannotTell && support}
         </div>
         {keyFile !== 'vanished' && (
         <div className="lock-start-again">
@@ -511,7 +601,8 @@ function Recover({
  * anything, and it is shown on its own. `kind` says what is set aside: the
  * locked records; the PI's own records, which are not protected, while a
  * protected backup waits to be restored onto them; or only the key file,
- * when the records file is missing.
+ * when the records file is missing (with the copy a change to the password
+ * made of the records, when one is kept).
  */
 function StartAgainDialog({
   open,
@@ -520,14 +611,14 @@ function StartAgainDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  kind: 'locked' | 'restore-waiting' | 'missing';
+  kind: 'locked' | 'restore-waiting' | 'missing' | 'missing-copy';
 }) {
   const [notRestarted, setNotRestarted] = useState(false);
   if (notRestarted) {
     return (
       <LockScreenNote>
         <Callout tone="warning">
-          <p>{WORDS.startAgain.notRestarted}</p>
+          <p>{WORDS.startAgain.notRestarted[kind]}</p>
         </Callout>
       </LockScreenNote>
     );
@@ -554,7 +645,9 @@ function StartAgainDialog({
             ? WORDS.startAgain.keptOwn
             : kind === 'missing'
               ? WORDS.startAgain.keptMissing
-              : WORDS.startAgain.kept}
+              : kind === 'missing-copy'
+                ? WORDS.startAgain.keptMissingCopy
+                : WORDS.startAgain.kept}
         </li>
         <li>{WORDS.startAgain.restart}</li>
         <li>{WORDS.startAgain.backup}</li>
