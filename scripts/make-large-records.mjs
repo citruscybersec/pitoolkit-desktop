@@ -21,7 +21,7 @@
 // `--files <folder>` also writes the busiest case's folder (thousands of
 // small files) under that folder, for timing the Files tab's listing.
 
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -103,8 +103,10 @@ const dayOf = (iso) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
  * practice of `cases` cases. Returns facts about what it made: the busiest
  * case, the most-linked contact, row counts.
  */
-export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11-29' }) {
+export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11-29', appVersion = '', busyScale = 1 }) {
   const rng = seeded(seed);
+  /** The busiest case's counts, scaled down for a small test practice. */
+  const big = (n) => Math.max(1, Math.round(n * busyScale));
   const todayDay = dayOf(today);
   const years = Math.min(20, Math.max(1, Math.round(caseCount / 300)));
   const firstDay = todayDay - years * 365;
@@ -251,7 +253,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
       caseContacts.push(attorney.id);
     }
     if (clientId !== null && rng.chance(0.5)) addLink(caseId, clientId, 'client', '', stamp(createdDay));
-    const witnesses = busy ? 40 : rng.skewed(0.8, 1.2);
+    const witnesses = busy ? big(40) : rng.skewed(0.8, 1.2);
     for (let w = 0; w < witnesses; w += 1) {
       const name = personName();
       const witness = addContact('person', name, null, '', rng.chance(0.3) ? emailFor(name, caseId * 100 + w) : '', phone(), rng.chance(0.5) ? address() : '', '', 0, stamp(createdDay), stamp(createdDay));
@@ -259,7 +261,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     }
 
     // Tasks.
-    const taskCount = busy ? 300 : rng.skewed(4);
+    const taskCount = busy ? big(300) : rng.skewed(4);
     for (let t = 0; t < taskCount; t += 1) {
       const due = rng.chance(0.7) ? dayIn() + rng.int(0, 20) : null;
       const done = status === 'closed' || (due !== null && due < todayDay - 7 && rng.chance(0.9)) || rng.chance(0.3);
@@ -267,7 +269,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     }
 
     // Emails saved into the case.
-    const emailCount = busy ? 1500 : rng.skewed(5);
+    const emailCount = busy ? big(1500) : rng.skewed(5);
     for (let e = 0; e < emailCount; e += 1) {
       const name = personName();
       const sent = dayIn();
@@ -277,13 +279,13 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     // Surveillance.
     const sessionIds = [];
     if (caseType === 'surveillance') {
-      const sessions = busy ? 60 : rng.skewed(3);
+      const sessions = busy ? big(60) : rng.skewed(3);
       for (let s = 0; s < sessions; s += 1) {
         const day = dayIn();
         const start = rng.int(5 * 60, 10 * 60);
         const sessionId = addSession(caseId, isoDay(day), local(day, start), local(day, start + rng.int(120, 600)), subjectName, address(), 'Robin Achterberg', rng.pick(['Clear, cold', 'Overcast', 'Light rain', 'Hot, sunny']), rng.chance(0.3) ? longText(rng, 800) : rng.pick(OBSERVATIONS), stamp(day));
         sessionIds.push(sessionId);
-        const entries = busy ? 50 : rng.skewed(20, 0.7);
+        const entries = busy ? big(50) : rng.skewed(20, 0.7);
         for (let n = 0; n < entries; n += 1) {
           const at = start + Math.floor((n / Math.max(1, entries)) * 480);
           addEntry(sessionId, local(day, Math.min(at, 23 * 60 + 59)), rng.chance(0.05) ? longText(rng, 600) : rng.pick(OBSERVATIONS), rng.chance(0.5) ? 'Front of the residence' : '', stamp(day));
@@ -292,7 +294,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     }
 
     // Evidence and its files.
-    const evidenceCount = busy ? 1000 : rng.skewed(3);
+    const evidenceCount = busy ? big(1000) : rng.skewed(3);
     for (let e = 0; e < evidenceCount; e += 1) {
       const kind = rng.pick(['social_media', 'photo', 'photo', 'video', 'document', 'site_survey', 'other']);
       const day = dayIn();
@@ -323,7 +325,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
 
     // Time and expenses.
     const rate = rng.pick([7500, 8500, 9000, 9500, 11000]);
-    const timeCount = busy ? 2000 : rng.skewed(12);
+    const timeCount = busy ? big(2000) : rng.skewed(12);
     const timeIds = [];
     let timeCents = 0;
     for (let t = 0; t < timeCount; t += 1) {
@@ -332,7 +334,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
       timeIds.push({ id: addTime(caseId, isoDay(dayIn()), minutes, rng.pick(TASKS), rate, billable, null, stamp(dayIn())), billable });
       if (billable) timeCents += Math.round((minutes * rate) / 60);
     }
-    const expenseCount = busy ? 300 : rng.skewed(3);
+    const expenseCount = busy ? big(300) : rng.skewed(3);
     const expenseIds = [];
     let expenseCents = 0;
     for (let x = 0; x < expenseCount; x += 1) {
@@ -343,7 +345,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     }
 
     // Invoices: most closed cases billed once, a few twice; open cases may have a draft.
-    const invoiceCount = busy ? 40 : timeCount + expenseCount === 0 ? 0 : status === 'closed' ? (rng.chance(0.15) ? 2 : 1) : rng.chance(0.4) ? 1 : 0;
+    const invoiceCount = busy ? big(40) : timeCount + expenseCount === 0 ? 0 : status === 'closed' ? (rng.chance(0.15) ? 2 : 1) : rng.chance(0.4) ? 1 : 0;
     for (let v = 0; v < invoiceCount; v += 1) {
       const issueDay = status === 'closed' ? Math.min(todayDay, closeDay + rng.int(1, 10)) : dayIn();
       const invoiceStatus = status === 'closed' ? (rng.chance(0.9) ? 'paid' : rng.chance(0.5) ? 'sent' : 'void') : v === invoiceCount - 1 ? 'draft' : 'sent';
@@ -375,14 +377,14 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     }
 
     // Client updates.
-    const updates = busy ? 200 : rng.skewed(3);
+    const updates = busy ? big(200) : rng.skewed(3);
     for (let u = 0; u < updates; u += 1) {
       const day = dayIn();
       addUpdate(caseId, local(day), caseContacts[caseContacts.length - 1], 'Client', rng.pick(['email', 'phone', 'email', 'letter']), rng.chance(0.1) ? longText(rng, 1000) : rng.pick(OBSERVATIONS), u === updates - 1 && status !== 'closed' ? isoDay(todayDay + rng.int(-5, 14)) : null, stamp(day));
     }
 
     // Dates on the calendar.
-    const events = busy ? 80 : rng.skewed(0.9);
+    const events = busy ? big(80) : rng.skewed(0.9);
     for (let e = 0; e < events; e += 1) {
       const day = dayIn() + rng.int(0, 30) * scale;
       addEvent(caseId, rng.pick(['Deposition', 'Hearing', 'Report due', 'Meet the client']), rng.pick(['event', 'court_date', 'deadline', 'reminder']), isoDay(day), rng.chance(0.6) ? '09:00' : null, null, rng.chance(0.4) ? address() : '', '', day < todayDay && rng.chance(0.7) ? local(day) : null, stamp(createdDay));
@@ -411,6 +413,8 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     ['backup_folder', 'Z:\\Backups'],
     ['first_start', 'finished'],
     ['check_updates_at_start', '0'],
+    // "What's new" has been seen for this version, as on a computer in use.
+    ['whatsnew_last_seen_version', appVersion],
   ]) {
     setSetting(key, value);
   }
@@ -500,7 +504,8 @@ async function main(args) {
   const db = await createAppDatabase(root, path);
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;');
   db.exec('BEGIN');
-  const facts = fillPractice(db, { cases, seed });
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const facts = fillPractice(db, { cases, seed, appVersion: version });
   db.exec('COMMIT');
   db.exec('PRAGMA journal_mode = DELETE;');
   db.exec('VACUUM');
