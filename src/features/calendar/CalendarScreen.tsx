@@ -4,7 +4,7 @@ import { loadCalendarEvents } from '../../app/registry';
 import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatTime, todayIso } from '../../lib/format';
-import { listCases } from '../../shared/cases';
+import { caseTitlesFor } from '../../shared/cases';
 import type { CalendarEvent } from '../../shared/feature';
 import { Badge, Button, Callout, Card, Checkbox, ConfirmDialog, PageHeader } from '../../ui';
 import { EventDialog } from './EventDialog';
@@ -104,17 +104,18 @@ export function CalendarScreen() {
       });
   }, [view.year, view.month, reload]);
 
+  // The names of the cases this month's dates belong to, and no others.
   useEffect(() => {
     let cancelled = false;
-    listCases()
-      .then((cases) => {
-        if (!cancelled) setCaseTitles(new Map(cases.map((c) => [c.id, c.title])));
+    caseTitlesFor(events.flatMap((event) => (event.caseId !== undefined ? [event.caseId] : [])))
+      .then((titles) => {
+        if (!cancelled) setCaseTitles(titles);
       })
       .catch((error: unknown) => console.error('Case names could not be loaded for the calendar.', error));
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [events]);
 
   useEffect(() => {
     if (!focusAfterMove.current) return;

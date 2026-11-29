@@ -1,6 +1,6 @@
 import { getDb } from '../../lib/db';
 import { nowLocalIso } from '../../lib/format';
-import type { CalendarEvent } from '../../shared/feature';
+import type { CalendarEvent, CalendarQueryOptions } from '../../shared/feature';
 import { eventProblems, hasProblems, canBeDone, OWN_EVENT_KINDS, type OwnEvent, type OwnEventInput } from './logic';
 
 const SELECT = `SELECT id, case_id AS caseId, title, kind, event_date AS eventDate, start_time AS startTime,
@@ -65,12 +65,22 @@ export async function setOwnEventDone(id: number, done: boolean): Promise<void> 
   if (result.rowsAffected === 0) throw new Error('This event no longer exists, or cannot be ticked done.');
 }
 
-/** The PI's own events dated from `from` to `to`, both inclusive. */
-export async function listOwnEventDates(from: string, to: string): Promise<CalendarEvent[]> {
+/**
+ * The PI's own events dated from `from` to `to`, both inclusive. With
+ * `openOnlyBefore`, events before that day are read only if they are a
+ * deadline or reminder not yet done (Today's overdue list), so years of past
+ * events are not read.
+ */
+export async function listOwnEventDates(from: string, to: string, options: CalendarQueryOptions = {}): Promise<CalendarEvent[]> {
   const db = await getDb();
+  const before = options.openOnlyBefore ?? null;
   const rows = await db.select<OwnEvent>(
-    `${SELECT} WHERE event_date >= $1 AND event_date <= $2 ORDER BY event_date, start_time, id`,
-    [from, to],
+    before === null
+      ? `${SELECT} WHERE event_date >= $1 AND event_date <= $2 ORDER BY event_date, start_time, id`
+      : `${SELECT} WHERE event_date >= $1 AND event_date <= $2
+           AND (event_date >= $3 OR (done_at IS NULL AND kind IN ('deadline', 'reminder')))
+         ORDER BY event_date, start_time, id`,
+    before === null ? [from, to] : [from, to, before],
   );
   return rows.map((row) => ({
     id: `calendar-${row.id}`,
@@ -104,7 +114,7 @@ export async function listCaseDueDates(from: string, to: string): Promise<Calend
 }
 
 /** Everything this feature puts on the calendar. */
-export async function listCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
-  const [own, due] = await Promise.all([listOwnEventDates(from, to), listCaseDueDates(from, to)]);
+export async function listCalendarEvents(from: string, to: string, options: CalendarQueryOptions = {}): Promise<CalendarEvent[]> {
+  const [own, due] = await Promise.all([listOwnEventDates(from, to, options), listCaseDueDates(from, to)]);
   return [...own, ...due];
 }
