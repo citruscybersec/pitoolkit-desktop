@@ -18,6 +18,7 @@
 //! slipped through is noticed and nothing is staged.
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -104,7 +105,10 @@ pub(crate) fn convert_live_with(
     fail(Step::Stage)
         .and_then(|()| stage_checked(data_dir, &copy, DATABASE_FILE))
         .map_err(|e| {
-            remove_own(&copy);
+            // Kept if the records file went meanwhile: it could be the only copy (see `export_checked`).
+            if live_has_records(&live) {
+                remove_own(&copy);
+            }
             format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were.")
         })?;
     info_for(&data_dir.join(STAGED_FILE), &facts, schema)
@@ -198,7 +202,15 @@ pub(crate) fn export_checked(
         Ok(facts)
     })();
     if outcome.is_err() {
-        remove_own(dest);
+        // A whole copy is kept if the original went meanwhile (a security
+        // program took the records file): it could be the only copy left.
+        // It is a working copy, which is kept while the records file is
+        // missing and removed at a start when it is back.
+        let original_gone = !fs::metadata(source).is_ok_and(|m| m.is_file() && m.len() > 0);
+        let copy_whole = fs::metadata(dest).is_ok_and(|m| m.len() > 0);
+        if !(original_gone && copy_whole) {
+            remove_own(dest);
+        }
     }
     outcome
 }
@@ -208,19 +220,20 @@ fn contents_now(path: &Path, key: Option<&RecordsKey>) -> std::result::Result<Co
     let text = key_for(path, key).map(RecordsKey::pragma_value);
     let path = path.to_path_buf();
     run_sqlite(async move {
-        let mut conn = open(&path, false, text.as_ref()).await.map_err(|e| e.to_string())?;
+        let mut conn = open(&path, text.as_ref()).await.map_err(|e| e.to_string())?;
         let contents = contents_of(&mut conn, "main").await;
         let _ = conn.close().await;
         contents
     })?
 }
 
-async fn open(path: &Path, create: bool, key: Option<&crate::key::KeyText>) -> std::result::Result<SqliteConnection, sqlx::Error> {
+/// Opens an existing database file: never one that is not there (SQLite's
+/// "create" flag is off), so a records file that goes in the moment between
+/// a check and this open is refused, never made anew, empty, in its place.
+async fn open(path: &Path, key: Option<&crate::key::KeyText>) -> std::result::Result<SqliteConnection, sqlx::Error> {
     let options = SqliteConnectOptions::new()
         .filename(path)
-        // Only so that ATTACH may make the new file: SQLite lets an attached
-        // database be created only on a connection allowed to create files.
-        .create_if_missing(create)
+        .create_if_missing(false)
         .foreign_keys(false)
         .disable_statement_logging();
     connect_keyed(options, key).await
@@ -237,7 +250,11 @@ async fn export(
     dest: &Path,
     dest_key: Option<&crate::key::KeyText>,
 ) -> std::result::Result<Contents, String> {
-    let mut conn = open(source, true, source_key).await.map_err(|e| e.to_string())?;
+    // The new file is made here, empty, as one of our own working copies, so
+    // that ATTACH can open it on a connection that may not create files: the
+    // original is then only ever opened, never made.
+    std::fs::OpenOptions::new().write(true).create_new(true).open(dest).map_err(|e| e.to_string())?;
+    let mut conn = open(source, source_key).await.map_err(|e| e.to_string())?;
     let result = async {
         let before = contents_of(&mut conn, "main").await?;
         sqlx::query("ATTACH DATABASE ?1 AS converted KEY ?2")

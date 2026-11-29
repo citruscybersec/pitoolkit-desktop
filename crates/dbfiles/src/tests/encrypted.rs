@@ -1225,3 +1225,53 @@ fn opening_existing_records_refuses_a_missing_or_empty_file_and_makes_nothing() 
         }
     }
 }
+
+/// The re-read after the fourth review: turning the password on or off
+/// checks that the records file is there, then opens it to copy it. If it
+/// goes in that moment, the copy must fail, never make a new, empty records
+/// file in its place.
+#[test]
+fn a_records_file_that_goes_before_it_is_copied_is_never_made_anew() {
+    let dir = TempFolder::new("export-never-makes");
+    let live = dir.join(DATABASE_FILE);
+    let copy = dir.join("pitoolkit-converting.db");
+    for to in [Some(key()), None] {
+        let from = if to.is_some() { None } else { Some(key()) };
+        let got = export_checked(&live, from.as_ref(), &copy, to.as_ref(), &app_schema(), &mut |_| Ok(()));
+        assert!(got.is_err());
+        assert!(!live.exists(), "a records file was made where the records were");
+        assert!(!copy.exists());
+    }
+}
+
+/// The same review: if the records file goes after it was copied but before
+/// the copy is finished, the whole copy is kept (a working copy, kept while
+/// the records file is missing): it could be the only copy left.
+#[test]
+fn a_whole_copy_is_kept_when_the_records_file_goes_while_it_is_checked() {
+    let dir = TempFolder::new("export-keeps-copy");
+    let away = TempFolder::new("export-keeps-copy-away");
+    let live = dir.join(DATABASE_FILE);
+    build_db(&live, &migration_files(), 99, 2);
+    let copy = dir.join("pitoolkit-converting.db");
+    let held = away.join("held.db");
+    let got = export_checked(&live, None, &copy, Some(&key()), &app_schema(), &mut |step| {
+        if step == Step::Compare {
+            // Windows may hold a file just closed for a moment.
+            for _ in 0..50 {
+                match fs::rename(&live, &held) {
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(100)),
+                    other => return other,
+                }
+            }
+            return fs::rename(&live, &held);
+        }
+        Ok(())
+    });
+    assert!(got.is_err());
+    assert!(!live.exists(), "nothing made in its place");
+    assert!(fs::metadata(&copy).unwrap().len() > 0, "the whole copy is kept");
+    // And it is kept at the next start too, while the records file is missing.
+    remove_working_copies(&dir.0);
+    assert!(copy.exists());
+}
