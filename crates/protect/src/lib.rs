@@ -601,6 +601,16 @@ fn remove_note(dir: &Path) {
     let _ = fs::remove_file(dir.join(SWITCH_NOTE));
 }
 
+/// A protected restore's note is used up once that restore is in place (its
+/// key file, encrypted records, nothing waiting): removed, so it can never
+/// later be taken to say whose key file is in place. The start-up screen
+/// reports the restore from its outcome.
+fn note_used_up(dir: &Path) {
+    if note_is(dir, Switched::RestoreProtected) && key_path(dir).exists() && not_plain(&live(dir)) && !dbfiles::restore_pending(dir) {
+        remove_note(dir);
+    }
+}
+
 /// The first `pitoolkit-key-set-aside-<stamp>.json` (then `-2`, `-3`) not taken.
 fn set_aside_key_name(dir: &Path, stamp: &str) -> PathBuf {
     let first = dir.join(format!("{SET_ASIDE_KEY_PREFIX}{stamp}.json"));
@@ -725,6 +735,9 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
             None => {}
         }
     }
+
+    // A stop just after a protected restore was put in place leaves its note.
+    note_used_up(dir);
 
     // A key file beside records that are not encrypted belongs to nothing
     // here. It is set aside, not deleted. Only beside records that are
@@ -1168,8 +1181,11 @@ pub(crate) fn open_with(dir: &Path, schema: &Schema, stamp: &str, key: &RecordsK
                 }
                 Some(RestoreOutcome::Applied { backup, kept_as, folder }) => {
                     // Onto unprotected records the key file is the backup's,
-                    // not the kept records' own.
-                    if !note_is(dir, Switched::RestoreProtected) {
+                    // not the kept records' own; and the note is used up
+                    // (the start-up screen reports the restore itself).
+                    if note_is(dir, Switched::RestoreProtected) {
+                        note_used_up(dir);
+                    } else {
                         keep_key_beside(dir, kept_as.as_deref());
                     }
                     Some(RestoreOutcome::Applied { backup, kept_as, folder })
@@ -1355,6 +1371,7 @@ pub fn finish_restore(dir: &Path, schema: &Schema, stamp: &str, key: Option<&Rec
     let outcome = dbfiles::apply_pending_restore(dir, schema, stamp, key);
     if let Some(RestoreOutcome::Applied { kept_as, .. }) = &outcome {
         keep_key_beside(dir, kept_as.as_deref());
+        note_used_up(dir);
     }
     outcome
 }

@@ -834,6 +834,7 @@ fn answers_have_the_shapes_the_screens_read() {
     assert_eq!(serde_json::to_value(Switched::OffUndone).unwrap(), serde_json::json!("off-undone"));
 }
 
+mod fifth;
 mod findings;
 mod fourth;
 mod rule;

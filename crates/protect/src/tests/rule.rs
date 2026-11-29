@@ -367,13 +367,13 @@ fn with_a_sign_of_a_password_and_no_records_every_entry_point_creates_nothing_an
 // The shell, one start at a time.
 
 /// What one start of the app came to, as the screens see it.
-struct Start {
+pub(super) struct Start {
     /// What `lock_state` tells the screens.
-    state: &'static str,
+    pub(super) state: &'static str,
     /// What `records_opened_by_shell` answers.
-    by_shell: Result<bool, String>,
+    pub(super) by_shell: Result<bool, String>,
     /// What a restore waiting at this start did.
-    restore: Option<RestoreOutcome>,
+    pub(super) restore: Option<RestoreOutcome>,
 }
 
 /// One start, as the shell runs it up to the screens' first ask for the
@@ -382,7 +382,7 @@ struct Start {
 /// and what the SQL plugin would do with the answer. Asserts that no records
 /// file is made beside a sign of a password: the only new `pitoolkit.db` is a
 /// restore put in place, or the SQL plugin's on an install with no sign.
-fn a_start(dir: &TempFolder, stamp: &str, password: Option<&str>) -> Start {
+pub(super) fn a_start(dir: &TempFolder, stamp: &str, password: Option<&str>) -> Start {
     let live = dir.join(DATABASE_FILE);
     let had_records = has_content(&live);
     let started = start(&dir.0, &schema(), stamp);
@@ -430,7 +430,7 @@ fn a_start(dir: &TempFolder, stamp: &str, password: Option<&str>) -> Start {
 }
 
 /// Opens the records as the shell does (with the key, or plain as they are), and closes them.
-fn open_pool(path: &Path, key: Option<&RecordsKey>) -> Result<(), String> {
+pub(super) fn open_pool(path: &Path, key: Option<&RecordsKey>) -> Result<(), String> {
     let (path, key) = (path.to_path_buf(), key.map(RecordsKey::duplicate));
     block(async move {
         let pool = match key {

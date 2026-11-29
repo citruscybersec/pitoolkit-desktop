@@ -1,0 +1,117 @@
+//! The fifth independent review's findings, each as the scenario that
+//! showed it. Every one of these failed before its fix.
+
+use super::rule::{a_start, open_pool};
+use super::third::{garble, other_protected_backup, plain_backup, take_away};
+use super::*;
+
+const BACKUP: &str = "pitoolkit-backup-2026-11-28-101500.db";
+const LATER: &str = "20261128-101600";
+
+/// Plain records with a protected backup from another PC waiting, stopped
+/// just after the restore moved the records aside (step 4), with a log in
+/// the way of both the restore and the way back.
+fn protected_backup_moved_aside_over_plain(label: &str) -> (TempFolder, String) {
+    let dir = TempFolder::new(label);
+    plain_records(&dir);
+    let (_from, out, other) = other_protected_backup(&format!("{label}-b"));
+    let (backup, _) = open_backup(&dir.0, &other, &schema(), BackupAnswer::Password(PASSWORD), false).unwrap();
+    stage_backup(&dir.0, &schema(), &backup, None).unwrap();
+    drop(out);
+    let kept = dbfiles::kept_name(&dir.0, STAMP);
+    fs::write(dir.join("pitoolkit-restore-moving.txt"), format!("{kept}\n")).unwrap();
+    fs::rename(dir.join(DATABASE_FILE), dir.join(&kept)).unwrap();
+    fs::write(with_suffix(&dir.join(DATABASE_FILE), "-wal"), vec![7u8; 5000]).unwrap();
+    (dir, kept)
+}
+
+/// The password at the start after `protected_backup_moved_aside_over_plain`:
+/// the restore cannot go on, the key is held, nothing is opened.
+fn unlocked_not_in_place(dir: &TempFolder) -> Session {
+    let started = start(&dir.0, &schema(), LATER);
+    let mut session = Session::new(RecordsLock::from_lock(started.lock));
+    let key = unlock(&dir.0, PASSWORD).unwrap();
+    let opened = open(&dir.0, &schema(), LATER, &key).unwrap();
+    assert!(matches!(session.after_open(&dir.0, key, &opened), Next::NotInPlace));
+    let _ = session.lock_state(&dir.0);
+    session
+}
+
+/// From the missing-records screen: a backup made with the records' own key
+/// is restored, and fails at the restart (a log is in the way). Then what
+/// that screen offers, and "Cancel the restore": the install's own key file
+/// is never set aside.
+fn same_key_restore_fails_then_cancel(dir: &TempFolder, out: &TempFolder) {
+    let (backup, _) = open_backup(&dir.0, &out.join(BACKUP), &schema(), BackupAnswer::Password(PASSWORD), true).unwrap();
+    stage_backup(&dir.0, &schema(), &backup, None).unwrap();
+    fs::write(with_suffix(&dir.join(DATABASE_FILE), "-wal"), vec![7u8; 5000]).unwrap();
+    assert_eq!(a_start(dir, "20261128-101800", Some(PASSWORD)).state, "missing");
+    let mut session = Session::new(RecordsLock::from_lock(lock_now(&dir.0)));
+    session.now_missing(&dir.0);
+    // Not "cancel it: PIToolkit then opens without a password": there is one.
+    assert!(!session.lock_state(&dir.0).restore_waiting, "{:?}", dir.names());
+    let _ = cancel_restore(&dir.0, "20261128-101900");
+    assert!(dir.join(KEY_FILE).exists(), "the install's own key file was set aside: {:?}", dir.names());
+    assert!(dir.has_prefix(SET_ASIDE_KEY_PREFIX).is_empty(), "{:?}", dir.names());
+    let _ = fs::remove_file(with_suffix(&dir.join(DATABASE_FILE), "-wal"));
+    let after = a_start(dir, "20261128-102000", None);
+    assert_eq!(after.state, "missing");
+    assert!(!dir.join(DATABASE_FILE).exists(), "no records file made where the protected records belong");
+}
+
+// ---------------------------------------------------------------------------
+// Finding 2: a protected restore's note outliving that restore.
+
+#[test]
+fn finding_2_a_protected_restore_finished_from_the_start_up_screen_leaves_no_note() {
+    let (dir, _kept) = protected_backup_moved_aside_over_plain("f5-2-finish");
+    let session = unlocked_not_in_place(&dir);
+    fs::remove_file(with_suffix(&dir.join(DATABASE_FILE), "-wal")).unwrap();
+    let key = session.key().unwrap();
+    assert!(matches!(finish_restore(&dir.0, &schema(), "20261128-101700", Some(&key)), Some(RestoreOutcome::Applied { .. })));
+    assert!(!dir.join(SWITCH_NOTE).exists(), "the note is used up once the restore is in place");
+
+    // Later, a security program holds the records file at a start.
+    let out = TempFolder::new("f5-2-finish-out");
+    back_up(&dir.0, &out.0, BACKUP, &schema(), Some(&key)).unwrap();
+    let away = TempFolder::new("f5-2-finish-away");
+    let _held = take_away(&dir, &away);
+    assert_eq!(a_start(&dir, "20261128-101710", Some(PASSWORD)).state, "missing");
+    same_key_restore_fails_then_cancel(&dir, &out);
+}
+
+#[test]
+fn finding_2_a_protected_restore_put_in_place_at_the_password_leaves_no_note() {
+    let dir = TempFolder::new("f5-2-open");
+    plain_records(&dir);
+    let (_from, _out, other) = other_protected_backup("f5-2-open-b");
+    let (backup, _) = open_backup(&dir.0, &other, &schema(), BackupAnswer::Password(PASSWORD), false).unwrap();
+    stage_backup(&dir.0, &schema(), &backup, None).unwrap();
+    assert!(matches!(start_up(&dir.0, &schema(), LATER), Lock::Locked { .. }));
+    let key = unlock(&dir.0, PASSWORD).unwrap();
+    let opened = open(&dir.0, &schema(), LATER, &key).unwrap();
+    assert!(matches!(opened.outcome, Some(RestoreOutcome::Applied { .. })));
+    assert!(!dir.join(SWITCH_NOTE).exists(), "the note is used up once the restore is in place");
+    // The screens still report the restore, from its outcome, and nothing else.
+    let mut session = Session::new(RecordsLock::from_lock(lock_now(&dir.0)));
+    session.opened(key);
+    assert_eq!(session.lock_state(&dir.0).just_switched, None);
+}
+
+#[test]
+fn finding_2_a_note_left_by_a_stop_just_after_its_restore_is_removed_at_the_next_start() {
+    // A protected backup restored onto plain records, put in place; the app
+    // stopped before its note was removed. The records are this install's now.
+    let (dir, key) = protected_folder("f5-2-stop");
+    write_note(&dir.0, Switched::RestoreProtected, None).unwrap();
+    let out = TempFolder::new("f5-2-stop-out");
+    back_up(&dir.0, &out.0, BACKUP, &schema(), Some(&key)).unwrap();
+    // The next start, closed at the password screen.
+    assert_eq!(a_start(&dir, STAMP, None).state, "locked");
+    assert!(!dir.join(SWITCH_NOTE).exists(), "{:?}", dir.names());
+    // The start after: a security program holds the records file.
+    let away = TempFolder::new("f5-2-stop-away");
+    let _held = take_away(&dir, &away);
+    assert_eq!(a_start(&dir, LATER, Some(PASSWORD)).state, "missing");
+    same_key_restore_fails_then_cancel(&dir, &out);
+}
