@@ -6,8 +6,9 @@
 //    good) or keep it for now;
 //  - protection was just turned off: say so;
 //  - the locked records were just set aside to start again: say where they are;
-//  - turning on, or restoring a protected backup, stopped part-way and was
-//    undone at this start: say so, and that the records are as they were.
+//  - turning on, turning off or restoring a protected backup did not happen
+//    (it stopped part-way and was undone, or its copy was gone at this
+//    start): say so, and what the records are now.
 // Shown once per start; nothing at all on any other start.
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -52,6 +53,12 @@ export function useLockNotice(recordsOpen: boolean): ReactNode {
       return status.state === 'off' ? (
         <Notice title={WORDS.after.onUndoneTitle} onContinue={finish}>
           <p>{WORDS.after.onUndoneLine}</p>
+        </Notice>
+      ) : null;
+    case 'off-undone':
+      return status.state === 'unlocked' ? (
+        <Notice title={WORDS.after.offUndoneTitle} onContinue={finish}>
+          <p>{WORDS.after.offUndoneLine}</p>
         </Notice>
       ) : null;
     case 'restore-undone':

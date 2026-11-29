@@ -379,7 +379,8 @@ function StopDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
         return;
       }
     } catch (error) {
-      setProblem(`Nothing was changed: your records are still protected. ${errorMessage(error)}`);
+      // The shell's message says what happened and what was changed, if anything.
+      setProblem(errorMessage(error));
       return;
     } finally {
       setBusy(false);

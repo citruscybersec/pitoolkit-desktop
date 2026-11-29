@@ -172,7 +172,8 @@ export function ProtectDialog({
         return;
       }
     } catch (error) {
-      setProblem(`${WORDS.protect.failed} ${errorMessage(error)}`);
+      // The shell's message says what happened and what was changed, if anything.
+      setProblem(errorMessage(error));
       return;
     } finally {
       setBusy(false);

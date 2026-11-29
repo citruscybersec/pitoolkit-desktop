@@ -34,21 +34,29 @@ export type LockStatus =
   /** The shell does not answer: this build has no password protection. */
   | { state: 'not-available' }
   | {
-      state: 'off' | 'locked' | 'unlocked';
+      /**
+       * `missing`: a password was set, but the records file is not where
+       * PIToolkit keeps it; nothing is opened. `damaged`: the password (or
+       * recovery key) was right, but the records file is damaged; nothing
+       * is opened, and a backup restored now keeps the password.
+       */
+      state: 'off' | 'locked' | 'unlocked' | 'missing' | 'damaged';
       /** The recovery key's ID, `F35F-A2ED-BC3B-8D60`, when protection is on. */
       keyId?: string;
       /** When protection is on. */
       keyFile?: KeyFileState;
+      /** While locked: what is locked is a protected backup waiting to be restored onto records that are not protected. */
+      restoreWaiting?: boolean;
       /**
        * At this start (the restart after the change): protection was turned
        * on or off, the locked records were set aside to start again, or a
-       * turn-on (or a protected restore) stopped part-way and was undone.
+       * turn-on, a turn-off or a protected restore did not happen.
        */
       justSwitched?: JustSwitched;
     };
 
-export type JustSwitched = 'on' | 'off' | 'started-again' | 'on-undone' | 'restore-undone';
-const JUST_SWITCHED: readonly string[] = ['on', 'off', 'started-again', 'on-undone', 'restore-undone'];
+export type JustSwitched = 'on' | 'off' | 'started-again' | 'on-undone' | 'restore-undone' | 'off-undone';
+const JUST_SWITCHED: readonly string[] = ['on', 'off', 'started-again', 'on-undone', 'restore-undone', 'off-undone'];
 
 /** The recovery key, as it is shown once and printed. */
 export interface RecoveryKey {
@@ -88,9 +96,13 @@ export async function lockState(): Promise<LockStatus> {
   return status;
 }
 
-/** Opens the records with the password. `wrong-password` also covers a damaged key file: no more is known. */
-export function unlock(password: string): Promise<LockResult<'wrong-password'>> {
-  return run('unlock', [password], ['wrong-password'], () =>
+/**
+ * Opens the records with the password. `wrong-password` also covers a damaged
+ * key file: no more is known. `records-damaged`: the password is right, but
+ * the records file is damaged; nothing was opened or changed.
+ */
+export function unlock(password: string): Promise<LockResult<'wrong-password' | 'records-damaged'>> {
+  return run('unlock', [password], ['wrong-password', 'records-damaged'], () =>
     insideApp ? invoke('unlock_records', { password }) : preview.unlock(password),
   );
 }
@@ -103,12 +115,21 @@ export function unlock(password: string): Promise<LockResult<'wrong-password'>> 
 export function unlockWithRecoveryKey(
   recoveryKey: string,
   newPassword: string,
-): Promise<LockResult<'not-a-recovery-key' | 'not-for-these-records' | 'password-too-short'>> {
-  return run('unlockWithRecoveryKey', [recoveryKey, newPassword], ['not-a-recovery-key', 'not-for-these-records', 'password-too-short'], () =>
+): Promise<LockResult<'not-a-recovery-key' | 'not-for-these-records' | 'password-too-short' | 'records-damaged'>> {
+  return run(
+    'unlockWithRecoveryKey',
+    [recoveryKey, newPassword],
+    ['not-a-recovery-key', 'not-for-these-records', 'password-too-short', 'records-damaged'],
+    () =>
     insideApp
       ? invoke('unlock_with_recovery_key', { recoveryKey, newPassword })
       : preview.unlockWithRecoveryKey(recoveryKey, newPassword),
   );
+}
+
+/** Tries the start-up again, by restarting: PIToolkit looks for the records afresh. */
+export async function tryAgainByRestarting(): Promise<void> {
+  await restartToSwitch();
 }
 
 /** Makes the recovery key for a new password. Nothing on disk changes yet. */
@@ -274,7 +295,7 @@ export async function backupNeedsKey(path: string): Promise<BackupNeeds> {
     if (needs === 'key' && typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile)) {
       return { needs: 'key', keyFile: keyFile as KeyFileState };
     }
-    throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+    throw new Error('PIToolkit gave an answer this screen does not understand. Close PIToolkit and open it again.');
   } catch (error) {
     throw failure('backupNeedsKey', error, []);
   }
@@ -313,7 +334,7 @@ export async function openProtectedBackup(
   if (!result.ok) return result;
   const info = (reply as { info?: unknown }).info;
   if (typeof info !== 'object' || info === null || typeof (info as { path?: unknown }).path !== 'string') {
-    throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+    throw new Error('PIToolkit gave an answer this screen does not understand. Close PIToolkit and open it again.');
   }
   return { ok: true, info: info as DatabaseInfo };
 }
@@ -428,13 +449,16 @@ const KEY_ID = /^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/;
 /** The shell's answer to `lock_state`. Anything else is thrown, and so read as not available. */
 export function readStatus(answer: unknown): LockStatus {
   if (typeof answer !== 'object' || answer === null) throw new Error('unreadable');
-  const { state, keyId, keyFile, justSwitched } = answer as Record<string, unknown>;
-  if (state !== 'off' && state !== 'locked' && state !== 'unlocked') throw new Error('unreadable');
+  const { state, keyId, keyFile, justSwitched, restoreWaiting } = answer as Record<string, unknown>;
+  if (state !== 'off' && state !== 'locked' && state !== 'unlocked' && state !== 'missing' && state !== 'damaged') {
+    throw new Error('unreadable');
+  }
   return {
     state,
     keyId: typeof keyId === 'string' && KEY_ID.test(keyId) ? keyId : undefined,
     keyFile: typeof keyFile === 'string' && KEY_FILE_STATES.includes(keyFile) ? (keyFile as KeyFileState) : state === 'off' ? undefined : 'ok',
     justSwitched: typeof justSwitched === 'string' && JUST_SWITCHED.includes(justSwitched) ? (justSwitched as JustSwitched) : undefined,
+    restoreWaiting: restoreWaiting === true ? true : undefined,
   };
 }
 
@@ -446,7 +470,7 @@ function readResult<Problem extends string>(answer: unknown, problems: readonly 
       return { ok: false, problem: problem as Problem };
     }
   }
-  throw new Error('PIToolkit gave an answer this screen does not understand. Nothing was changed. Close PIToolkit and open it again.');
+  throw new Error('PIToolkit gave an answer this screen does not understand. Close PIToolkit and open it again.');
 }
 
 function readKey(key: unknown): RecoveryKey {
@@ -480,9 +504,10 @@ async function run<Problem extends string>(
   }
   const result = readResult(answer, problems);
   log.info('Password step', { operation, outcome: result.ok ? 'ok' : result.problem });
-  if (result.ok && !['finishProtecting', 'stopProtecting', 'startAgain'].includes(operation)) {
-    // The status changed (unlocked); read it again for the screens.
-    void lockState();
+  const damaged = !result.ok && result.problem === 'records-damaged';
+  if ((result.ok && !['finishProtecting', 'stopProtecting', 'startAgain'].includes(operation)) || damaged) {
+    // The status changed (unlocked, or found damaged); read it again for the screens.
+    await lockState();
   }
   return result;
 }
@@ -494,7 +519,7 @@ async function run<Problem extends string>(
 function failure(operation: string, error: unknown, secrets: string[]): Error {
   let message = errorMessage(error);
   if (secrets.some((secret) => secret.length >= 4 && message.includes(secret))) {
-    message = 'Something went wrong. Nothing was changed. Close PIToolkit and open it again.';
+    message = 'Something went wrong. Close PIToolkit and open it again.';
   }
   log.warn('Password step failed', { operation });
   return new Error(message);
@@ -522,9 +547,16 @@ export const PREVIEW_LOCK_SIMULATIONS = [
   'restore-protected',
   /** The same, with its key file missing: only its recovery key (1234 typed 16 times) opens it. */
   'restore-protected-no-key-file',
-  /** The one-time notices after a turn-on, or a protected restore, that stopped part-way and was undone. */
+  /** The one-time notices after a turn-on, a protected restore or a turn-off that did not happen. */
   'on-undone',
   'restore-undone',
+  'off-undone',
+  /** A password was set, but the records file is not where PIToolkit keeps it. */
+  'locked-missing',
+  /** The password (preview-password) is right, but the records file is damaged. */
+  'locked-damaged',
+  /** A protected backup waits to be restored onto records that are not protected; its password is asked first. */
+  'locked-restore-waiting',
 ] as const;
 export type PreviewLockSimulation = (typeof PREVIEW_LOCK_SIMULATIONS)[number];
 
@@ -547,6 +579,8 @@ interface PreviewMemory {
   keyFile: KeyFileState;
   justSwitched: JustSwitched | undefined;
   keptCopy: boolean;
+  /** `missing` or `damaged`, as the shell would find them. */
+  found: 'missing' | 'damaged' | null;
   /** Made by `startProtecting`, waiting for `finishProtecting`. */
   pending: { password: string; key: RecoveryKey } | null;
   /** What the next restart puts in place. */
@@ -607,11 +641,15 @@ const preview = (() => {
       keyFile: 'ok',
       justSwitched: undefined,
       keptCopy: false,
+      found: null,
       pending: null,
       atRestart: null,
     };
     if (asked === 'on-undone' || asked === 'restore-undone') return { ...base, justSwitched: asked };
     if (asked === null || asked === 'protect-fails' || asked.startsWith('restore-protected')) return base;
+    if (asked === 'off-undone') {
+      return { ...base, on: true, unlocked: false, password: PREVIEW_PASSWORD, justSwitched: 'off-undone', key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' } };
+    }
     // A protected install in preview also keeps one plain copy from before its password, as a restore would leave it.
     addPreviewKeptDatabase(`pitoolkit-before-restore-${PREVIEW_COPY_STAMP}.db`, 'beforeRestore');
     return {
@@ -621,6 +659,7 @@ const preview = (() => {
       key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' },
       keyFile:
         asked === 'locked-no-key-file' ? 'missing' : asked === 'locked-key-file-damaged' ? 'damaged' : asked === 'locked-newer' ? 'newer' : 'ok',
+      found: asked === 'locked-missing' ? 'missing' : asked === 'locked-damaged' ? 'damaged' : null,
     };
   }
 
@@ -639,11 +678,14 @@ const preview = (() => {
     state(): LockStatus {
       const m = mem();
       if (!m.on) return { state: 'off', justSwitched: m.justSwitched };
+      if (m.found === 'missing') return { state: 'missing', keyId: m.key?.keyId, keyFile: m.keyFile };
+      if (m.found === 'damaged' && m.unlocked) return { state: 'damaged', keyId: m.key?.keyId, keyFile: 'ok' };
       return {
         state: m.unlocked ? 'unlocked' : 'locked',
         keyId: m.key?.keyId,
         keyFile: m.keyFile,
         justSwitched: m.unlocked ? m.justSwitched : undefined,
+        restoreWaiting: !m.unlocked && previewLockSimulation() === 'locked-restore-waiting' ? true : undefined,
       };
     },
     async unlock(password: string) {
@@ -652,6 +694,7 @@ const preview = (() => {
       requireOn(m);
       if (m.keyFile !== 'ok' || password !== m.password) return refuse('wrong-password');
       m.unlocked = true;
+      if (m.found === 'damaged') return refuse('records-damaged');
       return ok;
     },
     async unlockWithRecoveryKey(recoveryKey: string, newPassword: string) {
@@ -669,6 +712,7 @@ const preview = (() => {
       m.password = newPassword;
       m.keyFile = 'ok';
       m.unlocked = true;
+      if (m.found === 'damaged') return refuse('records-damaged');
       return ok;
     },
     async startProtecting(password: string) {
@@ -686,7 +730,7 @@ const preview = (() => {
       if (lastTwoGroups !== m.pending.key.groups.slice(14).join('')) return refuse('groups-do-not-match');
       if (previewLockSimulation() === 'protect-fails') {
         throw new Error(
-          'Simulated: the protected copy did not match the records. Try again, or close PIToolkit and open it again first.',
+          'Your records could not be protected (simulated: the protected copy did not match the records). Nothing was changed: they are as they were.',
         );
       }
       m.atRestart = { switchTo: 'on', password: m.pending.password, key: m.pending.key };
@@ -756,7 +800,7 @@ const preview = (() => {
       await wait(PREVIEW_PROTECT_MS);
       const m = mem();
       requireOn(m);
-      if (m.unlocked) throw new Error('Your records are open. Nothing was changed.');
+      if (m.unlocked && m.found !== 'damaged') throw new Error('Your records are open. Nothing was changed.');
       m.atRestart = { switchTo: 'started-again' };
       return ok;
     },
@@ -766,6 +810,7 @@ const preview = (() => {
       m.atRestart = null;
       m.pending = null;
       m.justSwitched = undefined;
+      if (next !== null) m.found = null;
       if (next?.switchTo === 'on') {
         Object.assign(m, { on: true, password: next.password, key: next.key, keyFile: 'ok', keptCopy: true, justSwitched: 'on' });
       } else if (next?.switchTo === 'off') {

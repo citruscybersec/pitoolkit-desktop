@@ -25,7 +25,7 @@ import {
 } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { LAST_BACKUP_AT, setSetting } from '../../lib/settings';
-import { BrandMark, Button, Callout, Card } from '../../ui';
+import { BrandMark, Button, Callout, Card, More } from '../../ui';
 import { LOCK_WORDS, RecoverDamagedRecords, useKnownLockStatus } from '../lock';
 import { GateSupportFile } from './GateSupportFile';
 import { RestoreFromBackup } from './RestoreControls';
@@ -178,9 +178,12 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
           <RestoreFromBackup />
           {lock !== null && lock.state === 'off' && (
             <p className="hint">
-              <button type="button" className="link" onClick={() => setRecovering(true)}>
-                {LOCK_WORDS.damaged.link}
-              </button>
+              <More label={LOCK_WORDS.damaged.otherWays}>
+                {LOCK_WORDS.damaged.otherWaysLine}{' '}
+                <button type="button" className="link" onClick={() => setRecovering(true)}>
+                  {LOCK_WORDS.damaged.link}
+                </button>
+              </More>
             </p>
           )}
         </GateScreen>

@@ -13,7 +13,7 @@
 import type { FeatureModule } from '../../shared/feature';
 import './lock.css';
 
-export { LockGate, RecoverDamagedRecords } from './LockGate';
+export { LockGate, RecoverDamagedRecords, type GateExtras } from './LockGate';
 export { ProtectedBackupDialog, protectedRestoreLine, type OpenedBackup } from './ProtectedBackup';
 export { useLockNotice } from './Notice';
 export { BackupProtectedLine, PasswordSection } from './PasswordSection';

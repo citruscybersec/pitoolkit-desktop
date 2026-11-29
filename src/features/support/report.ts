@@ -193,6 +193,8 @@ export async function gatherSupportFacts(now: Date = new Date()): Promise<Suppor
 function startupWords(report: StartupReport, lock: LockStatus): string {
   const { status } = report;
   if (lock.state === 'locked') return 'protected by a password, not opened yet';
+  if (lock.state === 'missing') return 'protected by a password, but the records file is not in its place';
+  if (lock.state === 'damaged') return 'protected by a password, the password was right, but the records file is damaged';
   let words: string;
   switch (status.state) {
     case 'fresh':
@@ -216,6 +218,8 @@ function startupWords(report: StartupReport, lock: LockStatus): string {
   }
   if (report.restore) words += report.restore.outcome === 'applied' ? '; a restore was applied at this start' : '; a waiting restore failed at this start';
   if (report.restorePending) words += '; a restore is still waiting';
+  const left = report.workingCopiesLeft ?? 0;
+  if (left > 0) words += `; ${left} working ${left === 1 ? 'copy' : 'copies'} left by a stop could not be removed yet`;
   return words;
 }
 
@@ -224,11 +228,13 @@ const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 /** The password's state in fixed words: never a key, an ID or anything typed. */
 export function passwordWords(lock: LockStatus): string[] {
   if (lock.state === 'not-available') return ['protected: not available in this build'];
-  const on = lock.state === 'locked' || lock.state === 'unlocked';
+  const on = lock.state !== 'off';
   const lines = [`protected: ${yesNo(on)}`];
   if (on) {
     lines.push(`key file: ${lock.keyFile ?? 'ok'}`);
     lines.push(`opened: ${yesNo(lock.state === 'unlocked')}`);
+    if (lock.state === 'missing') lines.push('records file: not in its place');
+    if (lock.state === 'damaged') lines.push('records file: damaged');
   }
   return lines;
 }

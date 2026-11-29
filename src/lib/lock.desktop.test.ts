@@ -106,7 +106,8 @@ describe('the other calls', () => {
     shell.invoke.mockRejectedValueOnce('Could not open with "river stone lamp"');
     const error = (await lock.unlock('river stone lamp').catch((e: unknown) => e)) as Error;
     expect(error.message).not.toContain('river stone lamp');
-    expect(error.message).toContain('Nothing was changed');
+    // Nothing is said about what changed: the shell's own words were replaced, so it is not known.
+    expect(error.message).toBe('Something went wrong. Close PIToolkit and open it again.');
     shell.invoke.mockRejectedValueOnce('The disk is full.');
     await expect(lock.changePassword('old password', 'a new password')).rejects.toThrow('The disk is full.');
     expect(sessionLogLines().join('\n')).not.toMatch(/river stone lamp|old password|a new password/);

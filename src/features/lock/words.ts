@@ -5,9 +5,9 @@
 
 export const WORDS = {
   what: {
-    line: 'It protects your records and backups on this PC, not the files in case folders.',
+    line: 'It protects your records on this PC and the backups made while it is on, not the files in case folders.',
     more:
-      'Protected: the records PIToolkit keeps on this PC, and its backups. Not protected: the files in case folders, the Word documents PIToolkit makes and the spreadsheets it exports. It does not help while PIToolkit is open and someone else uses the PC. This is also called encryption.',
+      'Protected: the records PIToolkit keeps on this PC, and the backups made while the password is on. Not protected: backups made before you set it, the files in case folders, the Word documents PIToolkit makes and the spreadsheets it exports. It does not help while PIToolkit is open and someone else uses the PC. This is also called encryption.',
   },
   lostBoth:
     'If you lose both the password and the recovery key, nobody can open your records, not even the people who make PIToolkit.',
@@ -19,6 +19,30 @@ export const WORDS = {
     checking: 'Checking…',
     wrong: 'That password did not open your records.',
     forgot: 'Forgot your password?',
+    restoreWaiting: 'A protected backup is waiting to be restored. Type the password it was made with.',
+    cancelRestoreLine: 'Chose the wrong backup, or do not know its password?',
+    cancelRestore: 'Cancel the restore',
+    cancellingRestore: 'Cancelling…',
+  },
+  missing: {
+    title: 'PIToolkit cannot find your records',
+    line: 'Your protected records are not where PIToolkit keeps them. Nothing has been changed.',
+    check:
+      'An antivirus or other security program may have moved the file. Check it, put the file back, then choose Try again.',
+    checkMore:
+      'The records file is pitoolkit.db, in PIToolkit’s own folder on this PC. Your password and its key file are kept as they are, so the password opens the records again once the file is back.',
+    tryAgain: 'Try again',
+    trying: 'Restarting…',
+    notRestarted: 'PIToolkit did not restart. Close it and open it again.',
+    restoreLine: 'Or restore a backup in their place.',
+    goneLine: 'Records gone for good, and no backup?',
+  },
+  damagedRecords: {
+    title: 'Your records file is damaged',
+    line: 'Your password is right, but PIToolkit cannot read your records file, so it has not opened or changed it.',
+    restoreLine: 'Restore a backup to carry on. Your password stays as it is.',
+    restoreMore:
+      'PIToolkit keeps the damaged file under a new name beside the restored records, and never deletes it. If no backup will do, save a support file for whoever helps you with PIToolkit.',
   },
   recover: {
     title: 'Use your recovery key',
@@ -45,10 +69,13 @@ export const WORDS = {
   startAgain: {
     title: 'Start again with no records?',
     kept: 'Your locked records are not deleted. They are set aside on this PC: if the recovery sheet turns up, restore them from Settings.',
+    keptOwn:
+      'Your own records, which are not protected, are not deleted. They are set aside on this PC, and the backup waiting to be restored is not restored. You can restore your records from Settings.',
+    keptMissing:
+      'Your records file is not here, so only its key file is set aside. If the file turns up, your recovery key opens it.',
     restart: 'PIToolkit restarts with no records and no password.',
     backup: 'A backup made before you set the password can be restored afterwards from Settings.',
     confirm: 'Set the locked records aside and start again',
-    failed: 'Nothing was changed.',
     notRestarted: 'Your locked records were set aside. Close PIToolkit and open it again to start with no records.',
   },
   newer: {
@@ -84,7 +111,6 @@ export const WORDS = {
     notMatching: 'Those are not the last two groups. Look at the key again.',
     finish: 'Protect my records and restart',
     finishing: 'Protecting your records…',
-    failed: 'Your records could not be protected. Nothing was changed: they are as they were.',
     restarting: 'Restarting…',
     notRestartedTitle: 'PIToolkit did not restart',
     notRestarted:
@@ -104,7 +130,9 @@ export const WORDS = {
   },
 
   damaged: {
-    link: 'Were these records protected by a password? Use your recovery key.',
+    otherWays: 'More ways to open them',
+    otherWaysLine: 'If these records were protected by a password, your recovery key may open them.',
+    link: 'Use a recovery key',
     title: 'Use your recovery key',
     line: 'If these records were protected by a password and its key file has gone, your recovery key opens them.',
     notForThese: 'That recovery key does not open these records.',
@@ -119,7 +147,8 @@ export const WORDS = {
     useKey: 'Use its recovery key instead',
     usePassword: 'Use its password instead',
     keyLine: 'Type the 16 groups from the backup’s recovery sheet.',
-    keyFileMissing: 'Its key file is not beside it, so its recovery key is needed.',
+    unreadableTitle: 'This file cannot be read as it is',
+    keyFileMissing: 'It is not a PIToolkit backup that can be read as it is. If it was made with a password, its recovery key opens it.',
     keyFileDamaged: 'Its key file is damaged, so its recovery key is needed.',
     keyFileNewer: 'Its key file was made by a newer version of PIToolkit, so its recovery key is needed.',
     keyFileMore:
@@ -152,9 +181,11 @@ export const WORDS = {
     setAsideTitle: 'Your locked records were set aside',
     setAsideLine: 'They are listed under Kept before a restore in Settings.',
     onUndoneTitle: 'Your records were not protected',
-    onUndoneLine: 'PIToolkit stopped before the password was set, so your records are as they were, without a password. You can set it again in Settings.',
+    onUndoneLine: 'The password could not be set, so your records are as they were, without a password. You can set it again in Settings.',
     restoreUndoneTitle: 'The backup was not restored',
-    restoreUndoneLine: 'PIToolkit stopped before the restore was ready, so your records are as they were. You can restore the backup again from Settings.',
+    restoreUndoneLine: 'The restore could not be finished, so your records are as they were. You can restore the backup again from Settings.',
+    offUndoneTitle: 'The password was not turned off',
+    offUndoneLine: 'The change could not be finished, so your records are still protected by your password. You can turn it off again in Settings.',
   },
   deleteCopy: {
     title: 'Delete the unprotected copy?',
@@ -179,9 +210,9 @@ export const WORDS = {
     othersMore:
       'They are copies kept by a restore, or records set aside to start again, from before the password or while it was off. PIToolkit never deletes them. Delete them in File Explorer once you are sure you no longer need them.',
     openFolder: 'Open folder',
-    backupLine: 'Backups are protected by your password too.',
+    backupLine: 'Backups made while the password is on are protected by it too. Earlier backups are not.',
     backupMore:
-      'A small key file is saved beside each backup. With it, your password opens the backup on another PC. Without it, your recovery key does.',
+      'A small key file is saved beside each protected backup. With it, your password opens the backup on another PC. Without it, your recovery key does. Backups made before you set the password are not protected: delete them, or keep them somewhere safe.',
   },
   change: {
     title: 'Change password',

@@ -2,7 +2,10 @@
 // `lock.ts` invokes is registered in the shell's handler list, and every
 // password command the shell defines in `records.rs` and registers is one
 // `lock.ts` invokes. A name changed on one side only fails here, which the
-// mocked `invoke` in the other tests could not catch.
+// mocked `invoke` in the other tests could not catch. The arguments each call
+// sends are compared with the ones the shell's command takes, by name, and
+// the names read from each answer with the shell's (in `records.rs`'s own
+// tests, which serialise the answers).
 
 import { describe, expect, it } from 'vitest';
 
@@ -36,6 +39,64 @@ function definedInRecords(source: string): Set<string> {
   return new Set([...source.matchAll(/#\[tauri::command[^\]]*\]\s*pub (?:async )?fn ([a-z_]+)\(/g)].map((m) => m[1]));
 }
 
+/** The text between the bracket at `start` and its match, exclusive. */
+function bracketed(text: string, start: number, open: string, close: string): string {
+  let depth = 0;
+  for (let i = start; i < text.length; i += 1) {
+    if (text[i] === open) depth += 1;
+    else if (text[i] === close) {
+      depth -= 1;
+      if (depth === 0) return text.slice(start + 1, i);
+    }
+  }
+  throw new Error(`no closing ${close}`);
+}
+
+/** The names at the top level of `a, b: x(c, d), e`. */
+function namesIn(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let part = '';
+  for (const c of list) {
+    if ('({[<'.includes(c)) depth += 1;
+    else if (')}]>'.includes(c)) depth -= 1;
+    else if (c === ',' && depth === 0) {
+      parts.push(part);
+      part = '';
+      continue;
+    }
+    part += c;
+  }
+  parts.push(part);
+  return parts
+    .map((p) => p.split(':')[0].trim().replace(/^mut /, '').trim())
+    .filter((p) => p !== '')
+    .sort();
+}
+
+/** For each command lock.ts invokes, the names of the arguments it sends. */
+function sentArguments(source: string): Map<string, string[]> {
+  const sent = new Map<string, string[]>();
+  for (const match of source.matchAll(/\binvoke(?:<[^>]*>)?\(\s*'([a-z_]+)'\s*(,)?/g)) {
+    const at = (match.index ?? 0) + match[0].length;
+    sent.set(match[1], match[2] ? namesIn(bracketed(source, source.indexOf('{', at), '{', '}')) : []);
+  }
+  return sent;
+}
+
+const camel = (snake: string) => snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+
+/** The arguments a shell command takes, as the screens name them, without `app`. */
+function takenArguments(source: string, name: string): string[] | null {
+  const at = source.search(new RegExp(`pub (?:async )?fn ${name}\\(`));
+  if (at < 0) return null;
+  const open = source.indexOf('(', at);
+  return namesIn(bracketed(source, open, '(', ')'))
+    .filter((arg) => arg !== 'app')
+    .map(camel)
+    .sort();
+}
+
 describe('the password contract', () => {
   it('reads both files', () => {
     expect(invoked(lockTs).size).toBeGreaterThan(10);
@@ -57,6 +118,20 @@ describe('the password contract', () => {
     // And none is defined in records.rs without being registered.
     const unregistered = [...definedInRecords(recordsRs)].filter((name) => !shell.has(name));
     expect(unregistered).toEqual([]);
+  });
+
+  it('every call sends the very arguments the shell’s command takes', () => {
+    const sent = sentArguments(lockTs);
+    expect(sent.size).toBeGreaterThanOrEqual(18);
+    for (const [name, args] of sent) {
+      expect({ name, args: takenArguments(recordsRs, name) ?? takenArguments(libRs, name) }).toEqual({ name, args });
+    }
+  });
+
+  it('would notice a renamed argument', () => {
+    const renamed = lockTs.replace("invoke('unlock_records', { password })", "invoke('unlock_records', { thePassword: password })");
+    expect(sentArguments(renamed).get('unlock_records')).toEqual(['thePassword']);
+    expect(takenArguments(recordsRs, 'unlock_records')).toEqual(['password']);
   });
 
   it('would notice a renamed command', () => {

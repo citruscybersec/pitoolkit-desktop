@@ -3187,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "pitoolkit-desktop"
-version = "0.4.0-test.4"
+version = "0.4.0-test.5"
 dependencies = [
  "casefiles",
  "dbfiles",

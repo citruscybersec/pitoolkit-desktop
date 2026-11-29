@@ -337,6 +337,12 @@ export interface StartupReport {
   restorePending: boolean;
   /** A restore that stopped part-way, or `null`. */
   unfinished: UnfinishedRestore | null;
+  /**
+   * Working copies a stop part-way left in the data folder that are still
+   * there (they could not be removed at this start, or the records file is
+   * missing). A count only. Missing from older shells and from preview.
+   */
+  workingCopiesLeft?: number;
   /** The folder the database is kept in. */
   folder: string;
 }

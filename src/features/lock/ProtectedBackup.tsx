@@ -19,6 +19,15 @@ import { newPasswordErrors } from './ProtectDialog';
 import { readRecoveryKey } from './recoveryKey';
 import { WORDS } from './words';
 
+/**
+ * The install keeps its own password when a protected backup is restored:
+ * its records are open, or the password was right but they are damaged,
+ * or they are protected and not in their place.
+ */
+function keepsOwnPassword(status: LockStatus | null): boolean {
+  return status?.state === 'unlocked' || status?.state === 'damaged' || status?.state === 'missing';
+}
+
 /** A protected backup, opened and checked: what it holds, and how it was opened. */
 export interface OpenedBackup {
   info: DatabaseInfo;
@@ -30,7 +39,7 @@ export interface OpenedBackup {
  * install ends up with.
  */
 export function protectedRestoreLine(opened: OpenedBackup, status: LockStatus | null): string {
-  if (status?.state === 'unlocked') return WORDS.backup.keepsYours;
+  if (keepsOwnPassword(status)) return WORDS.backup.keepsYours;
   return opened.route === 'password' ? WORDS.backup.becomesProtected : WORDS.backup.becomesProtectedNew;
 }
 
@@ -60,7 +69,7 @@ export function ProtectedBackupDialog({
   const passwordRef = useRef<HTMLInputElement>(null);
   const keyRef = useRef<HTMLTextAreaElement>(null);
   // Onto protected records the install keeps its own password: none is chosen here.
-  const needsNewPassword = status?.state !== 'unlocked';
+  const needsNewPassword = !keepsOwnPassword(status);
 
   const clear = () => {
     setPassword('');
@@ -158,7 +167,7 @@ export function ProtectedBackupDialog({
     <Dialog
       open={ask !== null}
       onClose={close}
-      title={WORDS.backup.title}
+      title={ask?.keyFile === 'missing' ? WORDS.backup.unreadableTitle : WORDS.backup.title}
       footer={
         <>
           <Button variant="primary" type="submit" form="lock-backup-form" busy={busy} busyLabel={WORDS.backup.checking}>

@@ -214,7 +214,7 @@ describe('preview simulations', () => {
   it('?simulate=protect-fails fails at the last step, leaving the records as they were', async () => {
     simulate('protect-fails');
     const started = await startProtecting('river stone lamp');
-    await expect(finishProtecting(started.key!.groups.slice(14).join(''))).rejects.toThrow('Simulated');
+    await expect(finishProtecting(started.key!.groups.slice(14).join(''))).rejects.toThrow('simulated');
     await restartToSwitch();
     expect((await lockState()).state).toBe('off');
   });

@@ -456,7 +456,7 @@ describe('turning protection on and off from Settings', () => {
     // Settings: protected, the key ID, the kept copy, and Backup's line.
     expect(text()).toContain('Protected');
     expect(text()).toContain('An unprotected copy of your records from before is still on this PC.');
-    expect(text()).toContain('Backups are protected by your password too.');
+    expect(text()).toContain('Backups made while the password is on are protected by it too. Earlier backups are not.');
 
     // Change the password: the wrong current one is refused.
     await press('Change password…');
@@ -541,7 +541,7 @@ describe('turning protection on and off from Settings', () => {
     expect(valueOf('Password')).toBe('');
   });
 
-  it('when protecting fails, says nothing was changed and keeps the PI where they were', async () => {
+  it('when protecting fails, shows the shell’s message on its own and keeps the PI where they were', async () => {
     await open('?simulate=protect-fails', '#/settings');
     await press('Set a password…');
     await type('Password', 'river stone lamp');
@@ -551,7 +551,11 @@ describe('turning protection on and off from Settings', () => {
     await press('Next');
     await type('Last two groups', groups.slice(14).join(''));
     await press('Protect my records and restart');
-    expect(text()).toContain('Your records could not be protected. Nothing was changed: they are as they were.');
+    expect(text()).toContain(
+      'Your records could not be protected (simulated: the protected copy did not match the records). Nothing was changed: they are as they were.',
+    );
+    // No words of the screen's own in front of it.
+    expect(text().match(/Nothing was changed/g)).toHaveLength(1);
     expect(heading()).toBe('Check the recovery key');
     expect(showsShell()).toBe(true);
   });
@@ -603,10 +607,10 @@ describe('deleting the unprotected copy too early', () => {
 });
 
 describe('restoring a protected backup', () => {
-  async function chooseTheBackup(simulate: string) {
+  async function chooseTheBackup(simulate: string, title = 'This backup is protected') {
     await open(`?simulate=${simulate}`, '#/settings');
     await press('Restore from a backup…');
-    expect(heading()).toBe('This backup is protected');
+    expect(heading()).toBe(title);
   }
 
   it('asks for the password it was made with, refuses a wrong one, and says the records will be protected by it', async () => {
@@ -648,11 +652,13 @@ describe('restoring a protected backup', () => {
   });
 
   it('goes straight to the recovery key when the key file is not beside the backup', async () => {
-    await chooseTheBackup('restore-protected-no-key-file');
-    expect(text()).toContain('Its key file is not beside it, so its recovery key is needed.');
+    // Without a key file, all that is known is that it cannot be read as it is: never "is protected".
+    await chooseTheBackup('restore-protected-no-key-file', 'This file cannot be read as it is');
+    expect(text()).toContain('It is not a PIToolkit backup that can be read as it is. If it was made with a password, its recovery key opens it.');
+    expect(text()).not.toContain('is protected');
     expect(findByText(container, 'button', 'Use its password instead')).toBeUndefined();
     await press('Cancel');
-    expect(heading()).not.toBe('This backup is protected');
+    expect(heading()).not.toBe('This file cannot be read as it is');
   });
 
   it('a backup that needs no key of its own is checked as before', async () => {
@@ -664,12 +670,88 @@ describe('restoring a protected backup', () => {
 
 describe('a change that stopped part-way and was undone', () => {
   it.each([
-    ['on-undone', 'Your records were not protected', 'PIToolkit stopped before the password was set, so your records are as they were, without a password.'],
-    ['restore-undone', 'The backup was not restored', 'PIToolkit stopped before the restore was ready, so your records are as they were.'],
+    ['on-undone', 'Your records were not protected', 'The password could not be set, so your records are as they were, without a password.'],
+    ['restore-undone', 'The backup was not restored', 'The restore could not be finished, so your records are as they were.'],
   ])('%s: says so once, then opens as usual', async (name, title, line) => {
     await open(`?simulate=${name}`);
     expect(heading()).toBe(title);
     expect(text()).toContain(line);
+    await press('Continue');
+    expect(showsShell()).toBe(true);
+  });
+});
+
+describe('the records file is not where PIToolkit keeps it', () => {
+  it('says so in plain words, opens nothing, and offers Try again, a restore and Start again', async () => {
+    await open('?simulate=locked-missing');
+    expect(heading()).toBe('PIToolkit cannot find your records');
+    expect(text()).toContain('Your protected records are not where PIToolkit keeps them. Nothing has been changed.');
+    expect(text()).toContain('An antivirus or other security program may have moved the file.');
+    expect(button('Try again')).toBeDefined();
+    expect(button('Restore from a backup…')).toBeDefined();
+    expect(button('Save a support file…')).toBeDefined();
+    expect(showsShell()).toBe(false);
+    expect(control.order).not.toContain('records');
+    await press('Start again with no records…');
+    expect(heading()).toBe('Start again with no records?');
+    expect(text()).toContain('Your records file is not here, so only its key file is set aside. If the file turns up, your recovery key opens it.');
+    expect(text()).not.toContain('Your locked records are not deleted');
+  });
+
+  it('Try again restarts and looks again', async () => {
+    await open('?simulate=locked-missing');
+    const before = lock.restartCount();
+    await press('Try again');
+    expect(lock.restartCount()).toBe(before + 1);
+  });
+});
+
+describe('the right password on a damaged records file', () => {
+  it('says the records file is damaged, never "Nothing was changed" in front of something else, and offers a restore', async () => {
+    await open('?simulate=locked-damaged');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(heading()).toBe('Your records file is damaged');
+    expect(text()).toContain('Your password is right, but PIToolkit cannot read your records file, so it has not opened or changed it.');
+    expect(text()).toContain('Restore a backup to carry on. Your password stays as it is.');
+    expect(text()).not.toContain('for other records');
+    expect(button('Restore from a backup…')).toBeDefined();
+    expect(showsShell()).toBe(false);
+    expect(control.order).not.toContain('records');
+  });
+
+  it('says the same after the right recovery key', async () => {
+    await open('?simulate=locked-damaged');
+    await press('Forgot your password?');
+    await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(' '));
+    await type('New password', 'river stone lamp');
+    await type('Type the new password again', 'river stone lamp');
+    await press('Open with the new password');
+    expect(heading()).toBe('Your records file is damaged');
+    expect(text()).not.toContain('That recovery key is for other records');
+  });
+});
+
+describe('a protected backup waiting to be restored onto records that are not protected', () => {
+  it('says whose password is asked, offers to cancel the restore, and names the PI’s own records truthfully', async () => {
+    await open('?simulate=locked-restore-waiting');
+    expect(heading()).toBe('Enter your password');
+    expect(text()).toContain('A protected backup is waiting to be restored. Type the password it was made with.');
+    expect(button('Cancel the restore')).toBeDefined();
+    await press('Forgot your password?');
+    await press('Start again with no records…');
+    expect(text()).toContain('Your own records, which are not protected, are not deleted.');
+    expect(text()).not.toContain('Your locked records are not deleted');
+  });
+});
+
+describe('a turn-off that did not happen', () => {
+  it('says so once, after the password, then opens as usual', async () => {
+    await open('?simulate=off-undone');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(heading()).toBe('The password was not turned off');
+    expect(text()).toContain('The change could not be finished, so your records are still protected by your password.');
     await press('Continue');
     expect(showsShell()).toBe(true);
   });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { StartupCheck } from '../features/datasafety';
+import { GateSupportFile, RestoreFromBackup, StartupCheck } from '../features/datasafety';
 import { FirstStartGuide, useFirstStartGate } from '../features/firststart';
 import { LockGate, useLockNotice, useRestartCount } from '../features/lock';
 import { ReportProblemButton, SupportFileButton } from '../features/support';
@@ -32,6 +32,9 @@ if (typeof window !== 'undefined') installCrashHandlers();
 // Once per page load, even though React's development mode runs effects twice.
 let startHooksRun = false;
 let startLogged = false;
+
+/** What the password's start-up screens offer from data safety: a restore, and the support file. */
+const GATE_EXTRAS = { restore: <RestoreFromBackup />, support: <GateSupportFile /> };
 
 /** Logs the app's start with its versions. Not awaited by anything. */
 async function logStart(): Promise<void> {
@@ -97,7 +100,7 @@ function Start() {
   // The start-up check runs before anything opens the database. It shows a
   // screen only when there is something to say (a restore, an upgrade, a
   // database from a newer version); otherwise the app opens straight away.
-  if (!lockPassed) return <LockGate onOpen={onLockPassed} />;
+  if (!lockPassed) return <LockGate onOpen={onLockPassed} extras={GATE_EXTRAS} />;
   return ready ? <Shell /> : <StartupCheck onReady={onReady} />;
 }
 

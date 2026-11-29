@@ -188,8 +188,20 @@ describe('a records file that cannot be read', () => {
     // The password gate read the state at start-up: no password, as far as anyone knows.
     expect((await lockState()).state).toBe('off');
     await show({ ...base, status: { state: 'unreadable', message: 'The records file cannot be read.' } });
-    const link = findByText(container, 'button', 'Were these records protected by a password? Use your recovery key.');
-    expect(link).not.toBeNull();
+    // Behind one "More", so a PI who never set a password sees only that.
+    const more = container.descendants().find((el) => el.localName === 'button' && el.getAttribute('aria-label') === 'More ways to open them');
+    expect(more).toBeDefined();
+    const link = findByText(container, 'button', 'Use a recovery key');
+    const hidden = () => {
+      for (let node = link?.parentElement as TestElement | null; node; node = node.parentElement as TestElement | null) {
+        if (node.hasAttribute('hidden')) return true;
+      }
+      return false;
+    };
+    expect(hidden()).toBe(true);
+    await act(async () => more!.click());
+    await settle();
+    expect(hidden()).toBe(false);
     await act(async () => link!.click());
     await settle();
     expect(text()).toContain('If these records were protected by a password and its key file has gone, your recovery key opens them.');
