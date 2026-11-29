@@ -109,10 +109,11 @@ export function ContactPicker({
     if (!open) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      listContacts({ search: query, kind, clientsOnly })
+      const skip = new Set(excluded === '' ? [] : excluded.split(',').map(Number));
+      // Enough to fill the list after the excluded ones are taken out, not the whole table.
+      listContacts({ search: query, kind, clientsOnly }, MAX_RESULTS + skip.size)
         .then((contacts) => {
           if (cancelled) return;
-          const skip = new Set(excluded === '' ? [] : excluded.split(',').map(Number));
           setFound({ query, contacts: contacts.filter((contact) => !skip.has(contact.id)).slice(0, MAX_RESULTS) });
           setSearchError(null);
         })

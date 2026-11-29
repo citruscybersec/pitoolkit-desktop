@@ -65,8 +65,7 @@ type ContactRow = Omit<Contact, 'isClient'> & { isClient: number };
 
 const fromRow = (row: ContactRow): Contact => ({ ...row, isClient: row.isClient === 1 });
 
-/** Contacts in name order. */
-export async function listContacts(filter: ContactFilter = {}): Promise<Contact[]> {
+function whereFor(filter: ContactFilter): { where: string; params: unknown[] } {
   const where: string[] = [];
   const params: unknown[] = [];
   if (filter.kind !== undefined) {
@@ -82,12 +81,42 @@ export async function listContacts(filter: ContactFilter = {}): Promise<Contact[
     where.push(`(c.name LIKE ${p} ESCAPE '\\' OR c.email LIKE ${p} ESCAPE '\\' OR c.phone LIKE ${p} ESCAPE '\\'
       OR c.role LIKE ${p} ESCAPE '\\' OR o.name LIKE ${p} ESCAPE '\\')`);
   }
+  return { where: where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '', params };
+}
+
+/**
+ * Contacts in name order, every column. With `limit`, only the first that
+ * many: a picker or a search needs a screenful, not the whole table.
+ */
+export async function listContacts(filter: ContactFilter = {}, limit?: number): Promise<Contact[]> {
+  const { where, params } = whereFor(filter);
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('Ask for at least one contact.');
   const db = await getDb();
   const rows = await db.select<ContactRow>(
-    `${SELECT_CONTACT}${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY c.name COLLATE NOCASE, c.id`,
-    params,
+    `${SELECT_CONTACT}${where} ORDER BY c.name COLLATE NOCASE, c.id${limit !== undefined ? ` LIMIT $${params.length + 1}` : ''}`,
+    limit !== undefined ? [...params, limit] : params,
   );
   return rows.map(fromRow);
+}
+
+/** One row of the contact list: no address or notes. */
+export type ContactListRow = Pick<Contact, 'id' | 'kind' | 'name' | 'organisationName' | 'role' | 'email' | 'phone' | 'isClient'>;
+
+/** The first `limit` contacts that match, in name order, and how many match in all. Two statements. */
+export async function listContactPage(filter: ContactFilter, limit: number): Promise<{ rows: ContactListRow[]; total: number }> {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Ask for at least one contact.');
+  const { where, params } = whereFor(filter);
+  const db = await getDb();
+  const [rows, count] = await Promise.all([
+    db.select<Omit<ContactListRow, 'isClient'> & { isClient: number }>(
+      `SELECT c.id, c.kind, c.name, o.name AS organisationName, c.role, c.email, c.phone, c.is_client AS isClient
+       FROM contacts c LEFT JOIN contacts o ON o.id = c.organisation_id${where}
+       ORDER BY c.name COLLATE NOCASE, c.id LIMIT $${params.length + 1}`,
+      [...params, limit],
+    ),
+    db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM contacts c LEFT JOIN contacts o ON o.id = c.organisation_id${where}`, params),
+  ]);
+  return { rows: rows.map((row) => ({ ...row, isClient: row.isClient === 1 })), total: count[0]?.n ?? 0 };
 }
 
 export async function getContact(id: number): Promise<Contact | null> {

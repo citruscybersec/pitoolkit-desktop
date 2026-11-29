@@ -97,8 +97,8 @@ export function likePattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Cases, newest first. */
-export async function listCases(filter: CaseFilter = {}): Promise<CaseRecord[]> {
+/** The WHERE clause and parameters for a filter, shared by the list, the page and the count. */
+function whereFor(filter: CaseFilter): { where: string; params: unknown[] } {
   const where: string[] = [];
   const params: unknown[] = [];
   if (filter.status !== undefined && filter.status !== 'all') {
@@ -114,12 +114,87 @@ export async function listCases(filter: CaseFilter = {}): Promise<CaseRecord[]> 
       OR c.client_reference LIKE ${p} ESCAPE '\\' OR c.court_case_number LIKE ${p} ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM contacts k WHERE k.id = c.client_contact_id AND k.name LIKE ${p} ESCAPE '\\'))`);
   }
+  return { where: where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '', params };
+}
+
+/**
+ * Cases, newest first, every column. Reads the whole table: for a screen,
+ * use `listCasePage` (one page of the case list) or `listCaseChoices` (ids,
+ * titles and folders) instead.
+ */
+export async function listCases(filter: CaseFilter = {}): Promise<CaseRecord[]> {
+  const { where, params } = whereFor(filter);
   const db = await getDb();
-  const rows = await db.select<CaseRecord>(
-    `${SELECT_CASE}${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY c.id DESC`,
+  const rows = await db.select<CaseRecord>(`${SELECT_CASE}${where} ORDER BY c.id DESC`, params);
+  return rows.map(normalise);
+}
+
+/** One row of the case list: what the list shows, with the linked client's name. */
+export interface CaseListRow {
+  id: number;
+  title: string;
+  /** Free text from test build 0.1.0, shown when no client contact is linked. */
+  client: string;
+  clientContactId: number | null;
+  /** The linked client contact's name, if there is one. */
+  clientName: string | null;
+  caseType: CaseType;
+  status: CaseStatus;
+  dueDate: string | null;
+}
+
+/**
+ * The first `limit` cases that match, newest first, and how many match in
+ * all. Two statements, whatever the number of cases.
+ */
+export async function listCasePage(filter: CaseFilter, limit: number): Promise<{ rows: CaseListRow[]; total: number }> {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Ask for at least one case.');
+  const { where, params } = whereFor(filter);
+  const db = await getDb();
+  const [rows, count] = await Promise.all([
+    db.select<CaseListRow>(
+      `SELECT c.id, c.title, c.client, c.client_contact_id AS clientContactId, k.name AS clientName,
+         c.case_type AS caseType, c.status, c.due_date AS dueDate
+       FROM cases c LEFT JOIN contacts k ON k.id = c.client_contact_id${where}
+       ORDER BY c.id DESC LIMIT $${params.length + 1}`,
+      [...params, limit],
+    ),
+    db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM cases c${where}`, params),
+  ]);
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      caseType: CASE_TYPES.includes(row.caseType) ? row.caseType : 'other',
+      status: CASE_STATUSES.includes(row.status) ? row.status : 'open',
+    })),
+    total: count[0]?.n ?? 0,
+  };
+}
+
+/** A case as a choice in a list, or for comparing folders: no long text. */
+export type CaseChoice = Pick<CaseRecord, 'id' | 'title' | 'status' | 'folderPath'>;
+
+/** Every case's id, title, status and folder, newest first. Small enough to read whole even with many thousands of cases. */
+export async function listCaseChoices(filter: Pick<CaseFilter, 'status'> = {}): Promise<CaseChoice[]> {
+  const { where, params } = whereFor({ status: filter.status });
+  const db = await getDb();
+  const rows = await db.select<CaseChoice>(
+    `SELECT c.id, c.title, c.status, c.folder_path AS folderPath FROM cases c${where} ORDER BY c.id DESC`,
     params,
   );
-  return rows.map(normalise);
+  return rows.map((row) => ({ ...row, status: CASE_STATUSES.includes(row.status) ? row.status : 'open' }));
+}
+
+/** The titles of these cases, by id. One statement however many ids; ids with no case are left out. */
+export async function caseTitlesFor(ids: Iterable<number>): Promise<Map<number, string>> {
+  const wanted = [...new Set(ids)].filter((id) => Number.isSafeInteger(id));
+  if (wanted.length === 0) return new Map();
+  const db = await getDb();
+  const rows = await db.select<{ id: number; title: string }>(
+    'SELECT id, title FROM cases WHERE id IN (SELECT value FROM json_each($1))',
+    [JSON.stringify(wanted)],
+  );
+  return new Map(rows.map((row) => [row.id, row.title]));
 }
 
 export async function getCase(id: number): Promise<CaseRecord | null> {
@@ -154,8 +229,9 @@ export function caseLinkedTo<T extends Pick<CaseRecord, 'folderPath'>>(cases: re
  * `exceptCaseId` leaves out the case being edited.
  */
 export async function findCaseByFolder(folder: string, exceptCaseId?: number): Promise<CaseRecord | null> {
-  const all = await listCases({ status: 'all' });
-  return caseLinkedTo(all.filter((record) => record.id !== exceptCaseId), folder);
+  const all = await listCaseChoices();
+  const linked = caseLinkedTo(all.filter((record) => record.id !== exceptCaseId), folder);
+  return linked ? getCase(linked.id) : null;
 }
 
 /**
@@ -173,7 +249,7 @@ export async function caseFolderRefusal(
 ): Promise<string | null> {
   const appFolder = await appFolderRefusal(folder);
   if (appFolder) return appFolder;
-  const others = (await listCases({ status: 'all' })).filter((record) => record.id !== options.exceptCaseId);
+  const others = (await listCaseChoices()).filter((record) => record.id !== options.exceptCaseId);
   const same = caseLinkedTo(others, folder);
   if (same) return folderTakenMessage(same);
   const inside = others.find((record) => folderIsInside(record.folderPath, folder));
