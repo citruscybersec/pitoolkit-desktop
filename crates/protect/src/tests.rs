@@ -316,9 +316,9 @@ fn turning_on_protects_the_records_and_keeps_the_unprotected_copy_until_deleted(
     let copies = dir.has_prefix(dbfiles::UNENCRYPTED_KEPT_PREFIX);
     assert_eq!(copies.len(), 1);
     assert_eq!(plain_titles(&dir.join(&copies[0])), three());
-    assert!(unprotected_copy_kept(&dir.0).unwrap());
-    assert_eq!(delete_unprotected_copy(&dir.0, &schema(), &key).unwrap(), 1);
-    assert!(!unprotected_copy_kept(&dir.0).unwrap());
+    assert_eq!(unprotected_copies(&dir.0).unwrap(), UnprotectedCopies { file_name: Some(copies[0].clone()), others: 0 });
+    assert_eq!(delete_unprotected_copy(&dir.0, &schema(), &key).unwrap(), copies[0]);
+    assert_eq!(unprotected_copies(&dir.0).unwrap(), UnprotectedCopies { file_name: None, others: 0 });
     // The next start is an ordinary locked start.
     assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: KeyFileState::Ok, .. }));
 }
@@ -358,11 +358,15 @@ fn a_stop_while_turning_on_is_put_right_at_the_next_start() {
         let prepared = prepare(PASSWORD, DATE).unwrap();
         assert!(stop_at(point, |hook| turn_on_with(&dir.0, &schema(), &prepared, hook)), "{point:?}");
         match start_up(&dir.0, &schema(), STAMP) {
-            // Stopped before the key file was in place: undone, as it was.
+            // Stopped before the key file was in place: undone, as it was,
+            // and a one-time notice says protection was not turned on.
             Lock::Off => {
                 assert_ne!(point, Point::OnKeyCommitted);
-                assert_eq!(dir.snapshot(), before, "{point:?}");
-                assert_eq!(take_switch_note(&dir.0), None);
+                let mut after = dir.snapshot();
+                assert!(after.remove(SWITCH_NOTE).is_some(), "{point:?}: the notice is noted");
+                assert_eq!(after, before, "{point:?}");
+                assert_eq!(take_switch_note(&dir.0), Some(Switched::OnUndone));
+                assert_eq!(dir.snapshot(), before, "{point:?}: reported once, then nothing is left");
             }
             // After: the password finishes it.
             Lock::Locked { key_file: KeyFileState::Ok, .. } => {
@@ -476,11 +480,20 @@ fn a_stop_while_turning_off_is_put_right_at_the_next_start() {
     for point in OFF_POINTS {
         let (dir, key) = protected_folder("off-stop");
         assert!(stop_at(point, |hook| turn_off_with(&dir.0, &schema(), &key, hook)));
-        // The plain copy was staged: the next start puts it in place.
+        if point == Point::OffStaged {
+            // Stopped before the note: no note asks for the plain copy, so it
+            // is removed and the records stay protected, as they were.
+            assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: KeyFileState::Ok, .. }));
+            assert!(!dir.join(STAGED_FILE).exists());
+            let key = unlock(&dir.0, PASSWORD).unwrap();
+            assert!(open(&dir.0, &schema(), STAMP, &key).unwrap().encrypted);
+            assert_eq!(encrypted_titles(&dir.join(DATABASE_FILE), &key, false).unwrap(), three());
+            continue;
+        }
+        // The note says off: the next start puts the plain copy in place.
         assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Off, "{point:?}");
         assert_eq!(plain_titles(&dir.join(DATABASE_FILE)), three());
-        let reported = take_switch_note(&dir.0);
-        assert_eq!(reported, if point == Point::OffStaged { None } else { Some(Switched::Off) });
+        assert_eq!(take_switch_note(&dir.0), Some(Switched::Off));
     }
     // A stop at start-up, after the plain copy went in, before the key file moved.
     let (dir, key) = protected_folder("off-start-stop");
@@ -510,7 +523,7 @@ fn changing_the_password_and_showing_the_key_again() {
     let shown = show_recovery_key(&dir.0, NEW_PASSWORD, DATE).unwrap();
     let typed = shown.groups.join("-").to_lowercase();
     // The recovery key opens the records and sets yet another password.
-    let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, "Third password, typed").unwrap();
+    let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, "Third password, typed", STAMP).unwrap();
     assert!(opened.same_as(&key));
     assert!(unlock(&dir.0, "Third password, typed").is_ok());
 }
@@ -525,29 +538,37 @@ fn the_recovery_key_opens_the_records_when_the_key_file_is_missing_or_damaged() 
         } else {
             fs::write(dir.join(KEY_FILE), b"{\"format\": 1, \"kdf\": ").unwrap();
         }
-        let expected = if damage == "missing" { KeyFileState::Missing } else { KeyFileState::Damaged };
-        assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: expected, key_id: None });
+        if damage == "missing" {
+            // No key file and no switch note: nothing says a password was
+            // set, so the start-up check's damaged-records screen shows, with
+            // its link to the recovery key (see the findings' tests).
+            assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Off);
+        } else {
+            assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: KeyFileState::Damaged, key_id: None });
+        }
         assert_eq!(unlock(&dir.0, PASSWORD).unwrap_err(), Refused::Problem(Problem::WrongPassword));
         let before = dir.snapshot();
         assert_eq!(
-            unlock_with_recovery_key(&dir.0, &schema(), "not a key", NEW_PASSWORD).unwrap_err(),
+            unlock_with_recovery_key(&dir.0, &schema(), "not a key", NEW_PASSWORD, STAMP).unwrap_err(),
             Refused::Problem(Problem::NotARecoveryKey)
         );
         assert_eq!(
-            unlock_with_recovery_key(&dir.0, &schema(), &"A".repeat(64), NEW_PASSWORD).unwrap_err(),
+            unlock_with_recovery_key(&dir.0, &schema(), &"A".repeat(64), NEW_PASSWORD, STAMP).unwrap_err(),
             Refused::Problem(Problem::NotForTheseRecords)
         );
         assert_eq!(
-            unlock_with_recovery_key(&dir.0, &schema(), &typed, "short").unwrap_err(),
+            unlock_with_recovery_key(&dir.0, &schema(), &typed, "short", STAMP).unwrap_err(),
             Refused::Problem(Problem::PasswordTooShort)
         );
         // A failure just before the new key file is written changes nothing.
-        let failed = unlock_with_recovery_key_with(&dir.0, &schema(), &typed, NEW_PASSWORD, &mut fail_at(Point::RecoverChecked));
+        let failed = unlock_with_recovery_key_with(&dir.0, &schema(), &typed, NEW_PASSWORD, STAMP, &mut fail_at(Point::RecoverChecked));
         assert!(matches!(failed, Err(Refused::Failed(_))));
         assert_eq!(dir.snapshot(), before);
 
-        let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD).unwrap();
+        let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD, STAMP).unwrap();
         assert!(opened.same_as(&key));
+        // A damaged key file is set aside, not written over.
+        assert_eq!(dir.has_prefix(SET_ASIDE_KEY_PREFIX).len(), usize::from(damage == "damaged"));
         assert!(open(&dir.0, &schema(), STAMP, &opened).unwrap().encrypted);
         assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: KeyFileState::Ok, .. }));
         assert!(unlock(&dir.0, NEW_PASSWORD).is_ok());
@@ -555,17 +576,23 @@ fn the_recovery_key_opens_the_records_when_the_key_file_is_missing_or_damaged() 
 }
 
 #[test]
-fn a_key_file_from_a_newer_version_is_never_changed() {
-    let (dir, _key) = protected_folder("newer");
+fn a_key_file_from_a_newer_version_is_never_changed_and_the_recovery_key_still_opens_the_records() {
+    let (dir, key) = protected_folder("newer");
     let typed = show_recovery_key(&dir.0, PASSWORD, DATE).unwrap().groups.join("");
     let text = fs::read_to_string(dir.join(KEY_FILE)).unwrap().replace("\"format\": 1", "\"format\": 2").replace("\"format\":1", "\"format\":2");
     fs::write(dir.join(KEY_FILE), &text).unwrap();
     assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { key_file: KeyFileState::Newer, .. }));
     let before = dir.snapshot();
     assert!(matches!(unlock(&dir.0, PASSWORD), Err(Refused::Failed(m)) if m.contains("newer version")));
-    assert!(matches!(unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD), Err(Refused::Failed(m)) if m.contains("newer version")));
     assert!(matches!(change_password(&dir.0, PASSWORD, NEW_PASSWORD), Err(Refused::Failed(_))));
     assert_eq!(dir.snapshot(), before);
+    // The recovery key opens the records; the newer key file is set aside, byte for byte.
+    let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD, STAMP).unwrap();
+    assert!(opened.same_as(&key));
+    let aside = dir.has_prefix(SET_ASIDE_KEY_PREFIX);
+    assert_eq!(aside.len(), 1);
+    assert_eq!(fs::read_to_string(dir.join(&aside[0])).unwrap(), text);
+    assert!(unlock(&dir.0, NEW_PASSWORD).unwrap().same_as(&key));
 }
 
 #[test]
@@ -678,7 +705,8 @@ fn a_backup_made_while_protected_carries_its_key_file_and_restores() {
     // A protected backup onto an unprotected install is refused, changing nothing.
     let before = plain_dir.snapshot();
     let refused = stage_restore(&plain_dir.0, &backup, &schema(), None).unwrap_err();
-    assert!(refused.contains("cannot yet ask for a backup's own password"), "{refused}");
+    assert_eq!(refused, OPENS_WITH_ITS_OWN_KEY);
+    assert_eq!(backup_needs_key(&plain_dir.0, &backup, &schema(), None), BackupNeeds::Key { key_file: KeyFileState::Ok });
     assert!(check_backup(&plain_dir.0, &backup, &schema(), None).is_err());
     assert_eq!(plain_dir.snapshot(), before);
 
@@ -697,8 +725,10 @@ fn a_backup_made_while_protected_carries_its_key_file_and_restores() {
             fs::remove_file(companion_of(Path::new(&other_saved.path))).unwrap();
         }
         let refused = stage_restore(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err();
-        assert!(refused.contains("different password"), "{refused}");
-        assert!(check_backup(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err().contains("different password"));
+        assert_eq!(refused, OPENS_WITH_ITS_OWN_KEY);
+        assert_eq!(check_backup(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err(), OPENS_WITH_ITS_OWN_KEY);
+        let state = if with_key_file { KeyFileState::Ok } else { KeyFileState::Missing };
+        assert_eq!(backup_needs_key(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)), BackupNeeds::Key { key_file: state });
     }
     assert_eq!(dir.snapshot(), before);
 }
@@ -740,8 +770,8 @@ fn no_password_and_no_part_of_a_key_reaches_a_log_line_or_a_message() {
     note(open(&dir.0, &schema(), STAMP, &key).map(|o| format!("{o:?}")));
     note(Err(format!("{:?}", change_password(&dir.0, NEW_PASSWORD, PASSWORD))));
     note(Err(format!("{:?}", show_recovery_key(&dir.0, PASSWORD, DATE))));
-    note(Err(format!("{:?}", unlock_with_recovery_key(&dir.0, &schema(), &"B".repeat(64), NEW_PASSWORD))));
-    note(Err(format!("{:?}", unlock_with_recovery_key(&dir.0, &schema(), &groups.join(""), "short"))));
+    note(Err(format!("{:?}", unlock_with_recovery_key(&dir.0, &schema(), &"B".repeat(64), NEW_PASSWORD, STAMP))));
+    note(Err(format!("{:?}", unlock_with_recovery_key(&dir.0, &schema(), &groups.join(""), "short", STAMP))));
     let folder = TempFolder::new("secrets-backup");
     note(back_up(&dir.0, &folder.0, "b.db", &schema(), Some(&key)).map(|s| format!("{s:?}")));
     note(Err(format!("{:?}", password_is_right(&dir.0, NEW_PASSWORD, &key))));
@@ -797,3 +827,7 @@ fn answers_have_the_shapes_the_screens_read() {
     let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain) };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "off", "justSwitched": "started-again" }));
 }
+
+mod findings;
+mod restoring;
+mod shell;
