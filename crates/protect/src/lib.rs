@@ -22,7 +22,7 @@
 //! | `pitoolkit-password-switch.txt` | which switch was made, until it has been reported once |
 //! | `pitoolkit-unprotected-copy.txt` | the name of the unprotected copy kept by the last turn-on |
 //! | `pitoolkit-before-encryption-….db` | the unprotected copy kept after turning the password on |
-//! | `pitoolkit-before-restore-….db` (+ `.key`) | records kept by a restore or by turning the password off |
+//! | `pitoolkit-before-restore-….db` (+ `.key`) | records kept by a restore or by turning the password off, or the copy a switch made when the records file went meanwhile |
 //! | `pitoolkit-locked-….db` (+ `.key`) | records set aside to start again |
 //! | `pitoolkit-converting.db` and other working copies | removed at every start (`dbfiles::remove_working_copies`) |
 //!
@@ -1497,7 +1497,7 @@ pub(crate) fn turn_on_with(dir: &Path, schema: &Schema, prepared: &Prepared, hoo
     if key.exists() || not_plain(&live(dir)) {
         return Err("Your records are already protected by a password. Nothing was changed.".into());
     }
-    dbfiles::stage_encryption(dir, schema, &records_key(&prepared.key))?;
+    dbfiles::stage_encryption(dir, schema, &records_key(&prepared.key), &prepared.file.to_bytes())?;
     let steps = (|| -> Result<(), String> {
         hook(Point::OnStaged).map_err(|e| e.to_string())?;
         write_note(dir, Switched::On, None).map_err(|e| format!("PIToolkit could not write in its own folder ({e})"))?;

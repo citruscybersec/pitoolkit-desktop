@@ -25,13 +25,14 @@ use std::path::Path;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row, SqliteConnection};
 
-use crate::check::{check_file, connect_keyed, is_plain_sqlite, key_for, Mode};
+use crate::check::{check_file, connect_keyed, is_plain_sqlite, key_for, side_file, Mode};
 use crate::key::RecordsKey;
 use crate::schema::Schema;
 use crate::{
-    copy_and_check, database_status_while_open, info_for, list_kept, live_has_records, refuse_live_database,
-    remove_own, restore_pending, run_sqlite, stage_checked, unfinished_restore, DatabaseInfo, DatabaseStatus, KeptFile,
-    Result, CHECK_COPY, CONVERT_COPY, DATABASE_FILE, STAGED_FILE, STAGING_PARTIAL,
+    copy_and_check, database_status_while_open, info_for, kept_name, list_kept, live_has_records, local_time, move_new,
+    refuse_live_database, remove_own, restore_pending, run_sqlite, stage_checked, unfinished_restore, write_synced,
+    DatabaseInfo, DatabaseStatus, KeptFile, Result, CHECK_COPY, COMPANION_KEY_SUFFIX, CONVERT_COPY, DATABASE_FILE,
+    STAGED_FILE, STAGING_PARTIAL,
 };
 
 /// The steps of a conversion, so tests can make each one fail.
@@ -58,9 +59,11 @@ fn no_failures(_: Step) -> io::Result<()> {
 /// with `key`, checks it, and stages it as a restore. At the next start
 /// (`apply_pending_restore` with the key) it is put in place and the plain
 /// records are kept as `pitoolkit-before-encryption-….db` until the PI
-/// deletes them. The plain records are only read.
-pub fn stage_encryption(data_dir: &Path, schema: &Schema, key: &RecordsKey) -> Result<DatabaseInfo> {
-    convert_live_with(data_dir, schema, None, Some(key), &mut no_failures)
+/// deletes them. The plain records are only read. `key_file` is the key
+/// file that will open the records with the password: it is written beside
+/// the copy if the copy has to be kept (see `convert_live_with`).
+pub fn stage_encryption(data_dir: &Path, schema: &Schema, key: &RecordsKey, key_file: &[u8]) -> Result<DatabaseInfo> {
+    convert_live_with(data_dir, schema, None, Some((key, key_file)), &mut no_failures)
 }
 
 /// Turning encryption off: makes a plain copy of the app's records, which
@@ -75,9 +78,10 @@ pub(crate) fn convert_live_with(
     data_dir: &Path,
     schema: &Schema,
     from: Option<&RecordsKey>,
-    to: Option<&RecordsKey>,
+    to: Option<(&RecordsKey, &[u8])>,
     fail: &mut dyn FnMut(Step) -> io::Result<()>,
 ) -> Result<DatabaseInfo> {
+    let (to, key_file) = (to.map(|t| t.0), to.map(|t| t.1));
     let (doing, done) = if to.is_some() { ("encrypted", "encrypted") } else { ("decrypted", "not encrypted") };
     let live = data_dir.join(DATABASE_FILE);
     if !live.is_file() || !live_has_records(&live) {
@@ -100,18 +104,49 @@ pub(crate) fn convert_live_with(
         _ => return Err(format!("Your records could not be {doing}, because this version of PIToolkit cannot safely read them. Nothing was changed.")),
     }
     let copy = data_dir.join(CONVERT_COPY);
-    let facts = export_checked(&live, from, &copy, to, schema, fail)
-        .map_err(|e| format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were."))?;
+    // If the records file went meanwhile (a security program took it), a
+    // whole copy could be the only one left: it is kept under a kept name,
+    // so it is listed in Settings and nothing removes it.
+    let failed = |e: String| {
+        if live_has_records(&live) {
+            remove_own(&copy);
+            return format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were.");
+        }
+        let gone = format!("Your records could not be {doing} ({e}), and the records file is no longer where PIToolkit keeps it.");
+        match keep_whole_copy(data_dir, &copy, key_file) {
+            Some(name) if key_file.is_some() => format!(
+                "{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings; it opens with the password you just chose."
+            ),
+            Some(name) => format!("{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings."),
+            None => gone,
+        }
+    };
+    let facts = export_checked(&live, from, &copy, to, schema, fail).map_err(&failed)?;
     fail(Step::Stage)
         .and_then(|()| stage_checked(data_dir, &copy, DATABASE_FILE))
-        .map_err(|e| {
-            // Kept if the records file went meanwhile: it could be the only copy (see `export_checked`).
-            if live_has_records(&live) {
-                remove_own(&copy);
-            }
-            format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were.")
-        })?;
+        .map_err(|e| failed(e.to_string()))?;
     info_for(&data_dir.join(STAGED_FILE), &facts, schema)
+}
+
+/// Gives `copy`, a whole copy of the records kept because the records file
+/// went while it was made, the next `pitoolkit-before-restore-…` name, with
+/// `key_file` beside it first when it is encrypted. `None` when there is no
+/// whole copy, or it could not be given the name (it is then a working copy).
+fn keep_whole_copy(data_dir: &Path, copy: &Path, key_file: Option<&[u8]>) -> Option<String> {
+    if !fs::metadata(copy).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return None;
+    }
+    let name = kept_name(data_dir, &local_time("%Y%m%d-%H%M%S").ok()?);
+    let kept = data_dir.join(&name);
+    let companion = side_file(&kept, COMPANION_KEY_SUFFIX);
+    if let Some(bytes) = key_file {
+        write_synced(&companion, bytes).ok()?;
+    }
+    if move_new(copy, &kept).is_err() {
+        let _ = fs::remove_file(&companion);
+        return None;
+    }
+    Some(name)
 }
 
 /// Restores a backup into the records' own key: the backup (plain, or
@@ -204,8 +239,7 @@ pub(crate) fn export_checked(
     if outcome.is_err() {
         // A whole copy is kept if the original went meanwhile (a security
         // program took the records file): it could be the only copy left.
-        // It is a working copy, which is kept while the records file is
-        // missing and removed at a start when it is back.
+        // The caller gives it a kept name, or removes it.
         let original_gone = !fs::metadata(source).is_ok_and(|m| m.is_file() && m.len() > 0);
         let copy_whole = fs::metadata(dest).is_ok_and(|m| m.len() > 0);
         if !(original_gone && copy_whole) {

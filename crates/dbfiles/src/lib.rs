@@ -383,8 +383,10 @@ pub fn stage_restore(data_dir: &Path, source: &Path, schema: &Schema, key: Optio
         remove_own(&partial);
         return Err("The backup changed while it was being read. Nothing was changed. Try again.".into());
     }
-    stage_checked(data_dir, &partial, &source.to_string_lossy())
-        .map_err(|e| format!("The backup could not be prepared for restoring ({e}). Nothing was changed."))?;
+    stage_checked(data_dir, &partial, &source.to_string_lossy()).map_err(|e| {
+        remove_own(&partial);
+        format!("The backup could not be prepared for restoring ({e}). Nothing was changed.")
+    })?;
     Ok(info)
 }
 
@@ -397,12 +399,12 @@ pub fn stage_restore(data_dir: &Path, source: &Path, schema: &Schema, key: Optio
 fn stage_checked(data_dir: &Path, partial: &Path, came_from: &str) -> io::Result<()> {
     let staged = data_dir.join(STAGED_FILE);
     let note = data_dir.join(STAGED_INFO);
-    let result = write_synced(&note, &format!("{came_from}\n")).and_then(|_| {
+    let result = write_synced(&note, format!("{came_from}\n")).and_then(|_| {
         remove_own(&staged);
         fs::rename(partial, &staged)
     });
     if result.is_err() {
-        remove_own(partial);
+        // `partial` is left for the caller: it may be the only copy.
         let _ = fs::remove_file(&note);
     }
     result
@@ -552,9 +554,9 @@ fn noted_kept(data_dir: &Path) -> Option<String> {
 }
 
 /// Writes a small note and makes sure it reaches the disk before the next step.
-fn write_synced(path: &Path, text: &str) -> io::Result<()> {
+fn write_synced(path: &Path, text: impl AsRef<[u8]>) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create(true).truncate(true).open(path)?;
-    io::Write::write_all(&mut file, text.as_bytes())?;
+    io::Write::write_all(&mut file, text.as_ref())?;
     file.sync_all()
 }
 

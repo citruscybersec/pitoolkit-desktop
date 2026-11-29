@@ -15,6 +15,8 @@ use crate::convert::{convert_live_with, export_checked, stage_converted_with, St
 const TITLE: &str = "Example Holdings surveillance";
 const TEST_KEY: [u8; 32] = *b"PIToolkit test key, not secret!!";
 const OTHER_KEY: [u8; 32] = [0x5a; 32];
+/// What turning encryption on is given as the key file; only ever copied.
+const KEY_FILE_BYTES: &[u8] = b"{\"made_up\": \"key file for the tests\"}\n";
 
 fn key() -> RecordsKey {
     RecordsKey::from_bytes(TEST_KEY)
@@ -628,7 +630,7 @@ fn turning_encryption_on_with_a_failure_at_any_step_leaves_the_plain_records_as_
         let data = TempFolder::new("enc-on-fail");
         build_db(&data.join(DATABASE_FILE), &migration_files(), 99, 3);
         let before = folder_hash(&data);
-        let error = convert_live_with(&data.0, &schema, None, Some(&key()), &mut fails_at(step)).unwrap_err();
+        let error = convert_live_with(&data.0, &schema, None, Some((&key(), KEY_FILE_BYTES)), &mut fails_at(step)).unwrap_err();
         assert!(error.contains("Nothing was changed"), "{step:?}: {error}");
         assert_eq!(folder_hash(&data), before, "{step:?} changed the data folder: {:?}", data.names());
         assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
@@ -644,11 +646,11 @@ fn turning_encryption_on_then_off_keeps_every_record_and_the_unencrypted_copy_un
     let plain_bytes = fs::read(&live).unwrap();
 
     // On.
-    let info = stage_encryption(&data.0, &schema, &key()).unwrap();
+    let info = stage_encryption(&data.0, &schema, &key(), KEY_FILE_BYTES).unwrap();
     assert!(info.encrypted);
     assert_eq!((info.cases, info.contacts, info.invoices), (4, 1, 1));
     assert_eq!(fs::read(&live).unwrap(), plain_bytes, "staging changed the records");
-    assert!(stage_encryption(&data.0, &schema, &key()).unwrap_err().contains("restore is waiting"));
+    assert!(stage_encryption(&data.0, &schema, &key(), KEY_FILE_BYTES).unwrap_err().contains("restore is waiting"));
     assert!(records_encrypted_on_disk(&data.0));
     let outcome = apply_pending_restore(&data.0, &schema, STAMP, Some(&key())).unwrap();
     let kept = format!("{UNENCRYPTED_KEPT_PREFIX}{STAMP}.db");
@@ -657,7 +659,7 @@ fn turning_encryption_on_then_off_keeps_every_record_and_the_unencrypted_copy_un
     assert_eq!(titles_with(&live, key()).unwrap(), vec!["Case 0", "Case 1", "Case 2", "Case 3"]);
     assert_eq!(fs::read(data.join(&kept)).unwrap(), plain_bytes, "the unencrypted copy is not the original file");
     assert_eq!(database_status(&data.0, &schema, Some(&key())), DatabaseStatus::Current { version: schema.latest() });
-    assert!(stage_encryption(&data.0, &schema, &key()).unwrap_err().contains("already encrypted"));
+    assert!(stage_encryption(&data.0, &schema, &key(), KEY_FILE_BYTES).unwrap_err().contains("already encrypted"));
 
     // The unencrypted copy is reported until it is deleted, and only the right key deletes it.
     let copies = unencrypted_copies(&data.0).unwrap();
@@ -719,7 +721,7 @@ fn a_record_written_during_the_export_is_noticed_and_nothing_is_staged() {
     build_db(&live, &migration_files(), 99, 2);
     let writer = live.clone();
     // A write that slips in after the export, before the copy is compared.
-    let error = convert_live_with(&data.0, &schema, None, Some(&key()), &mut |step| {
+    let error = convert_live_with(&data.0, &schema, None, Some((&key(), KEY_FILE_BYTES)), &mut |step| {
         if step == Step::Check {
             add_case(&writer, "Written during the export");
         }
@@ -768,7 +770,7 @@ fn no_log_line_or_message_holds_the_key() {
 
     // Plain records, and every keyed path, right key and wrong, through to failures.
     build_db(&live, &migration_files(), 99, 2);
-    messages.push(stage_encryption(&data.0, &schema, &key()).map(|i| format!("{i:?}")).unwrap_or_else(|e| e));
+    messages.push(stage_encryption(&data.0, &schema, &key(), KEY_FILE_BYTES).map(|i| format!("{i:?}")).unwrap_or_else(|e| e));
     messages.push(format!("{:?}", apply_pending_restore(&data.0, &schema, STAMP, Some(&wrong_key()))));
     messages.push(format!("{:?}", apply_pending_restore(&data.0, &schema, STAMP, Some(&key()))));
     for k in [key(), wrong_key()] {
@@ -1245,8 +1247,8 @@ fn a_records_file_that_goes_before_it_is_copied_is_never_made_anew() {
 }
 
 /// The same review: if the records file goes after it was copied but before
-/// the copy is finished, the whole copy is kept (a working copy, kept while
-/// the records file is missing): it could be the only copy left.
+/// the copy is finished, the whole copy is kept (the switch then gives it a
+/// kept name, below): it could be the only copy left.
 #[test]
 fn a_whole_copy_is_kept_when_the_records_file_goes_while_it_is_checked() {
     let dir = TempFolder::new("export-keeps-copy");
@@ -1274,4 +1276,80 @@ fn a_whole_copy_is_kept_when_the_records_file_goes_while_it_is_checked() {
     // And it is kept at the next start too, while the records file is missing.
     remove_working_copies(&dir.0);
     assert!(copy.exists());
+}
+
+/// Moves `from` to `to`, waiting a moment while Windows still holds a file just closed.
+fn move_patiently(from: &Path, to: &Path) -> io::Result<()> {
+    for _ in 0..50 {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(100)),
+            other => return other,
+        }
+    }
+    fs::rename(from, to)
+}
+
+/// Turning the password on or off while a security program takes the
+/// records file: the whole copy made of them is kept under a kept name, is
+/// listed, says so, and is still there at the second and third start (after
+/// the SQL plugin made new records on an install with no sign of a password).
+/// Both where the check fails and where staging fails.
+#[test]
+fn a_copy_kept_when_the_records_file_goes_during_a_switch_is_listed_and_never_removed() {
+    for to_plain in [false, true] {
+        for at in [Step::Compare, Step::Stage] {
+            let dir = TempFolder::new("switch-keeps-copy");
+            let away = TempFolder::new("switch-keeps-copy-away");
+            let live = dir.join(DATABASE_FILE);
+            if to_plain {
+                build_encrypted_db(&live, 2, &key());
+            } else {
+                build_db(&live, &migration_files(), 99, 2);
+            }
+            let held = away.join("held.db");
+            let (from, to) = if to_plain { (Some(key()), None) } else { (None, Some(key())) };
+            let to = to.as_ref().map(|k| (k, KEY_FILE_BYTES));
+            if at == Step::Stage {
+                // Staging itself fails: its note cannot be written.
+                fs::create_dir(dir.join("pitoolkit-restore-staged.txt")).unwrap();
+            }
+            let (l, h) = (live.clone(), held.clone());
+            let message = convert_live_with(&dir.0, &app_schema(), from.as_ref(), to, &mut |step| {
+                if step == at {
+                    settle(&l);
+                    move_patiently(&l, &h)?;
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            let case = format!("to_plain {to_plain}, {at:?}");
+            assert!(!message.contains("Nothing was changed") && !message.contains("as they were"), "{case}: {message}");
+            assert!(message.contains("no longer where PIToolkit keeps it"), "{case}: {message}");
+            assert!(message.contains("has been kept") && message.contains("listed in Settings"), "{case}: {message}");
+            let kept = list_kept(&dir.0).unwrap();
+            assert_eq!(kept.len(), 1, "{case}: {:?}", dir.names());
+            assert!(message.contains(&format!("\"{}\"", kept[0].file_name)), "{case}: {message}");
+            assert_eq!(kept[0].encrypted, !to_plain, "{case}");
+            // An encrypted copy has the key file that opens it beside it, and says so.
+            assert_eq!(kept[0].has_key_file, !to_plain, "{case}");
+            assert_eq!(message.contains("opens with the password you just chose"), !to_plain, "{case}: {message}");
+            if !to_plain {
+                assert_eq!(fs::read(dir.join(&format!("{}.key", kept[0].file_name))).unwrap(), KEY_FILE_BYTES);
+            }
+            let path = dir.join(&kept[0].file_name);
+            let titles = if to_plain { case_titles(&path) } else { titles_with(&path, key()).unwrap() };
+            assert_eq!(titles.len(), 2, "{case}");
+            let _ = fs::remove_dir(dir.join("pitoolkit-restore-staged.txt"));
+            // The first start, with the records file still away.
+            remove_working_copies(&dir.0);
+            assert!(path.is_file(), "{case}: first start {:?}", dir.names());
+            // New, empty records (the SQL plugin), then the second and third starts.
+            build_db(&live, &migration_files(), 99, 0);
+            for start in [2, 3] {
+                remove_working_copies(&dir.0);
+                assert!(path.is_file(), "{case}: start {start} {:?}", dir.names());
+                assert_eq!(list_kept(&dir.0).unwrap().len(), 1, "{case}: start {start}");
+            }
+        }
+    }
 }
