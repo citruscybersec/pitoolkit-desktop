@@ -36,10 +36,12 @@ it is in this folder.
     it opens (`crates/dbfiles`), so it stays quiet after this folder is gone.
   - every other flag, and the OpenSSL wiring (`openssl-sys` with its
     `vendored` feature), is as in 0.30.1.
-- Left out, because nothing here compiles them: the old SQLCipher 4.5.7
-  sources (`sqlcipher/sqlite3.c`, `.h`, `ext.h`), the pre-generated bindings
-  for system libraries (`bindgen-bindings/`), the upgrade scripts and the
-  crate's own README.
+- Left out, because nothing here uses them: the old SQLCipher 4.5.7
+  sources and licence (`sqlcipher/sqlite3.c`, `.h`, `ext.h`, `LICENSE`; the
+  licence of the release now built is in `licenses/SQLCipher.txt`), the
+  pre-generated bindings for system libraries (`bindgen-bindings/`), the
+  headers for generating bindings at build time (`wrapper.h`,
+  `wrapper_ext.h`), the upgrade scripts and notes, and the crate's own README.
 - Kept exactly as they are: `src/`, `LICENSE`, `sqlite3/` and the Rust
   declarations in `sqlcipher/bindgen_bundled_version.rs`.
   - `sqlite3/` is plain SQLite 3.45.3. The app never contains it, but sqlx's
