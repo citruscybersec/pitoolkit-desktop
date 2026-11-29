@@ -1,5 +1,21 @@
 # What's new in PIToolkit
 
+## 0.3.2 (29 November 2026)
+
+A small update with a few fixes.
+
+### Changed
+
+- The "Case files" line at the bottom left now says what that folder is: the one where PIToolkit makes a folder for each new case. Click it to choose the folder, or change it, right there. Until one is chosen, the line says "Case files: choose a folder".
+- Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
+- The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
+- The Backup section in Settings links to the steps for moving to a new computer.
+
+### Fixed
+
+- The screens PIToolkit shows when it cannot open your records now scroll in a small window, so their buttons can always be reached.
+- The link from the "Case files" line to Settings now goes straight to the setting for where new case folders go.
+
 ## 0.3.1 (27 November 2026)
 
 A small release, made mostly to prove that updating from inside PIToolkit works.
