@@ -275,7 +275,7 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
                   </span>
                 }
                 meta={`Total ${formatMoney(invoice.totalCents)}${invoice.billToName ? ` · Bill to ${invoice.billToName}` : ''}`}
-                prepare={() => prepareInvoice(invoice.id)}
+                prepare={() => prepareInvoice(invoice.id, { caseId })}
                 hideSettingsFacts
               />
             ))}

@@ -275,6 +275,25 @@ export async function listEntries(sessionId: number): Promise<SessionEntry[]> {
   );
 }
 
+/** Every entry of every session of a case, by session id, each in time order. One statement for the whole case. */
+export async function listEntriesForCase(caseId: number): Promise<Map<number, SessionEntry[]>> {
+  const db = await getDb();
+  const rows = await db.select<SessionEntry>(
+    `SELECT e.id, e.session_id AS sessionId, e.occurred_at AS occurredAt, e.observation, e.location
+     FROM surveillance_entries e JOIN surveillance_sessions s ON s.id = e.session_id
+     WHERE s.case_id = $1
+     ORDER BY e.session_id, e.occurred_at ASC, e.id ASC`,
+    [caseId],
+  );
+  const bySession = new Map<number, SessionEntry[]>();
+  for (const row of rows) {
+    const list = bySession.get(row.sessionId);
+    if (list) list.push(row);
+    else bySession.set(row.sessionId, [row]);
+  }
+  return bySession;
+}
+
 export async function addEntry(input: EntryInput): Promise<SessionEntry> {
   checkEntry(input);
   const observation = input.observation.trim();

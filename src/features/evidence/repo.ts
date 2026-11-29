@@ -105,6 +105,25 @@ export async function listLinkedFiles(evidenceId: number): Promise<string[]> {
   return rows.map((row) => row.fileName);
 }
 
+/** The files linked to every evidence item of a case, by evidence id, each list in the order linked. One statement for the whole case. */
+export async function listLinkedFilesForCase(caseId: number): Promise<Map<number, string[]>> {
+  const db = await getDb();
+  const rows = await db.select<{ evidenceId: number; fileName: string }>(
+    `SELECT f.evidence_id AS evidenceId, f.file_name AS fileName
+     FROM evidence_files f JOIN evidence e ON e.id = f.evidence_id
+     WHERE e.case_id = $1
+     ORDER BY f.evidence_id, f.id`,
+    [caseId],
+  );
+  const byItem = new Map<number, string[]>();
+  for (const row of rows) {
+    const list = byItem.get(row.evidenceId);
+    if (list) list.push(row.fileName);
+    else byItem.set(row.evidenceId, [row.fileName]);
+  }
+  return byItem;
+}
+
 export async function createEvidence(caseId: number, input: EvidenceInput): Promise<EvidenceItem> {
   checkTitle(input);
   const db = await getDb();
