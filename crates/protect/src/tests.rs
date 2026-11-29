@@ -552,9 +552,10 @@ fn the_recovery_key_opens_the_records_when_the_key_file_is_missing_or_damaged() 
             unlock_with_recovery_key(&dir.0, &schema(), "not a key", NEW_PASSWORD, STAMP).unwrap_err(),
             Refused::Problem(Problem::NotARecoveryKey)
         );
+        // The key file cannot say whose key this is: another key, or damaged records, cannot be told apart.
         assert_eq!(
             unlock_with_recovery_key(&dir.0, &schema(), &"A".repeat(64), NEW_PASSWORD, STAMP).unwrap_err(),
-            Refused::Problem(Problem::NotForTheseRecords)
+            Refused::Problem(Problem::NotForTheseOrDamaged)
         );
         assert_eq!(
             unlock_with_recovery_key(&dir.0, &schema(), &typed, "short", STAMP).unwrap_err(),
@@ -824,11 +825,11 @@ fn answers_have_the_shapes_the_screens_read() {
     assert!(key["key"]["groups"].as_array().unwrap().iter().all(|g| g.as_str().unwrap().len() == 4));
     assert_eq!(key["key"]["date"], DATE);
     assert_eq!(key["key"]["keyId"].as_str().unwrap().len(), 19);
-    let state = LockState { state: "locked", key_id: Some("F35F-A2ED-BC3B-8D60".into()), key_file: Some(KeyFileState::Missing), just_switched: None, restore_waiting: false };
+    let state = LockState { state: "locked", key_id: Some("F35F-A2ED-BC3B-8D60".into()), key_file: Some(KeyFileState::Missing), just_switched: None, restore_waiting: false, restore_new_password: false, copy_waiting: false };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "locked", "keyId": "F35F-A2ED-BC3B-8D60", "keyFile": "missing" }));
-    let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain), restore_waiting: false };
+    let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain), restore_waiting: false, restore_new_password: false, copy_waiting: false };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "off", "justSwitched": "started-again" }));
-    let state = LockState { state: "locked", key_id: None, key_file: Some(KeyFileState::Ok), just_switched: None, restore_waiting: true };
+    let state = LockState { state: "locked", key_id: None, key_file: Some(KeyFileState::Ok), just_switched: None, restore_waiting: true, restore_new_password: false, copy_waiting: false };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "locked", "keyFile": "ok", "restoreWaiting": true }));
     assert_eq!(serde_json::to_value(Switched::OffUndone).unwrap(), serde_json::json!("off-undone"));
 }
@@ -837,3 +838,4 @@ mod findings;
 mod restoring;
 mod second;
 mod shell;
+mod third;

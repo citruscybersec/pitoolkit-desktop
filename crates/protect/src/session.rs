@@ -18,8 +18,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::{
-    looks_encrypted, protected_restore_waiting, take_switch_note, BackupKey, KeyFileState, Lock, LockState, Prepared,
-    RecordsKey, Switched,
+    looks_encrypted, protected_restore_waiting, restore_wants_new_password, take_switch_note, BackupKey, KeyFileState, Lock, LockState, NotOpen,
+    Prepared, RecordsKey, Switched,
 };
 
 /// Wipes a password or a recovery key the screens sent, once the shell has
@@ -102,6 +102,16 @@ impl RecordsLock {
     pub fn is_missing(&self) -> bool {
         matches!(self, RecordsLock::Missing { .. })
     }
+
+    /// Why the records are not open, for the start-up check's words.
+    pub fn not_open(&self) -> Option<NotOpen> {
+        match self {
+            RecordsLock::Locked { .. } => Some(NotOpen::Locked),
+            RecordsLock::Missing { .. } => Some(NotOpen::Missing),
+            RecordsLock::Damaged(_) => Some(NotOpen::Damaged),
+            RecordsLock::NoKeyNeeded | RecordsLock::Unlocked(_) => None,
+        }
+    }
 }
 
 /// Everything the shell holds about the password, from the first start-up step on.
@@ -122,20 +132,40 @@ pub struct Session {
     backup: Option<BackupKey>,
     /// An internal error stopped a step part-way (`lock_session`).
     stopped: bool,
+    /// Since `stopped`: the shell has yet to take the records away from the
+    /// SQL plugin, so that nothing more can be saved (`take_close_records`).
+    close_records: bool,
 }
 
 impl Session {
     pub fn new(lock: RecordsLock) -> Self {
-        Session { lock, pending: None, writes_held: false, switching: false, switched: None, backup: None, stopped: false }
+        Session {
+            lock,
+            pending: None,
+            writes_held: false,
+            switching: false,
+            switched: None,
+            backup: None,
+            stopped: false,
+            close_records: false,
+        }
     }
 
     /// After a panic with the lock held: writes held, nothing pending.
     pub fn stopped(&mut self) {
         self.stopped = true;
+        self.close_records = true;
         self.writes_held = true;
         self.switching = false;
         self.pending = None;
         self.backup = None;
+    }
+
+    /// True once after `stopped`: the shell must now take the records away
+    /// from the SQL plugin and close them, so that "nothing more can be
+    /// saved now" holds for every write, not only for the password's steps.
+    pub fn take_close_records(&mut self) -> bool {
+        std::mem::take(&mut self.close_records)
     }
 
     /// A copy of the key, when the records are unlocked.
@@ -176,7 +206,15 @@ impl Session {
         let just_switched = self.switched.flatten();
         match &self.lock {
             RecordsLock::NoKeyNeeded => {
-                LockState { state: "off", key_id: None, key_file: None, just_switched, restore_waiting: false }
+                LockState {
+                    state: "off",
+                    key_id: None,
+                    key_file: None,
+                    just_switched,
+                    restore_waiting: false,
+                    restore_new_password: false,
+                    copy_waiting: false,
+                }
             }
             RecordsLock::Locked { key_file, key_id } => LockState {
                 state: "locked",
@@ -184,6 +222,8 @@ impl Session {
                 key_file: Some(*key_file),
                 just_switched: None,
                 restore_waiting: protected_restore_waiting(dir),
+                restore_new_password: protected_restore_waiting(dir) && restore_wants_new_password(dir),
+                copy_waiting: false,
             },
             RecordsLock::Missing { key_file, key_id } => LockState {
                 state: "missing",
@@ -191,6 +231,8 @@ impl Session {
                 key_file: Some(*key_file),
                 just_switched: None,
                 restore_waiting: false,
+                restore_new_password: false,
+                copy_waiting: crate::switch_copy_waiting(dir),
             },
             RecordsLock::Unlocked(_) | RecordsLock::Damaged(_) => LockState {
                 state: if matches!(self.lock, RecordsLock::Damaged(_)) { "damaged" } else { "unlocked" },
@@ -201,6 +243,8 @@ impl Session {
                 key_file: Some(KeyFileState::Ok),
                 just_switched: if matches!(self.lock, RecordsLock::Damaged(_)) { None } else { just_switched },
                 restore_waiting: false,
+                restore_new_password: false,
+                copy_waiting: false,
             },
         }
     }
@@ -236,6 +280,12 @@ impl Session {
         match &self.lock {
             RecordsLock::Locked { .. } => Ok(()),
             RecordsLock::NoKeyNeeded if recovery && looks_encrypted(&dir.join(dbfiles::DATABASE_FILE)) => Ok(()),
+            RecordsLock::Missing { .. } => Err(
+                "Your protected records are not where PIToolkit keeps them, so they were not opened. Close PIToolkit and open it again.".into(),
+            ),
+            RecordsLock::Damaged(_) => {
+                Err("Your records file is damaged, so it was not opened. Restore a backup, or close PIToolkit and open it again.".into())
+            }
             _ => Err("Your records are already open. Nothing was changed.".into()),
         }
     }

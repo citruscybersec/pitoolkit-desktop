@@ -46,7 +46,9 @@ fn opens_after_starting_again(dir: &TempFolder) {
     assert_eq!(dbfiles::apply_pending_restore(&dir.0, &schema(), LATER, None), None);
     assert_eq!(dbfiles::unfinished_restore(&dir.0), None);
     assert!(!dbfiles::restore_pending(&dir.0));
-    assert_eq!(take_switch_note(&dir.0), Some(Switched::StartedAgain));
+    // The notice says what was set aside: the PI's own plain records, or locked ones.
+    let own = plain(&dir.join(dir.has_prefix(dbfiles::SET_ASIDE_PREFIX).iter().find(|n| n.ends_with(".db")).unwrap()));
+    assert_eq!(take_switch_note(&dir.0), Some(if own { Switched::StartedAgainOwn } else { Switched::StartedAgain }));
     assert!(waiting_left(dir).is_empty(), "the waiting copy is removed once the records are aside");
     // And every later start is an ordinary one.
     assert_eq!(start_up(&dir.0, &schema(), LATER_STILL), Lock::Off);
@@ -401,14 +403,15 @@ fn plain_records_with_a_garbled_first_page_get_the_damaged_records_screen() {
     garble_first_page(&dir.join(DATABASE_FILE));
     assert!(looks_encrypted(&dir.join(DATABASE_FILE)), "it looks like protected records");
     assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Off, "but nothing says a password was set");
-    match startup_status(&dir.0, &schema(), None, false, true) {
+    match startup_status(&dir.0, &schema(), None, None, true) {
         DatabaseStatus::Unreadable { message } => assert!(!message.contains("not a database"), "{message}"),
         other => panic!("{other:?}"),
     }
     // The damaged-records screen's link tries a typed key; this one opens nothing and changes nothing.
     let before = dir.snapshot();
+    // With no key file to go by, it cannot be told whether the key is another one or the file is damaged.
     let refused = unlock_with_recovery_key(&dir.0, &schema(), &"C".repeat(64), NEW_PASSWORD, STAMP).unwrap_err();
-    assert_eq!(refused, Refused::Problem(Problem::NotForTheseRecords));
+    assert_eq!(refused, Refused::Problem(Problem::NotForTheseOrDamaged));
     assert_eq!(dir.snapshot(), before);
 }
 
@@ -418,7 +421,7 @@ fn protected_records_whose_key_file_vanished_open_with_the_recovery_key_from_the
     let typed = show_recovery_key(&dir.0, PASSWORD, DATE).unwrap().groups.join("");
     fs::remove_file(dir.join(KEY_FILE)).unwrap();
     assert_eq!(start_up(&dir.0, &schema(), STAMP), Lock::Off);
-    assert!(matches!(startup_status(&dir.0, &schema(), None, false, true), DatabaseStatus::Unreadable { .. }));
+    assert!(matches!(startup_status(&dir.0, &schema(), None, None, true), DatabaseStatus::Unreadable { .. }));
     let opened = unlock_with_recovery_key(&dir.0, &schema(), &typed, NEW_PASSWORD, STAMP).unwrap();
     assert!(opened.same_as(&key));
     assert!(open(&dir.0, &schema(), STAMP, &opened).unwrap().encrypted);
@@ -437,7 +440,7 @@ fn a_switch_note_is_evidence_enough_for_the_password_screen() {
 #[test]
 fn locked_records_are_never_called_not_a_database_in_the_start_up_check() {
     let (dir, _key) = protected_folder("locked-words");
-    match startup_status(&dir.0, &schema(), None, true, false) {
+    match startup_status(&dir.0, &schema(), None, Some(NotOpen::Locked), false) {
         DatabaseStatus::Unreadable { message } => {
             assert_eq!(message, "The records are protected by a password and have not been opened yet.")
         }

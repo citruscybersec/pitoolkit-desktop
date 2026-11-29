@@ -34,9 +34,10 @@ use log::{info, warn};
 use serde::Serialize;
 
 use crate::{
-    cancel_waiting, companion_of, copy_left_behind, go_on, has_content, key_path, live, looks_encrypted, not_plain,
-    note_is, password_evidence, records_key, remove_note, write_note, Done, Hook, KeyFileState, Point, Problem, RecordsKey,
-    Refused, Switched,
+    cancel_waiting, companion_of, copy_left_behind, go_on, key_path, live, looks_encrypted, missing_here, not_plain,
+    note_is, password_evidence, records_key, remove_note, switch_copy_waiting, write_note, Done, Hook, KeyFileState, Point,
+    Problem, RecordsKey, Refused, Switched, CANNOT_TELL_WHILE_MISSING, COPY_WAITING_WHILE_MISSING, NEW_PASSWORD_LINE,
+    OTHER_PASSWORD_WHILE_MISSING,
 };
 
 /// What `check_backup` and `stage_restore` answer for a backup that needs
@@ -119,6 +120,9 @@ pub struct BackupKey {
     source: PathBuf,
     key: keyfile::RecordsKey,
     file: Option<keyfile::KeyFile>,
+    /// `file` was made for a new password the PI chose with the backup's
+    /// recovery key, not the backup's own key file.
+    new_password: bool,
 }
 
 impl std::fmt::Debug for BackupKey {
@@ -179,6 +183,7 @@ pub fn open_backup(
         return Err(Refused::Problem(Problem::NotForThisBackup));
     }
     let info = dbfiles::check_backup(dir, source, schema, Some(&records_key(&key)))?;
+    let new = !onto_protected && companion.is_none();
     let file = match (onto_protected, companion) {
         (true, _) => None,
         (false, Some(file)) => Some(file),
@@ -187,7 +192,7 @@ pub fn open_backup(
         ),
     };
     info!("A protected backup was opened with its own key and checked.");
-    Ok((BackupKey { source: source.to_path_buf(), key, file }, info))
+    Ok((BackupKey { source: source.to_path_buf(), key, file, new_password: new }, info))
 }
 
 /// Stages a protected backup opened by `open_backup`, to be put in place at
@@ -246,11 +251,17 @@ pub(crate) fn stage_backup_with(
     if key.exists() && note_is(dir, Switched::RestoreProtected) && dbfiles::restore_pending(dir) {
         return Err("A protected backup is already waiting to be restored. Close PIToolkit and open it again to finish that restore, or cancel it in Settings first. Nothing was changed.".into());
     }
-    if key.exists() && !has_content(&live(dir)) && !dbfiles::restore_pending(dir) && dbfiles::unfinished_restore(dir).is_none() {
-        // The protected records are not in their place. A backup made with
-        // the same key is restored as it is: the key file here opens it.
-        if keyfile::read(&key).ok().map(|f| f.key_id()) != Some(backup.key.key_id()) {
-            return Err("This backup was made with a different password from the one on this PC. To restore it, choose Start again first: then restore it from Settings. Nothing was changed.".into());
+    if missing_here(dir) {
+        // The protected records are not in their place (the one rule). Only
+        // a backup made with the same key is restored, as it is: the key
+        // file here opens it, and stays. Nothing else is made or replaced.
+        if switch_copy_waiting(dir) {
+            return Err(COPY_WAITING_WHILE_MISSING.into());
+        }
+        match keyfile::read(&key) {
+            Ok(file) if file.key_id() == backup.key.key_id() => {}
+            Ok(_) => return Err(OTHER_PASSWORD_WHILE_MISSING.into()),
+            Err(_) => return Err(CANNOT_TELL_WHILE_MISSING.into()),
         }
         let info = dbfiles::stage_restore(dir, source, schema, Some(&theirs))?;
         info!("A protected backup made with the records' own key is ready to restore in place of the missing records.");
@@ -267,7 +278,10 @@ pub(crate) fn stage_backup_with(
     let info = dbfiles::stage_restore(dir, source, schema, Some(&theirs))?;
     let steps = (|| -> Result<(), String> {
         hook(Point::RestoreStaged).map_err(|e| e.to_string())?;
-        write_note(dir, Switched::RestoreProtected, None).map_err(|e| format!("PIToolkit could not write in its own folder ({e})"))?;
+        // The note says which password the restart asks for: the backup's
+        // own, or the new one chosen with its recovery key.
+        let line = backup.new_password.then_some(NEW_PASSWORD_LINE);
+        write_note(dir, Switched::RestoreProtected, line).map_err(|e| format!("PIToolkit could not write in its own folder ({e})"))?;
         hook(Point::RestoreNoted).map_err(|e| e.to_string())?;
         keyfile::write_new(&key, file).map_err(|e| e.to_string())?;
         hook(Point::RestoreKeyWritten).map_err(|e| e.to_string())?;

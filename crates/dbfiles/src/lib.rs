@@ -640,8 +640,10 @@ pub(crate) fn apply_with(
         None if live.symlink_metadata().is_ok() && live_has_records(&live) => {
             // 2. One self-contained file to keep: anything still in its log goes into it first.
             if let Err(e) = fold_side_files(&live, key) {
+                // SQLite may have written the log into the file, and removed
+                // it, before it failed: "nothing was changed" may not be true.
                 return failed(format!(
-                    "The restore could not be started, because PIToolkit could not finish saving the records you have now into one file ({e}). Nothing was changed: your records are as they were. Ask for help, and give them this message."
+                    "The restore could not be started, because PIToolkit could not finish saving the records you have now into one file ({e}). While trying, it may have written their last changes into that file. The records file has not been moved, and the backup has not been put in place. Ask for help, and give them this message."
                 ));
             }
             if let Err(left) = clear_live_name(&live) {

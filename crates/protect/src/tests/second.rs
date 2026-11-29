@@ -257,13 +257,17 @@ fn a_waiting_plain_copy_is_kept_when_the_records_file_is_missing() {
     fs::remove_file(dir.join(SWITCH_NOTE)).unwrap();
     let away = TempFolder::new("second-8-away");
     fs::rename(dir.join(DATABASE_FILE), away.join("gone.db")).unwrap();
-    start_up(&dir.0, &schema(), STAMP);
+    // The records are missing (the key file and the copy both say a password
+    // was set): nothing is put in place, offered as a restore, or removed.
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Missing { .. }));
     assert!(dir.join(STAGED_FILE).exists(), "the only readable copy was removed");
-    // It is offered on the start-up screens: finishing it puts it in place.
-    let unfinished = unfinished_restore(&dir.0, None);
-    assert!(unfinished.is_some_and(|u| u.can_finish));
-    assert!(matches!(finish_restore(&dir.0, &schema(), STAMP, None), Some(RestoreOutcome::Applied { .. })));
-    assert_eq!(plain_titles(&dir.join(DATABASE_FILE)), three());
+    assert_eq!(unfinished_restore(&dir.0, None), None);
+    assert_eq!(finish_restore(&dir.0, &schema(), STAMP, None), None);
+    // Starting again keeps it under the set-aside name, where it can be restored.
+    let base = start_again(&dir.0, STAMP).unwrap();
+    assert_eq!(plain_titles(&dir.join(&base)), three());
+    assert_eq!(start_up(&dir.0, &schema(), LATER), Lock::Off);
+    assert_eq!(take_switch_note(&dir.0), Some(Switched::StartedAgainCopy));
 }
 
 // ---------------------------------------------------------------------------
@@ -370,19 +374,19 @@ fn a_backup_with_another_password_is_refused_in_place_of_missing_records_with_th
 }
 
 #[test]
-fn a_plain_backup_restored_in_place_of_missing_protected_records_opens_without_a_password() {
+fn a_plain_backup_is_not_restored_in_place_of_missing_protected_records() {
+    // It would leave PIToolkit without the password the missing records need.
     let (dir, _key) = protected_folder("second-2p");
     let plain = TempFolder::new("second-2p-plain");
     plain_records(&plain);
     fs::remove_file(dir.join(DATABASE_FILE)).unwrap();
     start_up(&dir.0, &schema(), STAMP);
-    stage_restore(&dir.0, &plain.join(DATABASE_FILE), &schema(), None).unwrap();
-    assert_eq!(start_up(&dir.0, &schema(), LATER), Lock::Off);
-    assert!(matches!(restore_on_start(&dir.0, &schema(), LATER), Some(RestoreOutcome::Applied { .. })));
-    assert_eq!(plain_titles(&dir.join(DATABASE_FILE)), three());
-    // The key file beside plain records is set aside at the next start, never deleted.
-    assert_eq!(start_up(&dir.0, &schema(), "20261128-101700"), Lock::Off);
-    assert_eq!(dir.has_prefix(SET_ASIDE_KEY_PREFIX).len(), 1);
+    let before = dir.snapshot();
+    let refused = stage_restore(&dir.0, &plain.join(DATABASE_FILE), &schema(), None).unwrap_err();
+    assert!(refused.contains("not protected") && refused.contains("Nothing was changed"), "{refused}");
+    assert_eq!(dir.snapshot(), before);
+    assert!(matches!(start_up(&dir.0, &schema(), LATER), Lock::Missing { .. }));
+    assert!(dir.join(KEY_FILE).exists());
 }
 
 // ---------------------------------------------------------------------------

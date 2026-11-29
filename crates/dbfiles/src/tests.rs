@@ -557,7 +557,8 @@ fn applying_stops_before_changing_anything_if_the_log_cannot_be_folded_in() {
     let before = folder_hash(&data);
     let Some(RestoreOutcome::Failed { message, .. }) = apply_pending_restore(&data.0, &schema, STAMP, None) else { panic!() };
     assert!(message.contains("could not finish saving the records you have now into one file"), "{message}");
-    assert!(message.contains("Nothing was changed"), "{message}");
+    // SQLite may have written into the file before failing, so the message never says nothing was changed.
+    assert!(!message.contains("Nothing was changed") && message.contains("has not been moved"), "{message}");
     assert_eq!(folder_hash(&data), before);
     assert!(restore_pending(&data.0));
 }
