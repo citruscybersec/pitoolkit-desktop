@@ -943,3 +943,232 @@ fn a_stop_while_decrypting_leaves_a_plain_copy_that_the_next_start_removes() {
     assert_eq!(titles_with(&live, key()).unwrap(), vec![TITLE; 3]);
     assert_eq!(remove_working_copies(&data.0), WorkingCopies::default());
 }
+
+// ---------------------------------------------------------------------------
+// The SQLCipher release this build pins, and what changed since 4.5.7.
+
+/// SQLCipher, SQLite and OpenSSL as this build has them, read from the engine
+/// itself on a keyed connection.
+fn engine_versions() -> (String, String, String, String) {
+    let dir = TempFolder::new("enc-versions");
+    let path = dir.join("versions.db");
+    block(async move {
+        let options = SqliteConnectOptions::new().filename(&path).create_if_missing(true).disable_statement_logging();
+        let mut conn = check::connect_keyed(options, Some(&key().pragma_value())).await.unwrap();
+        let mut answers = Vec::new();
+        for sql in ["PRAGMA cipher_version", "SELECT sqlite_version()", "PRAGMA cipher_provider", "PRAGMA cipher_provider_version"] {
+            answers.push(sqlx::query_scalar::<_, String>(sql).fetch_one(&mut conn).await.unwrap());
+        }
+        conn.close().await.unwrap();
+        (answers[0].clone(), answers[1].clone(), answers[2].clone(), answers[3].clone())
+    })
+}
+
+/// The OpenSSL release the Windows app links, built from its official
+/// tarball by `.github/actions/openssl` (which sets `OPENSSL_NO_VENDOR`).
+fn official_openssl_release() -> &'static str {
+    include_str!("../../../../.github/actions/openssl/release.env")
+        .lines()
+        .find_map(|l| l.strip_prefix("OPENSSL_VERSION="))
+        .expect("release.env names OPENSSL_VERSION")
+}
+
+/// Any other build (a developer's tests, on Linux for one) compiles OpenSSL
+/// with the `openssl-src` crate instead. `openssl-sys` accepts only its
+/// 300.x releases, whose newest 3.5 LTS build is 300.5.5 (OpenSSL 3.5.5),
+/// pinned in the lock files. Still a supported series, but not its newest
+/// patch release: the app itself never ships with it.
+const VENDORED_OPENSSL: &str = "3.5.5";
+
+/// Pinned on purpose: a change of SQLCipher, SQLite or OpenSSL must be a
+/// decision, made with `patched/libsqlite3-sys/README.md`,
+/// `.github/actions/openssl/release.env`, `licenses/` and the Licences page,
+/// and never arrive unnoticed through a lock file.
+#[test]
+fn the_engine_is_the_sqlcipher_release_this_build_pins() {
+    let (cipher, sqlite, provider, provider_version) = engine_versions();
+    let official = option_env!("OPENSSL_NO_VENDOR").is_some_and(|v| v != "0");
+    let openssl = if official { official_openssl_release() } else { VENDORED_OPENSSL };
+    println!(
+        "SQLCipher {cipher}; SQLite {sqlite}; provider {provider}, {provider_version} ({})",
+        if official { "the official release the app ships with" } else { "openssl-src, for tests only" }
+    );
+    assert_eq!(cipher, "4.20.0 community");
+    assert_eq!(sqlite, "3.54.1");
+    assert_eq!(sqlcipher_version().as_deref(), Some("4.20.0 community"));
+    assert_eq!(provider, "openssl");
+    // The 3.5 long-term-support series, supported until 8 April 2030.
+    assert!(openssl.starts_with("3.5."), "{openssl}");
+    assert!(provider_version.starts_with(&format!("OpenSSL {openssl} ")), "{provider_version}, expected {openssl}");
+}
+
+/// SQLCipher 4.7 refuses any statement that reads an encrypted file, even
+/// `SELECT 1`, until the key is set (4.5.7 answered it). Every connection
+/// the app makes sends the key first, then checks `PRAGMA cipher_version`
+/// answers before it reads anything, so its sequences are unaffected.
+#[test]
+fn nothing_reads_encrypted_records_before_the_key_and_the_app_always_keys_first() {
+    let dir = TempFolder::new("enc-before-key");
+    let live = dir.join(DATABASE_FILE);
+    make_encrypted(&live, TITLE);
+    let path = live.clone();
+    let (unkeyed, keyed) = block(async move {
+        let options = SqliteConnectOptions::new().filename(&path).read_only(true).disable_statement_logging();
+        let mut conn = options.clone().connect().await.unwrap();
+        let unkeyed = sqlx::query_scalar::<_, i64>("SELECT 1").fetch_one(&mut conn).await.map_err(|e| e.to_string());
+        let _ = conn.close().await;
+        // The app's way: the key, then the guard, then the first read.
+        let mut conn = check::connect_keyed(options, Some(&key().pragma_value())).await.unwrap();
+        let one = sqlx::query_scalar::<_, i64>("SELECT 1").fetch_one(&mut conn).await.unwrap();
+        let cases = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM cases").fetch_one(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        (unkeyed, (one, cases))
+    });
+    let refused = unkeyed.unwrap_err();
+    assert!(refused.contains("file is not a database"), "SQLCipher said: {refused}");
+    assert_eq!(keyed, (1, 3));
+    // The guard itself: on a keyed connection SQLCipher answers it, and a
+    // connection where it would not answer is never used with a key.
+    let path = live.clone();
+    let answered = block(async move {
+        let options = SqliteConnectOptions::new().filename(&path).read_only(true).disable_statement_logging();
+        let mut conn = options.pragma("key", key().pragma_value().as_str().to_owned()).connect().await.unwrap();
+        let answered = check::confirm_sqlcipher(&mut conn).await.is_ok();
+        let _ = conn.close().await;
+        answered
+    });
+    assert!(answered);
+}
+
+/// SQLCipher 4.7 reports errors from `sqlcipher_export` that earlier
+/// releases could let pass. `sqlcipher_export` itself must fail on records
+/// with a damaged page, and the app's copy (which also reads every table
+/// before and after) must fail, leave nothing behind, and leave the records
+/// as they were.
+#[test]
+fn an_export_from_damaged_records_fails_and_leaves_nothing_behind() {
+    let schema = app_schema();
+    let dir = TempFolder::new("enc-export-damaged");
+    let source = dir.join("records.db");
+    build_encrypted_db(&source, 40, &key());
+    let mut bytes = fs::read(&source).unwrap();
+    // Page 2 is a table's root in every records file, so the export reads it.
+    bytes[4096 + 100] ^= 0x01;
+    fs::write(&source, &bytes).unwrap();
+    let (from, to) = (source.clone(), dir.join("direct.db"));
+    let direct = block(async move {
+        let options = SqliteConnectOptions::new().filename(&from).create_if_missing(true).disable_statement_logging();
+        let mut conn = check::connect_keyed(options, Some(&key().pragma_value())).await.unwrap();
+        sqlx::query("ATTACH DATABASE ?1 AS converted KEY ''")
+            .bind(to.to_string_lossy().into_owned())
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        let exported = sqlx::query("SELECT sqlcipher_export('converted')").fetch_all(&mut conn).await.map(|_| ());
+        let _ = conn.close().await;
+        exported.map_err(|e| e.to_string())
+    });
+    let error = direct.unwrap_err();
+    assert!(error.contains("malformed") || error.contains("not a database"), "{error}");
+    let _ = fs::remove_file(dir.join("direct.db"));
+    for dest_key in [None, Some(wrong_key())] {
+        let dest = dir.join("copy.db");
+        let error = export_checked(&source, Some(&key()), &dest, dest_key.as_ref(), &schema, &mut |_| Ok(())).unwrap_err();
+        println!("export refused: {error}");
+        assert!(!dest.exists(), "a copy was left behind");
+        assert_eq!(fs::read(&source).unwrap(), bytes, "the export changed the records");
+    }
+    assert!(!dir.names().iter().any(|n| n.starts_with("copy.db")), "{:?}", dir.names());
+}
+
+// SQLCipher's own log. Since 4.6 it writes warnings to stderr unless told
+// not to; a test cannot capture what C code writes there, so each case runs
+// in a new process of this test program and its output is read here.
+
+/// Runs the ignored test `name` below on its own in a new process, and
+/// returns everything it wrote to stdout and stderr.
+fn output_of_child(name: &str) -> String {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("tests::encrypted::{name}"), "--ignored", "--nocapture", "--test-threads", "1"])
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("1 passed"), "{name} failed:\n{text}");
+    text
+}
+
+/// SQLCipher's log lines: a time, then the level and the source
+/// ("2026-11-29 01:21:59.072: ERROR CORE sqlcipher_page_cipher: …").
+fn sqlcipher_log_lines(output: &str) -> Vec<&str> {
+    output
+        .lines()
+        .filter(|l| [": TRACE ", ": DEBUG ", ": INFO ", ": WARN ", ": ERROR "].iter().any(|level| l.contains(level)))
+        .collect()
+}
+
+fn every_key_form_absent(output: &str) {
+    for k in [TEST_KEY, OTHER_KEY] {
+        let hex: String = k.iter().map(|b| format!("{b:02x}")).collect();
+        for form in [hex.clone(), hex.to_uppercase(), String::from_utf8_lossy(&k).into_owned()] {
+            assert!(!output.contains(&form[..16]), "key material in the output");
+        }
+    }
+}
+
+/// Every way the app meets a wrong key: the pool, the start-up check, the
+/// backup check, and turning the password off.
+fn wrong_key_everywhere() {
+    let schema = app_schema();
+    let dir = TempFolder::new("enc-quiet");
+    let live = dir.join(DATABASE_FILE);
+    make_encrypted(&live, TITLE);
+    assert!(titles_with(&live, wrong_key()).is_err());
+    assert!(matches!(database_status(&dir.0, &schema, Some(&wrong_key())), DatabaseStatus::Unreadable { .. }));
+    let other = TempFolder::new("enc-quiet-check");
+    assert!(check_backup(&other.0, &live, &schema, Some(&wrong_key())).is_err());
+    assert!(stage_decryption(&dir.0, &schema, &wrong_key()).is_err());
+}
+
+/// Turns SQLCipher's log on at warning level, as 4.6 and later do unless
+/// the build says otherwise. The level is one setting for the whole program.
+fn turn_sqlcipher_logging_on() {
+    block(async {
+        let mut conn = SqliteConnectOptions::new().filename(":memory:").disable_statement_logging().connect().await.unwrap();
+        let level: String = sqlx::query_scalar("PRAGMA cipher_log_level = WARN").fetch_one(&mut conn).await.unwrap();
+        assert_eq!(level, "WARN");
+        conn.close().await.unwrap();
+    });
+}
+
+#[test]
+#[ignore = "run in its own process by sqlcipher_writes_nothing_on_a_wrong_key"]
+fn child_meets_a_wrong_key_everywhere() {
+    wrong_key_everywhere();
+}
+
+#[test]
+#[ignore = "run in its own process by sqlcipher_writes_nothing_on_a_wrong_key"]
+fn child_meets_a_wrong_key_everywhere_with_the_log_on() {
+    turn_sqlcipher_logging_on();
+    wrong_key_everywhere();
+}
+
+/// The build sets SQLCipher's default log level to none
+/// (`patched/libsqlite3-sys`). Without that, as with libsqlite3-sys 0.40,
+/// this test fails: then send `PRAGMA cipher_log_level = NONE` on every
+/// connection instead.
+#[test]
+fn sqlcipher_writes_nothing_on_a_wrong_key() {
+    // The control: the same steps with SQLCipher's log on do write to
+    // stderr, so the capture works and the test can fail.
+    let noisy = output_of_child("child_meets_a_wrong_key_everywhere_with_the_log_on");
+    let lines = sqlcipher_log_lines(&noisy);
+    assert!(lines.iter().any(|l| l.contains("hmac check failed")), "the control printed no SQLCipher log line:\n{noisy}");
+    every_key_form_absent(&noisy);
+
+    // As built: nothing.
+    let quiet = output_of_child("child_meets_a_wrong_key_everywhere");
+    assert_eq!(sqlcipher_log_lines(&quiet), Vec::<&str>::new(), "{quiet}");
+    assert!(!quiet.to_ascii_lowercase().contains("hmac"), "{quiet}");
+    every_key_form_absent(&quiet);
+}

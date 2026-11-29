@@ -8,26 +8,29 @@ every copy of the app, and their texts are here:
 
 | Library | What it does in PIToolkit | Licence | Text |
 | --- | --- | --- | --- |
-| SQLCipher 4.5.7 (Zetetic LLC), which includes SQLite 3.45.3 | Stores the records, encrypted when encryption is on | BSD 3-clause; SQLite itself is in the public domain | [SQLCipher.txt](SQLCipher.txt) |
-| OpenSSL 3.6.3 (The OpenSSL Project Authors) | The AES and HMAC code SQLCipher encrypts with | Apache License 2.0 | [OpenSSL.txt](OpenSSL.txt) |
+| SQLCipher 4.20.0 (Zetetic LLC), which includes SQLite 3.54.1 | Stores the records, encrypted when encryption is on | BSD 3-clause; SQLite itself is in the public domain | [SQLCipher.txt](SQLCipher.txt) |
+| OpenSSL 3.5.9 (The OpenSSL Project Authors) | The AES and HMAC code SQLCipher encrypts with | Apache License 2.0 | [OpenSSL.txt](OpenSSL.txt) |
 
-Both are compiled into the app from source by the `libsqlite3-sys` and
-`openssl-src` crates, at the versions pinned in `src-tauri/Cargo.lock`. When
-either version changes, update the table and replace the text with the one
-from the new version's source (`sqlcipher/LICENSE` in `libsqlite3-sys`,
-`openssl/LICENSE.txt` in `openssl-src`).
+Both are compiled into the app from source. SQLCipher is built by the
+`libsqlite3-sys` crate (the copy in `patched/libsqlite3-sys`) from the
+sources in the `sqlcipher-src` crate, at the version pinned in
+`src-tauri/Cargo.lock`. OpenSSL is built by the Windows workflows from the
+official release named in `.github/actions/openssl/release.env`. When either
+version changes, update the table and replace the text with the one from
+the new version's source (`sqlcipher/LICENSE-sqlcipher` in `sqlcipher-src`,
+which is SQLCipher's own `LICENSE.md`; `LICENSE.txt` in OpenSSL's tarball).
 
 ## What the Licences page in the app shows
 
 The Licences page (Settings, About, "Licences";
 `src/features/settings/LicencesScreen.tsx`) bundles these texts and must show at least:
 
-- **SQLCipher:** the name and version, "Copyright (c) 2008-2020 Zetetic LLC.
+- **SQLCipher:** the name and version, "Copyright (c) 2025, ZETETIC LLC.
   All rights reserved.", and the whole of `SQLCipher.txt` (the three
   conditions and the disclaimer). The BSD licence requires this notice in the
   documentation or other materials that come with the app.
-- **OpenSSL:** the name and version, "Copyright 1999-2025 The OpenSSL Project
-  Authors. All Rights Reserved.", and the whole Apache License 2.0
+- **OpenSSL:** the name and version, "Copyright (c) 1998-2026 The OpenSSL
+  Project Authors. All rights reserved." (from its `README.md`), and the whole Apache License 2.0
   (`OpenSSL.txt`), since the app is distributed with OpenSSL in it. OpenSSL 3
   has no NOTICE file, so there is nothing further to show. PIToolkit does not
   change OpenSSL's source.

@@ -34,7 +34,9 @@ cargo test --manifest-path crates/casefiles/Cargo.toml
 cargo test --manifest-path crates/dbfiles/Cargo.toml
 ```
 
-All of them must pass. Then look at the screens you changed, at the app's normal window size (1200×835) and at 1000×700.
+All of them must pass. The records crates (`crates/dbfiles`, `crates/protect`) compile SQLCipher and OpenSSL from source, which needs a C compiler and Perl. On your machine OpenSSL comes from the `openssl-src` crate (OpenSSL 3.5.5, for tests only); the Windows app is built with the newest 3.5 release, named in `.github/actions/openssl/release.env`, and the test `the_engine_is_the_sqlcipher_release_this_build_pins` knows which of the two it is looking at.
+
+Then look at the screens you changed, at the app's normal window size (1200×835) and at 1000×700.
 
 A pull request should do one thing, say what it does and how you checked it, and include tests for any data code it adds or changes. Database changes are new numbered files in `migrations/`; existing migration files are never edited, because installed copies have already run them.
 
