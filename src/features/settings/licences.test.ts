@@ -16,12 +16,18 @@ describe('the Licences page', () => {
 
   it('names the versions listed in licenses/README.md, so the two are changed together', () => {
     const table = read('licenses/README.md');
-    for (const version of ['SQLCipher 4.5.7', 'SQLite 3.45.3', 'OpenSSL 3.6.3']) {
+    for (const version of ['SQLCipher 4.20.0', 'SQLite 3.54.1', 'OpenSSL 3.5.9']) {
       expect(table).toContain(version);
       expect(LICENCES.map((entry) => entry.name).join(' ')).toContain(version);
     }
-    expect(LICENCES[1].licence).toContain('Copyright (c) 2008-2020 Zetetic LLC. All rights reserved.');
-    expect(LICENCES[2].licence).toContain('Copyright 1999-2025 The OpenSSL Project Authors. All Rights Reserved.');
+    expect(LICENCES[1].licence).toContain('Copyright (c) 2025, ZETETIC LLC. All rights reserved.');
+    expect(LICENCES[2].licence).toContain('Copyright (c) 1998-2026 The OpenSSL Project Authors. All rights reserved.');
+  });
+
+  it('names the OpenSSL release the Windows app is built with', () => {
+    const release = read('.github/actions/openssl/release.env').match(/^OPENSSL_VERSION=(.+)$/m)?.[1];
+    expect(release).toMatch(/^3\.5\.\d+$/);
+    expect(LICENCES[2].name).toBe(`OpenSSL ${release}`);
   });
 
   it('has its own place under Settings', () => {
