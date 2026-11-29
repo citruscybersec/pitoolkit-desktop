@@ -508,8 +508,8 @@ function RestoreNotPut({ support }: { support?: ReactNode }) {
         >
           {WORDS.damagedRecords.cancelRestore}
         </Button>
-        {support}
       </div>
+      {support !== undefined && <div className="actions lock-gate-actions">{support}</div>}
       {restore.problem !== null && (
         <Callout tone="warning">
           <p>{restore.problem}</p>
