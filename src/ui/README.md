@@ -13,7 +13,7 @@ Rules that apply to all of them:
 - Everything works by keyboard. The components handle this; do not add mouse-only behaviour around them.
 - Feature styles go in `src/features/<id>/<id>.css` with class names that start with the feature id. Use the CSS variables in `src/styles.css`. No new colours or fonts.
 
-Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [Switch](#switch) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
+Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [ShowMore](#showmore) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [Switch](#switch) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
 
 ---
 
@@ -179,6 +179,26 @@ A table inside a card. Show an `EmptyState` instead when there are no rows.
 ```
 
 To link from a row, put a `Link` (from `src/app/router.ts`) with `className="link"` in a cell.
+
+## ShowMore
+
+Under a list that can grow to thousands of rows (cases, contacts, invoices, a busy case's time entries): it shows the first `LIST_PAGE` (100) rows and a button for 100 more, so the screen never draws every row at once. Nothing shows while every row is on screen.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `shown` | `number` | Required. Rows on the screen now. |
+| `total` | `number` | Required. Rows in all. |
+| `noun` | `string` | Required. What the rows are, plural: `"cases"`. |
+| `onMore` | `() => void` | Required. |
+| `busy` | `boolean` | While more rows are being read. |
+
+`useShowMore(resetKey)` keeps the count: `limit` starts at 100 and goes back to 100 when `resetKey` changes (a new search, another case); `more()` adds 100. For a list the database pages, ask for `limit` rows and count the rest with a `COUNT(*)` query; for rows already loaded, show `rows.slice(0, limit)`.
+
+```tsx
+const { limit, more } = useShowMore(record.id);
+<Table rows={entries.slice(0, limit)} … />
+<ShowMore shown={Math.min(limit, entries.length)} total={entries.length} noun="time entries" onMore={more} />
+```
 
 ## Tabs
 
