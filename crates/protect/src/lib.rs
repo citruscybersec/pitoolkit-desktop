@@ -905,7 +905,9 @@ fn undo_turn_on(dir: &Path, hook: Hook) {
         _ if started_again(dir) => None,
         Some((Switched::RestoreProtected, _)) => Some(Switched::RestoreUndone),
         Some((Switched::On, _)) => Some(Switched::OnUndone),
-        _ if switch_staged(dir) => Some(Switched::OnUndone),
+        // Only a copy noted as made from the records is a turn-on's: one
+        // whose note was lost may be a backup the PI chose.
+        _ if staged_from(dir).as_deref() == Some(DATABASE_FILE) => Some(Switched::OnUndone),
         _ => Some(Switched::RestoreUndone),
     };
     if cancel_waiting(dir, hook).is_err() {

@@ -142,3 +142,24 @@ fn finding_3_a_chosen_restore_whose_note_was_lost_is_said_not_to_be_restored() {
     let mut again = Session::new(RecordsLock::NoKeyNeeded);
     assert_eq!(again.lock_state(&dir.0).just_switched, None);
 }
+
+// ---------------------------------------------------------------------------
+// The review's item 6: a PI who never asked for a password is never told
+// that the password could not be set.
+
+#[test]
+fn item_6_a_damaged_restore_whose_note_was_lost_says_the_backup_was_not_restored() {
+    let dir = TempFolder::new("f5-6");
+    plain_records(&dir);
+    let (_out, backup) = plain_backup("f5-6-b");
+    stage_restore(&dir.0, &backup, &schema(), None).unwrap();
+    garble(&dir.join(STAGED_FILE), 0, 100);
+    fs::remove_file(dir.join(STAGED_INFO)).unwrap();
+    let started = start(&dir.0, &schema(), LATER);
+    assert_eq!(started.lock, Lock::Off);
+    let mut session = Session::new(RecordsLock::from_lock(started.lock));
+    let state = session.lock_state(&dir.0);
+    assert_eq!((state.state, state.just_switched), ("off", Some(Switched::RestoreUndone)));
+    assert_eq!(session.opened_by_shell(&dir.0), Ok(false));
+    assert_eq!(plain_titles(&dir.join(DATABASE_FILE)), three());
+}
