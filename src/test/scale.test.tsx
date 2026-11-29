@@ -146,28 +146,28 @@ const PLAN_RULES: [string, PlanRule][] = [
   // The case list: newest first by id, so no sort; the count reads the table, which is small per row.
   ['FROM cases c LEFT JOIN contacts k ON k.id = c.client_contact_id', { scans: ['cases'] }],
   ['SELECT COUNT(*) AS n FROM cases c', { scans: ['cases'] }],
-  // The contact list sorts by name ignoring case; contacts_name is in binary order.
+  // The contact list in name order ignoring case: contacts_name_nocase. A search may still sort what it finds.
   ['FROM contacts c LEFT JOIN contacts o ON o.id = c.organisation_id WHERE', { scans: ['contacts'], sort: 'name ignoring case' }],
-  ['ORDER BY c.name COLLATE NOCASE, c.id LIMIT', { scans: ['contacts'], sort: 'name ignoring case' }],
+  ['ORDER BY c.name COLLATE NOCASE, c.id LIMIT', {}],
   ['SELECT COUNT(*) AS n FROM contacts c', { scans: ['contacts'] }],
-  // Invoices newest first: no index on the issue date yet.
-  ['FROM invoices i JOIN cases c ON c.id = i.case_id ORDER BY i.issue_date DESC', { scans: ['invoices'], sort: 'issue date (waits for an index)' }],
+  // Invoices newest first: invoices_issued.
+  ['FROM invoices i JOIN cases c ON c.id = i.case_id ORDER BY i.issue_date DESC', {}],
   ['SELECT COUNT(*) AS n FROM invoices i', { scans: ['invoices'] }],
   ["FROM invoices WHERE status = 'sent'", { scans: ['invoices'] }],
   // Work not invoiced: the unbilled items, grouped by case, then the cases by title.
   ['WITH items (case_id, time_cents', { scans: ['service_jobs'], sort: 'grouping and title order' }],
-  // Today and the calendar: dates in a range.
+  // Today and the calendar: dates in a range, by the date indexes.
   ['FROM calendar_events WHERE event_date >= $1', { sort: 'time of day within a date' }],
-  ["FROM cases\n     WHERE status <> 'closed' AND due_date IS NOT NULL", { scans: ['cases'], sort: 'due date (waits for an index)' }],
-  ['FROM tasks t LEFT JOIN cases c ON c.id = t.case_id', { scans: ['tasks'], sort: 'due date (waits for an index)' }],
+  ["FROM cases\n     WHERE status <> 'closed' AND due_date IS NOT NULL", {}],
+  ['FROM tasks t LEFT JOIN cases c ON c.id = t.case_id', {}],
   ['FROM service_jobs j JOIN cases c ON c.id = j.case_id', { scans: ['service_jobs'], sort: 'serve-by date' }],
-  ['FROM client_updates u JOIN cases c ON c.id = u.case_id', { scans: ['client_updates'], sort: 'due date' }],
+  ['FROM client_updates u JOIN cases c ON c.id = u.case_id', {}],
   ['SELECT id, title FROM cases WHERE id IN (SELECT value FROM json_each($1))', { scans: ['json_each'] }],
-  // A case's invoices with their typed lines: invoice_lines has no index on its invoice yet.
-  ['FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE case_id = $1)', { scans: ['invoice_lines'], sort: 'line order' }],
-  ['FROM invoice_lines WHERE invoice_id = $1', { scans: ['invoice_lines'], sort: 'line order' }],
-  // A contact's cases: the cases where they are the client have no index yet.
-  ['WHERE client_contact_id = $1 OR id IN (SELECT case_id FROM case_contacts WHERE contact_id = $1)', { scans: ['cases'], sort: 'newest first' }],
+  // A case's invoices with their typed lines: invoice_lines_invoice.
+  ['FROM invoice_lines WHERE invoice_id IN (SELECT id FROM invoices WHERE case_id = $1)', { sort: 'line order' }],
+  ['FROM invoice_lines WHERE invoice_id = $1', { sort: 'line order' }],
+  // A contact's cases: cases_client and case_contacts_contact.
+  ['WHERE client_contact_id = $1 OR id IN (SELECT case_id FROM case_contacts WHERE contact_id = $1)', { sort: 'newest first' }],
 ];
 
 /** Tables that grow with the practice. A full scan of any other table is never a problem. */
