@@ -64,6 +64,15 @@ export function useLockNotice(recordsOpen: boolean): ReactNode {
           <p>{status.justSwitched === 'started-again-copy' ? WORDS.after.setAsideCopyLine : WORDS.after.setAsideMissingLine}</p>
         </Notice>
       ) : null;
+    case 'started-again-copy-waiting':
+      return status.state === 'off' ? (
+        <Notice title={WORDS.after.setAsideMissingTitle} onContinue={finish}>
+          <p>
+            {WORDS.after.setAsideCopyWaitingLine}
+            <More label="More about where the copy is">{WORDS.after.setAsideCopyWaitingMore}</More>
+          </p>
+        </Notice>
+      ) : null;
     case 'on-undone':
       return status.state === 'off' ? (
         <Notice title={WORDS.after.onUndoneTitle} onContinue={finish}>

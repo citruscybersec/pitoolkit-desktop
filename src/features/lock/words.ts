@@ -42,6 +42,13 @@ export const WORDS = {
     copyLine:
       'PIToolkit still has a copy of your records, made while the password was being changed. If the file does not come back, Start again keeps that copy for you to restore from Settings.',
     goneLine: 'Records gone for good, and no backup?',
+    restoreCancelled: 'The restore was cancelled. Your password and its key file are kept as they are.',
+  },
+  /** A protected backup chosen on a PC with no records file, and no password before it, that did not go in at the restart. */
+  restoreNotPut: {
+    title: 'The backup was not restored',
+    line: 'The protected backup you chose could not be put in place, so nothing has been opened.',
+    stillWaiting: 'It is still waiting. Try again makes another attempt; or cancel it: PIToolkit then opens without a password, as before you chose it.',
   },
   damagedRecords: {
     title: 'Your records file is damaged',
@@ -74,6 +81,7 @@ export const WORDS = {
     notForTheseOrDamaged:
       'That recovery key did not open your records. Either it is for other records, or your records file is damaged.',
     cannotTellLine: 'With the key file damaged or gone, PIToolkit cannot tell which.',
+    cannotTellNewerLine: 'With the key file made by a newer version of PIToolkit, this version cannot read it, so it cannot tell which.',
     cannotTellMore:
       'If the sheet is the one for this PC, the records file is damaged: save a support file for whoever helps you with PIToolkit. A backup can be restored after starting again.',
     lostBoth: 'Lost the recovery key too?',
@@ -212,6 +220,10 @@ export const WORDS = {
       'Your records file was not here, so only its key file was set aside. If the file turns up, your recovery key opens it.',
     setAsideCopyLine:
       'Your records file was not here, so its key file was set aside, with the copy of your records PIToolkit made while the password was being changed. That copy is listed under Kept before a restore in Settings.',
+    setAsideCopyWaitingLine:
+      'Your records file was not here, so its key file was set aside. The copy of your records PIToolkit made while the password was being changed is beside it, but could not be given its set-aside name, so it is not listed in Settings.',
+    setAsideCopyWaitingMore:
+      'It is in PIToolkit’s own folder on this PC, beside the key file that was set aside, with a name ending in .waiting. PIToolkit never deletes it.',
     onUndoneTitle: 'Your records were not protected',
     onUndoneLine: 'The password could not be set, so your records are as they were, without a password. You can set it again in Settings.',
     restoreUndoneTitle: 'The backup was not restored',

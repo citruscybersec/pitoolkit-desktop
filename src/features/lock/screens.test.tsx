@@ -38,7 +38,8 @@ vi.mock('../../lib/files', async (importOriginal) => {
   return {
     ...real,
     getStartupReport: (options?: { recover?: boolean }) => {
-      control.order.push('startup-check');
+      // The start-up check runs it with `recover`; the password's screens only read the report.
+      control.order.push(options?.recover === true ? 'startup-check' : 'report-read');
       return real.getStartupReport(options);
     },
   };
@@ -58,6 +59,7 @@ vi.mock('../../lib/db', async (importOriginal) => {
 const { App } = await import('../../app/App');
 const { DeleteCopyDialog } = await import('./Notice');
 const lock = await import('../../lib/lock');
+const files = await import('../../lib/files');
 
 let dom: ReturnType<typeof installTestDom>;
 let win: TestWindow;
@@ -80,6 +82,7 @@ async function open(search = '', hash = '#/today') {
   control.order = [];
   win.location.search = search;
   resetLockForTests();
+  files.resetPreviewRestoreForTests();
   win.setHash(hash);
   await act(async () => root.render(<App />));
   await settle();
@@ -853,5 +856,60 @@ describe('a turn-off that did not happen', () => {
     expect(text()).toContain('The change could not be finished, so your records are still protected by your password.');
     await press('Continue');
     expect(showsShell()).toBe(true);
+  });
+});
+
+describe('a backup restored in place of missing records that did not go in at the restart', () => {
+  it('stays on the missing screen, says the backup was not restored and still waits, and offers Try again and Cancel', async () => {
+    await open('?simulate=locked-missing-restore-failed');
+    expect(heading()).toBe('PIToolkit cannot find your records');
+    expect(showsShell()).toBe(false);
+    expect(control.order).not.toContain('records');
+    expect(text()).toContain('The backup you chose was not restored.');
+    expect(text()).toContain('It is still waiting. Try again makes another attempt; or cancel it and choose another backup.');
+    expect(button('Try again')).toBeDefined();
+    await more('More about what happened');
+    expect(text()).toContain('files that do not belong to the restored records are in the way');
+    await press('Cancel the restore');
+    expect(text()).not.toContain('It is still waiting.');
+    expect(text()).toContain('The restore was cancelled. Your password and its key file are kept as they are.');
+    expect(heading()).toBe('PIToolkit cannot find your records');
+    expect(showsShell()).toBe(false);
+  });
+
+  it('for a protected backup chosen on a PC with no records file, says only that the backup waits', async () => {
+    await open('?simulate=locked-missing-restore-waiting');
+    expect(heading()).toBe('The backup was not restored');
+    expect(text()).not.toContain('Your protected records are not where PIToolkit keeps them');
+    expect(text()).toContain('It is still waiting. Try again makes another attempt; or cancel it: PIToolkit then opens without a password, as before you chose it.');
+    expect(button('Try again')).toBeDefined();
+    const before = lock.restartCount();
+    await press('Cancel the restore');
+    expect(lock.restartCount()).toBe(before + 1);
+  });
+});
+
+describe('starting again when the copy could not take its set-aside name', () => {
+  it('does not say the copy is listed in Settings, and says where it is', async () => {
+    await open('?simulate=started-again-copy-waiting');
+    expect(heading()).toBe('PIToolkit started again with no records');
+    expect(text()).toContain('is beside it, but could not be given its set-aside name, so it is not listed in Settings.');
+    expect(text()).not.toContain('That copy is listed under Kept before a restore');
+    await more('More about where the copy is');
+    expect(text()).toContain('with a name ending in .waiting');
+  });
+});
+
+describe('the recovery key with a key file from a newer version', () => {
+  it('does not call that key file damaged or gone when the key does not open the records', async () => {
+    await open('?simulate=locked-newer-records-damaged');
+    await press('Use your recovery key');
+    await type('Recovery key', PREVIEW_RECOVERY_GROUPS.join(' '));
+    await type('New password', 'river stone lamp');
+    await type('Type the new password again', 'river stone lamp');
+    await press('Open with the new password');
+    expect(text()).toContain('That recovery key did not open your records.');
+    expect(text()).not.toContain('damaged or gone');
+    expect(text()).toContain('made by a newer version of PIToolkit');
   });
 });

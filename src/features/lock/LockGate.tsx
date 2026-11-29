@@ -12,7 +12,11 @@
 //    the password, and Start again. Nothing is opened, made, removed or set
 //    aside, so no new, empty records are made and the key file stays. Also
 //    when the file goes while the password screen is showing: the right
-//    password then leads here.
+//    password then leads here. A backup restored here that did not go in at
+//    the restart is said, still waiting, with Try again and Cancel the
+//    restore (which keeps the key file). A protected backup chosen on a PC
+//    with no records file and no password that did not go in gets its own
+//    screen: there are no protected records to look for.
 //  - The password or recovery key was right, but the records file is
 //    damaged: say so, and offer a restore, which keeps the password. A
 //    restore chosen there that did not finish is said, with its way on.
@@ -54,7 +58,7 @@ type Screen =
   | { kind: 'unlock' }
   | { kind: 'recover'; keyFile: RecoverKeyFile }
   | { kind: 'newer' }
-  | { kind: 'missing'; copyWaiting: boolean }
+  | { kind: 'missing'; copyWaiting: boolean; restoreWaiting: boolean }
   | { kind: 'damaged' };
 
 /** What the shell hands the start-up screens from the data-safety feature. */
@@ -74,7 +78,7 @@ export function screenFor(status: LockStatus): Screen | null {
     case 'unlocked':
       return null;
     case 'missing':
-      return { kind: 'missing', copyWaiting: status.copyWaiting === true };
+      return { kind: 'missing', copyWaiting: status.copyWaiting === true, restoreWaiting: status.restoreWaiting === true };
     case 'damaged':
       return { kind: 'damaged' };
     case 'locked':
@@ -119,7 +123,11 @@ export function LockGate({ onOpen, extras = {} }: { onOpen: () => void; extras?:
         />
       );
     case 'missing':
-      return <Missing extras={extras} copyWaiting={screen.copyWaiting} />;
+      return screen.restoreWaiting ? (
+        <RestoreNotPut support={extras.support} />
+      ) : (
+        <Missing extras={extras} copyWaiting={screen.copyWaiting} />
+      );
     case 'damaged':
       return <Damaged extras={extras} />;
     case 'recover':
@@ -330,9 +338,11 @@ function TryAgain() {
  */
 function Missing({ extras, copyWaiting }: { extras: GateExtras; copyWaiting: boolean }) {
   const [startingAgain, setStartingAgain] = useState(false);
+  const restore = useFailedRestore();
   return (
     <LockScreen title={WORDS.missing.title}>
       <p>{WORDS.missing.line}</p>
+      <FailedRestore restore={restore} cancelled={WORDS.missing.restoreCancelled} />
       <p>
         {WORDS.missing.check}
         <More label="More about the records file">{WORDS.missing.checkMore}</More>
@@ -373,61 +383,12 @@ function Missing({ extras, copyWaiting }: { extras: GateExtras; copyWaiting: boo
  * waiting, so Try again makes another attempt, or it can be cancelled.
  */
 function Damaged({ extras }: { extras: GateExtras }) {
-  const [failed, setFailed] = useState<{ outcome: Extract<RestoreOutcome, { outcome: 'failed' }>; waiting: boolean } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  useEffect(() => {
-    let gone = false;
-    // Only reads: the records are not opened or changed by it.
-    getStartupReport()
-      .then((report) => {
-        if (!gone && report.restore?.outcome === 'failed') setFailed({ outcome: report.restore, waiting: report.restorePending });
-      })
-      .catch(() => {
-        // Without the report the screen says what it always did.
-      });
-    return () => {
-      gone = true;
-    };
-  }, []);
-
-  async function cancel() {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await cancelRestore();
-      setFailed((now) => (now ? { ...now, waiting: false } : now));
-    } catch (error) {
-      setProblem(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const restore = useFailedRestore();
   return (
     <LockScreen title={WORDS.damagedRecords.title}>
       {/* A restore that was tried may have written the file's log into it: then only "not opened" is said. */}
-      <p>{failed === null ? WORDS.damagedRecords.line : WORDS.damagedRecords.lineAfterRestore}</p>
-      {failed !== null && (
-        <Callout tone="warning">
-          <p>
-            {WORDS.damagedRecords.restoreFailed}
-            <More label={WORDS.damagedRecords.restoreFailedMore}>{failed.outcome.message}</More>
-          </p>
-          {failed.waiting && (
-            <>
-              <p>{WORDS.damagedRecords.stillWaiting}</p>
-              <div className="actions">
-                <Button onClick={() => void cancel()} busy={busy} busyLabel={WORDS.damagedRecords.cancellingRestore}>
-                  {WORDS.damagedRecords.cancelRestore}
-                </Button>
-              </div>
-            </>
-          )}
-          {problem !== null && <p>{problem}</p>}
-        </Callout>
-      )}
+      <p>{restore.failed === null ? WORDS.damagedRecords.line : WORDS.damagedRecords.lineAfterRestore}</p>
+      <FailedRestore restore={restore} />
       <p>
         {WORDS.damagedRecords.restoreLine}
         <More label="More about restoring">{WORDS.damagedRecords.restoreMore}</More>
@@ -437,6 +398,128 @@ function Damaged({ extras }: { extras: GateExtras }) {
         <TryAgain />
         {extras.support}
       </div>
+    </LockScreen>
+  );
+}
+
+/** A restore chosen on these screens that did not go in at this start, as the shell's report says. */
+type Failed = { outcome: Extract<RestoreOutcome, { outcome: 'failed' }>; waiting: boolean; cancelled: boolean };
+
+/**
+ * The restore that was tried at this start and failed, if any, from the
+ * shell's report (which only reads: the records are not opened or changed
+ * by it), and "Cancel the restore", which removes only PIToolkit's copy of
+ * the backup.
+ */
+function useFailedRestore() {
+  const [failed, setFailed] = useState<Failed | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let gone = false;
+    getStartupReport()
+      .then((report) => {
+        if (!gone && report.restore?.outcome === 'failed') {
+          setFailed({ outcome: report.restore, waiting: report.restorePending, cancelled: false });
+        }
+      })
+      .catch(() => {
+        // Without the report the screen says what it always did.
+      });
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  async function cancel(): Promise<boolean> {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await cancelRestore();
+      setFailed((now) => (now ? { ...now, waiting: false, cancelled: true } : now));
+      return true;
+    } catch (error) {
+      setProblem(errorMessage(error));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { failed, busy, problem, cancel };
+}
+
+/** "The backup you chose was not restored", what happened behind More, and while it waits, Cancel the restore. */
+function FailedRestore({ restore, cancelled }: { restore: ReturnType<typeof useFailedRestore>; cancelled?: string }) {
+  const { failed, busy, problem, cancel } = restore;
+  if (failed === null) return null;
+  return (
+    <Callout tone="warning">
+      <p>
+        {WORDS.damagedRecords.restoreFailed}
+        <More label={WORDS.damagedRecords.restoreFailedMore}>{failed.outcome.message}</More>
+      </p>
+      {failed.waiting && (
+        <>
+          <p>{WORDS.damagedRecords.stillWaiting}</p>
+          <div className="actions">
+            <Button onClick={() => void cancel()} busy={busy} busyLabel={WORDS.damagedRecords.cancellingRestore}>
+              {WORDS.damagedRecords.cancelRestore}
+            </Button>
+          </div>
+        </>
+      )}
+      {failed.cancelled && cancelled !== undefined && <p>{cancelled}</p>}
+      {problem !== null && <p>{problem}</p>}
+    </Callout>
+  );
+}
+
+/**
+ * A protected backup the PI chose on a PC whose records file is not there,
+ * and which had no password, did not go in at the restart. It is still
+ * waiting: Try again makes another attempt. Cancelling it sets aside the
+ * backup's key file that came with it and restarts, so PIToolkit opens as
+ * before, without a password.
+ */
+function RestoreNotPut({ support }: { support?: ReactNode }) {
+  const restore = useFailedRestore();
+  const [restartFailed, setRestartFailed] = useState(false);
+  return (
+    <LockScreen title={WORDS.restoreNotPut.title}>
+      <p>
+        {WORDS.restoreNotPut.line}
+        {restore.failed !== null && (
+          <More label={WORDS.damagedRecords.restoreFailedMore}>{restore.failed.outcome.message}</More>
+        )}
+      </p>
+      <p>{WORDS.restoreNotPut.stillWaiting}</p>
+      <div className="actions lock-gate-actions">
+        <TryAgain />
+        <Button
+          onClick={() =>
+            void restore.cancel().then((done) => {
+              if (done) restartToSwitch().catch(() => setRestartFailed(true));
+            })
+          }
+          busy={restore.busy}
+          busyLabel={WORDS.damagedRecords.cancellingRestore}
+        >
+          {WORDS.damagedRecords.cancelRestore}
+        </Button>
+        {support}
+      </div>
+      {restore.problem !== null && (
+        <Callout tone="warning">
+          <p>{restore.problem}</p>
+        </Callout>
+      )}
+      {restartFailed && (
+        <Callout tone="warning">
+          <p>{WORDS.missing.notRestarted}</p>
+        </Callout>
+      )}
     </LockScreen>
   );
 }
@@ -578,7 +661,7 @@ function Recover({
         {cannotTell && (
           <div className="lock-start-again">
             <p className="hint">
-              {WORDS.recover.cannotTellLine}
+              {keyFile === 'newer' ? WORDS.recover.cannotTellNewerLine : WORDS.recover.cannotTellLine}
               <More label="More about a damaged records file">{WORDS.recover.cannotTellMore}</More>
             </p>
             {support !== undefined && <div className="actions">{support}</div>}

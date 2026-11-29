@@ -45,7 +45,13 @@ export type LockStatus =
       keyId?: string;
       /** When protection is on. */
       keyFile?: KeyFileState;
-      /** While locked: what is locked is a protected backup waiting to be restored onto records that are not protected. */
+      /**
+       * While locked: what is locked is a protected backup waiting to be
+       * restored onto records that are not protected. While missing: a
+       * protected backup chosen on a PC whose records file is not there (and
+       * that had no password) did not go in at the restart and is still
+       * waiting; there are no protected records to look for.
+       */
       restoreWaiting?: boolean;
       /**
        * With `restoreWaiting`: the password it waits for is the new one the
@@ -61,7 +67,8 @@ export type LockStatus =
        * the locked records were set aside; `-own`: the PI's own records,
        * which were not protected; `-missing`: the records file was not
        * there, so only its key file; `-copy`: the key file and the copy of
-       * the records a change to the password had made), or a turn-on, a
+       * the records a change to the password had made; `-copy-waiting`: the
+       * same, but the copy could not take the set-aside name), or a turn-on, a
        * turn-off or a protected restore did not happen.
        */
       justSwitched?: JustSwitched;
@@ -74,6 +81,7 @@ export type JustSwitched =
   | 'started-again-own'
   | 'started-again-missing'
   | 'started-again-copy'
+  | 'started-again-copy-waiting'
   | 'on-undone'
   | 'restore-undone'
   | 'off-undone';
@@ -84,6 +92,7 @@ const JUST_SWITCHED: readonly string[] = [
   'started-again-own',
   'started-again-missing',
   'started-again-copy',
+  'started-again-copy-waiting',
   'on-undone',
   'restore-undone',
   'off-undone',
@@ -597,6 +606,14 @@ export const PREVIEW_LOCK_SIMULATIONS = [
   'locked-missing',
   /** The same, with the copy a turn-off made of the records waiting beside the key file. */
   'locked-missing-copy',
+  /** The same, after a backup made with the same password, restored there, did not go in at the restart and is still waiting. */
+  'locked-missing-restore-failed',
+  /** A protected backup chosen on a PC with no records file and no password did not go in at the restart, and is still waiting. */
+  'locked-missing-restore-waiting',
+  /** The notice after starting again, when the copy a change to the password made could not take its set-aside name. */
+  'started-again-copy-waiting',
+  /** A key file from a newer version, and records the recovery key (1234 typed 16 times) does not open. */
+  'locked-newer-records-damaged',
   /** The records file goes while the password screen is showing: the right password (preview-password) leads to the missing screen. */
   'locked-goes-missing',
   /** The password (preview-password) is right, but the records file is damaged. */
@@ -712,7 +729,7 @@ const preview = (() => {
       pending: null,
       atRestart: null,
     };
-    if (asked === 'on-undone' || asked === 'restore-undone') return { ...base, justSwitched: asked };
+    if (asked === 'on-undone' || asked === 'restore-undone' || asked === 'started-again-copy-waiting') return { ...base, justSwitched: asked };
     if (asked === null || asked === 'protect-fails' || asked.startsWith('restore-protected')) return base;
     if (asked === 'off-undone') {
       return { ...base, on: true, unlocked: false, password: PREVIEW_PASSWORD, justSwitched: 'off-undone', key: { groups: [...PREVIEW_RECOVERY_GROUPS], keyId: PREVIEW_KEY_ID, date: '2026-11-20' } };
@@ -729,11 +746,14 @@ const preview = (() => {
           ? 'missing'
           : asked === 'locked-key-file-damaged' || asked === 'locked-key-file-damaged-records-damaged'
             ? 'damaged'
-            : asked === 'locked-newer'
+            : asked === 'locked-newer' || asked === 'locked-newer-records-damaged'
               ? 'newer'
               : 'ok',
       found:
-        asked === 'locked-missing' || asked === 'locked-missing-copy'
+        asked === 'locked-missing' ||
+        asked === 'locked-missing-copy' ||
+        asked === 'locked-missing-restore-failed' ||
+        asked === 'locked-missing-restore-waiting'
           ? 'missing'
           : asked === 'locked-damaged' || asked === 'locked-damaged-restore-failed'
             ? 'damaged'
@@ -758,7 +778,13 @@ const preview = (() => {
       const m = mem();
       if (!m.on) return { state: 'off', justSwitched: m.justSwitched };
       if (m.found === 'missing') {
-        return { state: 'missing', keyId: m.key?.keyId, keyFile: m.keyFile, copyWaiting: previewLockSimulation() === 'locked-missing-copy' ? true : undefined };
+        return {
+          state: 'missing',
+          keyId: m.key?.keyId,
+          keyFile: m.keyFile,
+          copyWaiting: previewLockSimulation() === 'locked-missing-copy' ? true : undefined,
+          restoreWaiting: previewLockSimulation() === 'locked-missing-restore-waiting' ? true : undefined,
+        };
       }
       if (m.found === 'damaged' && m.unlocked) return { state: 'damaged', keyId: m.key?.keyId, keyFile: 'ok' };
       return {
@@ -796,7 +822,10 @@ const preview = (() => {
         return refuse('records-missing');
       }
       if (!/^[0-9A-F]{64}$/.test(recoveryKey)) return refuse('not-a-recovery-key');
-      if (previewLockSimulation() === 'locked-key-file-damaged-records-damaged') return refuse('not-for-these-or-damaged');
+      const asked = previewLockSimulation();
+      if (asked === 'locked-key-file-damaged-records-damaged' || asked === 'locked-newer-records-damaged') {
+        return refuse('not-for-these-or-damaged');
+      }
       if (recoveryKey !== key.groups.join('')) return refuse('not-for-these-records');
       if (passwordProblem(newPassword)) return refuse('password-too-short');
       // A key file from a newer version is set aside, not written over, and a new one made.

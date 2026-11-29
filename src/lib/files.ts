@@ -506,6 +506,9 @@ export const PREVIEW_SIMULATIONS = [
   'restore-check',
   /** The password screen's damaged-records screen, after a restore chosen there did not finish and is still waiting. */
   'locked-damaged-restore-failed',
+  /** The password screen's missing-records screen, after a backup restored there did not go in at the restart and is still waiting. */
+  'locked-missing-restore-failed',
+  'locked-missing-restore-waiting',
   /** The folder new case folders are made in (the folder picker's `Z:\\Cases`) cannot be reached; case folders inside it still can. */
   'storage-offline',
 ] as const;
@@ -724,6 +727,11 @@ const preview = (() => {
 /** Preview only: the simulated waiting restore was cancelled on this page. */
 let previewRestoreCancelled = false;
 
+/** Tests only: preview's waiting restore as a page newly opened has it. */
+export function resetPreviewRestoreForTests(): void {
+  previewRestoreCancelled = false;
+}
+
 /** Preview only: files set aside on this page, listed with the files kept before a restore. */
 const previewSetAside: KeptDatabase[] = [];
 
@@ -819,6 +827,24 @@ function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
               folder,
               message:
                 'The restore could not be started, because PIToolkit could not finish saving the records you have now into one file (simulated: database disk image is malformed). While trying, it may have written their last changes into that file. The records file has not been moved, and the backup has not been put in place. Ask for help, and give them this message.',
+            },
+          };
+        case 'locked-missing-restore-failed':
+        case 'locked-missing-restore-waiting':
+          return {
+            ...base,
+            status: {
+              state: 'unreadable',
+              message:
+                'The records are protected by a password, but the records file is not where PIToolkit keeps it (or is empty), so nothing was opened.',
+            },
+            restorePending: !previewRestoreCancelled,
+            restore: {
+              outcome: 'failed',
+              backup: sampleBackup,
+              folder,
+              message:
+                'The restore could not be finished, because files that do not belong to the restored records are in the way: "pitoolkit.db-wal". Nothing was changed. Ask for help, and give them this message.',
             },
           };
         default:
