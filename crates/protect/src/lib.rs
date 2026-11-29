@@ -918,9 +918,10 @@ fn finish_turn_off(dir: &Path, kept_as: Option<&str>, stamp: &str) {
 /// need no password): a switch to "on" is reported after unlocking.
 pub fn take_switch_note(dir: &Path) -> Option<Switched> {
     let (switched, moving) = read_note(dir)?;
-    // While starting again moves files, and while the records are missing
-    // (the note can be the sign of a password), it stays.
-    if moving.is_some() || missing_here(dir) {
+    // While starting again moves files, and while the records file is
+    // missing or empty beside a sign of a password (the note can be that
+    // sign, or say how a restore that moved the records aside ends), it stays.
+    if moving.is_some() || (password_evidence(dir) && !has_content(&live(dir))) {
         return None;
     }
     let protected = key_path(dir).exists() && not_plain(&live(dir));
@@ -1173,7 +1174,10 @@ pub(crate) fn open_with(dir: &Path, schema: &Schema, stamp: &str, key: &RecordsK
                     }
                     Some(RestoreOutcome::Applied { backup, kept_as, folder })
                 }
-                Some(RestoreOutcome::Failed { message, folder, backup }) if switch && nothing_moved(dir) => {
+                // Undone only while the records are there: if the file went
+                // meanwhile, the copy could be the only one, and nothing is
+                // removed (the answer below is "missing").
+                Some(RestoreOutcome::Failed { message, folder, backup }) if switch && nothing_moved(dir) && has_content(&live(dir)) => {
                     // Undone, so nothing waits that would lose later changes.
                     let cancelled = cancel_waiting(dir, hook);
                     let message = if turning_on {
@@ -1505,6 +1509,15 @@ pub(crate) fn turn_on_with(dir: &Path, schema: &Schema, prepared: &Prepared, hoo
         Ok(())
     })();
     if let Err(e) = steps {
+        if !has_content(&live(dir)) {
+            // The records file went while this ran: the copy may now be the
+            // only one. Nothing is removed (the one rule); the next start
+            // shows the missing-records screen, which keeps the copy.
+            warn!("Turning the password on failed, and the records file is no longer there; nothing was removed.");
+            return Err(format!(
+                "Your records could not be protected ({e}), and the records file is no longer where PIToolkit keeps it, so PIToolkit removed nothing: the copy it made of your records is kept. Close PIToolkit and open it again before you carry on."
+            ));
+        }
         let _ = fs::remove_file(&key);
         let _ = fs::remove_file(keyfile::new_path(&key));
         let cancelled = cancel_waiting(dir, hook);
@@ -1543,6 +1556,13 @@ pub(crate) fn turn_off_with(dir: &Path, schema: &Schema, key: &RecordsKey, hook:
         Ok(())
     })();
     if let Err(e) = steps {
+        if !has_content(&live(dir)) {
+            // As for turning on: the copy may now be the only one.
+            warn!("Turning the password off failed, and the records file is no longer there; nothing was removed.");
+            return Err(format!(
+                "The password could not be turned off ({e}), and the records file is no longer where PIToolkit keeps it, so PIToolkit removed nothing: the copy it made of your records is kept. Close PIToolkit and open it again before you carry on."
+            ));
+        }
         // The note first: without it the copy is never put in place.
         remove_note(dir);
         let cancelled = cancel_waiting(dir, hook);
@@ -1736,7 +1756,12 @@ fn finish_setting_aside(dir: &Path, base: &str) {
     let target = dir.join(base);
     let waiting = with_suffix(&target, WAITING_SUFFIX);
     let info = with_suffix(&target, WAITING_INFO_SUFFIX);
-    let from_the_records = fs::read_to_string(&info).is_ok_and(|t| t.lines().next().map(str::trim) == Some(DATABASE_FILE));
+    // Made from the records themselves, by a switch; or with its note lost,
+    // taken for one (see `switch_staged`), so it is kept, never removed.
+    let from_the_records = fs::read_to_string(&info)
+        .ok()
+        .and_then(|t| t.lines().next().map(str::trim).filter(|l| !l.is_empty()).map(String::from))
+        .is_none_or(|from| from == DATABASE_FILE);
     let records_there = has_content(&target);
     // With the records file missing, the copy a switch made of them: kept
     // under the set-aside name, or, if that rename fails, left under its

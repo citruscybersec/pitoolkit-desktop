@@ -126,3 +126,87 @@ fn finding_5_only_a_plain_backup_is_refused_as_not_protected_while_the_records_a
         assert!(!message.contains("not protected by a password"), "{message}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// The same mistake looked for a fifth time, after the review.
+
+#[test]
+fn starting_again_keeps_a_switch_copy_whose_note_was_lost() {
+    let dir = TempFolder::new("again-note-lost");
+    plain_records(&dir);
+    let prepared = prepare(PASSWORD, DATE).unwrap();
+    assert!(stop_at(Point::OnKeyWritten, |hook| turn_on_with(&dir.0, &schema(), &prepared, hook)));
+    fs::remove_file(dir.join(STAGED_INFO)).unwrap();
+    let away = TempFolder::new("again-note-lost-away");
+    take_away(&dir, &away);
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Missing { .. }));
+    let base = start_again(&dir.0, LATER).unwrap();
+    assert!(not_plain(&dir.join(&base)), "the encrypted copy, the only one, is kept: {:?}", dir.names());
+}
+
+#[test]
+fn a_switch_that_fails_while_the_records_file_goes_removes_nothing() {
+    // Turning on: the last step fails, and the records file has gone meanwhile.
+    let dir = TempFolder::new("on-fails-gone");
+    plain_records(&dir);
+    let away = TempFolder::new("on-fails-gone-away");
+    let prepared = prepare(PASSWORD, DATE).unwrap();
+    let held = away.join("held.db");
+    let live = dir.join(DATABASE_FILE);
+    let mut hook = |p| {
+        if p == Point::OnKeyWritten {
+            fs::rename(&live, &held)?;
+            return Err(io::Error::other("made to fail for a test"));
+        }
+        Ok(())
+    };
+    let message = turn_on_with(&dir.0, &schema(), &prepared, &mut hook).unwrap_err();
+    assert!(dbfiles::restore_pending(&dir.0), "the copy is kept: {:?}", dir.names());
+    assert!(!message.contains("Nothing was changed"), "{message}");
+    assert!(message.contains("kept"), "{message}");
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Missing { .. }));
+
+    // Turning off: the same.
+    let (dir, key) = protected_folder("off-fails-gone");
+    let away = TempFolder::new("off-fails-gone-away");
+    let held = away.join("held.db");
+    let live = dir.join(DATABASE_FILE);
+    let mut hook = |p| {
+        if p == Point::OffNoted {
+            fs::rename(&live, &held)?;
+            return Err(io::Error::other("made to fail for a test"));
+        }
+        Ok(())
+    };
+    let message = turn_off_with(&dir.0, &schema(), &key, &mut hook).unwrap_err();
+    assert!(dbfiles::restore_pending(&dir.0), "the copy is kept: {:?}", dir.names());
+    assert!(!message.contains("Nothing was changed"), "{message}");
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Missing { .. }));
+}
+
+#[test]
+fn a_switch_whose_records_file_goes_while_it_is_put_in_place_at_the_password_removes_nothing() {
+    // Turning on, at the password: the plain records go just as the copy is put in place.
+    let dir = TempFolder::new("on-apply-gone");
+    plain_records(&dir);
+    let prepared = prepare(PASSWORD, DATE).unwrap();
+    turn_on(&dir.0, &schema(), &prepared).unwrap();
+    assert!(matches!(start_up(&dir.0, &schema(), STAMP), Lock::Locked { .. }));
+    // The copy is spoilt, so putting it in place fails, and the file goes meanwhile.
+    let staged = dir.join(STAGED_FILE);
+    let len = fs::metadata(&staged).unwrap().len() as usize;
+    super::third::garble(&staged, 4096, len);
+    let key = unlock(&dir.0, PASSWORD).unwrap();
+    let away = TempFolder::new("on-apply-gone-away");
+    let held = away.join("held.db");
+    let live = dir.join(DATABASE_FILE);
+    let mut hook = |p| {
+        if p == Point::OnApplied {
+            fs::rename(&live, &held)?;
+        }
+        Ok(())
+    };
+    let opened = open_with(&dir.0, &schema(), LATER, &key, &mut hook).unwrap();
+    assert!(opened.missing, "{opened:?}");
+    assert!(dir.join(KEY_FILE).exists() && dbfiles::restore_pending(&dir.0), "nothing removed: {:?}", dir.names());
+}
