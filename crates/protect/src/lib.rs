@@ -24,6 +24,7 @@
 //! | `pitoolkit-before-encryption-….db` | the unprotected copy kept after turning the password on |
 //! | `pitoolkit-before-restore-….db` (+ `.key`) | records kept by a restore or by turning the password off |
 //! | `pitoolkit-locked-….db` (+ `.key`) | records set aside to start again |
+//! | `pitoolkit-converting.db` and other working copies | removed at every start (`dbfiles::remove_working_copies`) |
 //!
 //! # Every step completes or changes nothing
 //!
@@ -62,11 +63,15 @@
 //! # Secrets
 //!
 //! No function logs a password, a key or any part of one, and no message
-//! holds one. Keys are kept in buffers that are wiped when dropped, and are
-//! copied from one crate's form to the other's without an unwiped copy on
-//! the way. What cannot be wiped is said where it happens (the shell's
-//! command arguments; see `session.rs`). The tests search every log line and
-//! every message for the test passwords and the keys' bytes.
+//! holds one. The keys this crate holds are kept in buffers that are wiped
+//! when dropped, and are copied from one crate's form to the other's
+//! without an unwiped copy on the way. Not everything can be wiped, and it
+//! is said where it happens: the shell's command arguments (`session.rs`),
+//! the key text the records' connection pool keeps in its options for as
+//! long as the records are open (`dbfiles::open_records_pool`), and the
+//! short-lived text of the recovery key while it is turned into groups
+//! (`keyfile`). All of these are in memory only. The tests search every log
+//! line and every message for the test passwords and the keys' bytes.
 
 mod restore;
 mod session;
@@ -83,8 +88,10 @@ use zeroize::Zeroize;
 pub use dbfiles::RecordsKey;
 pub use keyfile::MIN_PASSWORD_CHARS;
 pub use restore::{
-    backup_needs_key, open_backup, stage_backup, BackupAnswer, BackupKey, BackupNeeds, OPENS_WITH_ITS_OWN_KEY,
+    backup_needs_key, open_backup, stage_backup, BackupAnswer, BackupKey, BackupNeeds, NOT_READABLE_AS_IT_IS,
+    OPENS_WITH_ITS_OWN_KEY,
 };
+pub use session::lock_session;
 pub use session::{wipe, RecordsLock, Session, BUSY, HELD};
 
 /// The key file beside the records.
@@ -144,8 +151,12 @@ pub enum Switched {
     /// at the next start: the records are as they were, not protected.
     OnUndone,
     /// Restoring a protected backup onto unprotected records stopped before
-    /// the key file was in place and was undone: the records are as they were.
+    /// the key file was in place and was undone, or its copy was gone at the
+    /// next start: the backup was not restored.
     RestoreUndone,
+    /// The password was to be turned off, but the plain copy was gone at the
+    /// next start: the records are still protected.
+    OffUndone,
     /// A protected backup is being restored onto unprotected records. Never
     /// reported: the start-up screen reports the restore itself.
     #[serde(skip)]
@@ -160,6 +171,7 @@ impl Switched {
             Switched::StartedAgain => "started-again",
             Switched::OnUndone => "on-undone",
             Switched::RestoreUndone => "restore-undone",
+            Switched::OffUndone => "off-undone",
             Switched::RestoreProtected => "restore-protected",
         }
     }
@@ -170,6 +182,7 @@ impl Switched {
             Switched::StartedAgain,
             Switched::OnUndone,
             Switched::RestoreUndone,
+            Switched::OffUndone,
             Switched::RestoreProtected,
         ]
         .into_iter()
@@ -185,6 +198,10 @@ pub enum Lock {
     /// The records are encrypted and need their key. `key_id` is read from
     /// the key file when it can be.
     Locked { key_file: KeyFileState, key_id: Option<String> },
+    /// A password was set, but the records file is not there (or is empty):
+    /// a security program may have moved it. Nothing is opened, so no new,
+    /// empty records are made, and the key file is left as it is.
+    Missing { key_file: KeyFileState, key_id: Option<String> },
 }
 
 /// An answer the screens expect, as the contract in `src/lib/lock.ts` names it.
@@ -199,6 +216,9 @@ pub enum Problem {
     RecordsNotOpen,
     /// The password, or the recovery key, does not open the chosen backup.
     NotForThisBackup,
+    /// The password or recovery key is right, but the records file is
+    /// damaged: nothing was changed, and a restore is offered.
+    RecordsDamaged,
 }
 
 /// Why a step did not happen: an answer the screens expect, or a failure
@@ -267,6 +287,10 @@ pub struct LockState {
     pub key_file: Option<KeyFileState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub just_switched: Option<Switched>,
+    /// While locked: what is locked is a protected backup waiting to be
+    /// restored onto the PI's own records, which are not protected.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restore_waiting: bool,
 }
 
 /// The recovery key as it is shown and printed. Its groups are wiped when
@@ -395,6 +419,11 @@ fn not_plain(path: &Path) -> bool {
     has_content(path) && !dbfiles::is_plain_sqlite(path)
 }
 
+/// Has something in it and starts like plain SQLite.
+fn plain(path: &Path) -> bool {
+    has_content(path) && dbfiles::is_plain_sqlite(path)
+}
+
 /// True when the file looks like an encrypted records file, judged without
 /// the key: not plain SQLite, a whole number of 4 KiB pages (SQLCipher 4's
 /// page size), a first page that is not all zeros, and not a plain SQLite
@@ -505,6 +534,16 @@ pub fn start_up(dir: &Path, schema: &Schema, stamp: &str) -> Lock {
 }
 
 pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook) -> Lock {
+    // Before anything else is decided: the working copies a stop part-way
+    // left behind. One can be a whole unprotected copy of protected records.
+    let copies = dbfiles::remove_working_copies(dir);
+    if copies.removed > 0 {
+        info!("Working copies left by a stop part-way were removed.");
+    }
+    if copies.left > 0 {
+        warn!("Working copies left by a stop part-way are still in the data folder; they are tried again at the next start.");
+    }
+
     // Starting again stopped part-way: finish moving the records aside, or
     // put everything back if that cannot be done.
     if let Some((Switched::StartedAgain, Some(base))) = read_note(dir) {
@@ -518,7 +557,10 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
     // Turning on, or restoring a protected backup onto unprotected records,
     // stopped before the key file was in place: undo it all.
     let key = key_path(dir);
-    if !key.exists() && not_plain(&staged(dir)) && !not_plain(&live(dir)) && nothing_moved(dir) {
+    // (A protected restore may also have been made onto records that were
+    // damaged, so not plain; its note says so.)
+    let onto_unprotected = !not_plain(&live(dir)) || note_is(dir, Switched::RestoreProtected);
+    if !key.exists() && not_plain(&staged(dir)) && onto_unprotected && nothing_moved(dir) {
         undo_turn_on(dir, hook);
     }
     // Only now, with the records' header and the staged copy looked at.
@@ -528,8 +570,10 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
 
     // A copy made from the records that no switch note asks for (a switch
     // that failed, or was undone, and whose copy could not be removed then)
-    // is never put in place: it is removed now.
-    if switch_staged(dir) && nothing_moved(dir) {
+    // is never put in place: it is removed now. Never while the records
+    // file is missing or empty: the copy could then be the only one, and the
+    // start-up screens offer it instead.
+    if switch_staged(dir) && nothing_moved(dir) && has_content(&live(dir)) {
         let plain = dbfiles::is_plain_sqlite(&staged(dir));
         let asked = if plain { note_is(dir, Switched::Off) } else { note_is(dir, Switched::On) };
         if !asked {
@@ -564,9 +608,11 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
     }
 
     // A key file beside records that are not encrypted belongs to nothing
-    // here. It is set aside, not deleted.
+    // here. It is set aside, not deleted. Only beside records that are
+    // there and plain: a records file that is missing for one start (a
+    // security program holding it) must not cost the password.
     let encrypted_waiting = staged(dir).exists() && !dbfiles::is_plain_sqlite(&staged(dir));
-    if key.exists() && !not_plain(&records) && !encrypted_waiting && dbfiles::unfinished_restore(dir).is_none() {
+    if key.exists() && plain(&records) && !encrypted_waiting && dbfiles::unfinished_restore(dir).is_none() {
         let _ = hook(Point::StaleKeyChecked);
         match move_patiently(&key, &set_aside_key_name(dir, stamp)) {
             Ok(()) => info!("A key file beside records that are not encrypted was set aside."),
@@ -591,6 +637,10 @@ pub fn lock_now(dir: &Path) -> Lock {
         let (key_file, key_id) = key_file_state(dir);
         return Lock::Locked { key_file, key_id };
     }
+    if records_missing(dir) {
+        let (key_file, key_id) = key_file_state(dir);
+        return Lock::Missing { key_file, key_id };
+    }
     if key.exists() {
         if dbfiles::records_encrypted_on_disk(dir) {
             let (key_file, key_id) = key_file_state(dir);
@@ -598,12 +648,34 @@ pub fn lock_now(dir: &Path) -> Lock {
         }
         return Lock::Off;
     }
-    let evidence = keyfile::new_path(&key).exists()
-        || matches!(read_note(dir), Some((Switched::On | Switched::Off | Switched::RestoreProtected, _)));
-    if evidence && looks_encrypted(&live(dir)) {
+    if password_evidence(dir) && looks_encrypted(&live(dir)) {
         return Lock::Locked { key_file: KeyFileState::Missing, key_id: None };
     }
     Lock::Off
+}
+
+/// Something on disk says a password was set: a key file in any state, a
+/// key file being written, or a switch note for the password.
+fn password_evidence(dir: &Path) -> bool {
+    let key = key_path(dir);
+    key.exists()
+        || keyfile::new_path(&key).exists()
+        || matches!(read_note(dir), Some((Switched::On | Switched::Off | Switched::RestoreProtected, _)))
+}
+
+/// A password was set, and the records file is missing or empty, with no
+/// restore waiting or part-way that would put records in place.
+fn records_missing(dir: &Path) -> bool {
+    password_evidence(dir)
+        && !has_content(&live(dir))
+        && !dbfiles::restore_pending(dir)
+        && dbfiles::unfinished_restore(dir).is_none()
+}
+
+/// While locked: a protected backup waits to be restored onto the PI's own
+/// records, which are not protected (what "Start again" would set aside).
+pub fn protected_restore_waiting(dir: &Path) -> bool {
+    note_is(dir, Switched::RestoreProtected) && plain(&live(dir)) && dbfiles::restore_pending(dir)
 }
 
 /// Undoes a turn-on (or a protected restore onto unprotected records) that
@@ -612,16 +684,21 @@ pub fn lock_now(dir: &Path) -> Lock {
 fn undo_turn_on(dir: &Path, hook: Hook) {
     let _ = fs::remove_file(keyfile::new_path(&key_path(dir)));
     let undone = match read_note(dir) {
-        Some((Switched::RestoreProtected, _)) => Switched::RestoreUndone,
-        Some((Switched::On, _)) => Switched::OnUndone,
-        _ if switch_staged(dir) => Switched::OnUndone,
-        _ => Switched::RestoreUndone,
+        // Starting again happened after it (an earlier test build left this
+        // behind): that is what is reported.
+        Some((Switched::StartedAgain, None)) => None,
+        Some((Switched::RestoreProtected, _)) => Some(Switched::RestoreUndone),
+        Some((Switched::On, _)) => Some(Switched::OnUndone),
+        _ if switch_staged(dir) => Some(Switched::OnUndone),
+        _ => Some(Switched::RestoreUndone),
     };
     if cancel_waiting(dir, hook).is_err() {
         warn!("A change to the password that had not finished could not be undone yet; it is tried again at the next start.");
         return;
     }
-    let _ = write_note(dir, undone, None);
+    if let Some(undone) = undone {
+        let _ = write_note(dir, undone, None);
+    }
     info!("A change to the password had not finished; it was undone and the records are as they were.");
 }
 
@@ -652,13 +729,22 @@ pub fn take_switch_note(dir: &Path) -> Option<Switched> {
     }
     let protected = key_path(dir).exists() && not_plain(&live(dir));
     let not_protected = !key_path(dir).exists() && !not_plain(&live(dir));
-    let happened = match switched {
-        Switched::On => protected,
-        Switched::Off | Switched::StartedAgain | Switched::OnUndone | Switched::RestoreUndone => not_protected,
-        Switched::RestoreProtected => false,
+    let reported = match switched {
+        // A turn-on, a turn-off or a protected restore the PI was told would
+        // happen, and that did not: said once, like the rest.
+        Switched::On if not_protected => Some(Switched::OnUndone),
+        Switched::On => protected.then_some(Switched::On),
+        Switched::Off if protected => Some(Switched::OffUndone),
+        Switched::RestoreProtected if not_protected => Some(Switched::RestoreUndone),
+        // Done: the start-up screen reports the restore itself.
+        Switched::RestoreProtected => None,
+        Switched::Off | Switched::StartedAgain | Switched::OnUndone | Switched::RestoreUndone => {
+            not_protected.then_some(switched)
+        }
+        Switched::OffUndone => protected.then_some(switched),
     };
     remove_note(dir);
-    happened.then_some(switched)
+    reported
 }
 
 // ---------------------------------------------------------------------------
@@ -745,6 +831,13 @@ pub(crate) fn unlock_with_recovery_key_with(
         Some(path) => opens(path),
         None => false,
     };
+    // The key is the one the key file holds, but the records do not open
+    // with it: they are damaged. `open` says so and offers a restore.
+    let damaged = !fits && target.is_some() && keyfile::read(&key_path(dir)).is_ok_and(|f| f.key_id() == key.key_id());
+    if damaged {
+        info!("The recovery key is right, but the records file is damaged.");
+    }
+    let fits = fits || damaged;
     if !fits {
         info!("A recovery key that does not open these records was refused.");
         return Err(Refused::Problem(Problem::NotForTheseRecords));
@@ -794,6 +887,9 @@ pub struct Opened {
     /// start-up screen. A switch that worked is not reported here: the
     /// one-time notice says so instead.
     pub outcome: Option<RestoreOutcome>,
+    /// The key is right, but the records file is damaged and was not
+    /// opened. Nothing was changed; the screens offer a restore.
+    pub damaged: bool,
 }
 
 /// After unlocking: the keyed start-up check, then a restore or a switch
@@ -807,13 +903,20 @@ pub(crate) fn open_with(dir: &Path, schema: &Schema, stamp: &str, key: &RecordsK
     if let Some(message) = starting_again_stuck(dir) {
         return Err(message);
     }
-    usable(dbfiles::database_status(dir, schema, Some(key)))?;
+    // A restore the PI chose is judged by its own copy, not by the records
+    // it replaces, which may be the reason for it (damaged records).
+    let chosen_restore = dbfiles::restore_pending(dir) && !switch_staged(dir);
+    if !chosen_restore {
+        if let Some(damaged) = damaged_or_usable(dir, schema, key, None)? {
+            return Ok(damaged);
+        }
+    }
     let mut outcome = None;
     if dbfiles::restore_pending(dir) {
         let switch = switch_staged(dir);
         let turning_on = !dbfiles::is_plain_sqlite(&staged(dir));
         let asked = note_is(dir, if turning_on { Switched::On } else { Switched::Off });
-        if switch && !asked && nothing_moved(dir) {
+        if switch && !asked && nothing_moved(dir) && has_content(&live(dir)) {
             // A copy no switch asks for: never put in place.
             cancel_waiting(dir, hook).map_err(|e| {
                 format!("{e} {} Your records were not opened. Close PIToolkit and open it again.", copy_left_behind())
@@ -838,7 +941,11 @@ pub(crate) fn open_with(dir: &Path, schema: &Schema, stamp: &str, key: &RecordsK
                     None
                 }
                 Some(RestoreOutcome::Applied { backup, kept_as, folder }) => {
-                    keep_key_beside(dir, kept_as.as_deref());
+                    // Onto unprotected records the key file is the backup's,
+                    // not the kept records' own.
+                    if !note_is(dir, Switched::RestoreProtected) {
+                        keep_key_beside(dir, kept_as.as_deref());
+                    }
                     Some(RestoreOutcome::Applied { backup, kept_as, folder })
                 }
                 Some(RestoreOutcome::Failed { message, folder, backup }) if switch && nothing_moved(dir) => {
@@ -872,9 +979,24 @@ pub(crate) fn open_with(dir: &Path, schema: &Schema, stamp: &str, key: &RecordsK
                 other => other,
             };
         }
-        usable(dbfiles::database_status(dir, schema, Some(key)))?;
+        if let Some(damaged) = damaged_or_usable(dir, schema, key, outcome.clone())? {
+            return Ok(damaged);
+        }
     }
-    Ok(Opened { encrypted: not_plain(&live(dir)), outcome })
+    Ok(Opened { encrypted: not_plain(&live(dir)), outcome, damaged: false })
+}
+
+/// The records in place, judged with the key: `Some` when they are damaged
+/// (nothing is opened or changed), `None` when they can be opened, and an
+/// error for records this version must not open.
+fn damaged_or_usable(dir: &Path, schema: &Schema, key: &RecordsKey, outcome: Option<RestoreOutcome>) -> Result<Option<Opened>, String> {
+    match dbfiles::database_status(dir, schema, Some(key)) {
+        DatabaseStatus::Unreadable { .. } => {
+            warn!("The key is right, but the records file is damaged; it was not opened.");
+            Ok(Some(Opened { encrypted: true, outcome, damaged: true }))
+        }
+        status => usable(status).map(|()| None),
+    }
 }
 
 /// Encrypted records kept by a restore get a copy of the records' key file
@@ -897,9 +1019,7 @@ fn keep_key_beside(dir: &Path, kept_as: Option<&str>) {
 fn usable(status: DatabaseStatus) -> Result<(), String> {
     match status {
         DatabaseStatus::Fresh | DatabaseStatus::Current { .. } | DatabaseStatus::Older { .. } => Ok(()),
-        DatabaseStatus::Unreadable { .. } => {
-            Err("The records could not be opened with this key, or the records file is damaged. Nothing was changed.".into())
-        }
+        DatabaseStatus::Unreadable { .. } => Err("The records file is damaged, so it was not opened.".into()),
         DatabaseStatus::Newer { .. } => {
             Err("These records were saved by a newer version of PIToolkit. Install the latest version, then try again.".into())
         }
@@ -958,17 +1078,33 @@ pub fn finish_restore(dir: &Path, schema: &Schema, stamp: &str, key: Option<&Rec
     outcome
 }
 
+/// At start-up, before anything opens records that need no key: a waiting
+/// restore is put in place, as by `finish_restore`. A copy made from the
+/// records themselves by turning the password off is not, while the
+/// records file is missing: no note says what it was for, so the start-up
+/// screen offers it ("Finish the restore") instead of deciding.
+pub fn restore_on_start(dir: &Path, schema: &Schema, stamp: &str) -> Option<RestoreOutcome> {
+    if switch_staged(dir) && !has_content(&live(dir)) {
+        return None;
+    }
+    finish_restore(dir, schema, stamp, None)
+}
+
 /// "Cancel the restore": removes the waiting copy. If that leaves a key
 /// file beside records that are not encrypted (a protected backup was
 /// waiting to be restored onto unprotected records), the key file is set
 /// aside, so the records open without a password, as they were.
 pub fn cancel_restore(dir: &Path, stamp: &str) -> Result<(), String> {
     dbfiles::cancel_pending_restore(dir)?;
-    if note_is(dir, Switched::RestoreProtected) {
+    // The key file in place came with the protected backup when the note
+    // says so; otherwise only beside records that are there and plain.
+    let backups_key = note_is(dir, Switched::RestoreProtected);
+    if backups_key {
         remove_note(dir);
     }
     let key = key_path(dir);
-    if key.exists() && !not_plain(&live(dir)) && dbfiles::unfinished_restore(dir).is_none() {
+    let stale = backups_key || plain(&live(dir));
+    if key.exists() && stale && !not_plain(&live(dir)) && dbfiles::unfinished_restore(dir).is_none() {
         move_patiently(&key, &set_aside_key_name(dir, stamp)).map_err(|e| {
             format!(
                 "The restore was cancelled, but the backup's key file \"{KEY_FILE}\" could not be set aside ({e}). Close PIToolkit and open it again: it is set aside then."
@@ -1141,10 +1277,20 @@ pub struct UnprotectedCopies {
 }
 
 /// The copy the last turn-on kept, when it is still there and still plain.
+/// With no note naming it (a turn-on made by an earlier test build), the
+/// newest plain copy from before the password is that copy.
 fn deletable_copy(dir: &Path) -> Option<String> {
-    let name = fs::read_to_string(dir.join(UNPROTECTED_NOTE)).ok()?.lines().next()?.trim().to_string();
+    let name = match fs::read_to_string(dir.join(UNPROTECTED_NOTE)) {
+        Ok(text) => text.lines().next()?.trim().to_string(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => dbfiles::list_kept(dir)
+            .ok()?
+            .into_iter()
+            .find(|k| k.kind == dbfiles::KeptKind::BeforeProtection && !k.encrypted)?
+            .file_name,
+        Err(_) => return None,
+    };
     let kept = dbfiles::kept_kind(&name) == Some(dbfiles::KeptKind::BeforeProtection);
-    (kept && has_content(&dir.join(&name)) && dbfiles::is_plain_sqlite(&dir.join(&name))).then_some(name)
+    (kept && plain(&dir.join(&name))).then_some(name)
 }
 
 /// What is kept on this PC unprotected.
@@ -1256,11 +1402,25 @@ fn resume_start_again(dir: &Path, base: &str, hook: Hook) {
 
 /// After the moves: the held waiting copy is removed (a copy), and the note
 /// says only that starting again happened.
+/// A plain copy made by turning the password off is the one copy of the
+/// records that opens without it: it is kept, as records kept by a restore.
 fn finish_setting_aside(dir: &Path, base: &str) {
     let target = dir.join(base);
-    for suffix in [WAITING_SUFFIX, WAITING_INFO_SUFFIX] {
-        let _ = fs::remove_file(with_suffix(&target, suffix));
+    let waiting = with_suffix(&target, WAITING_SUFFIX);
+    let info = with_suffix(&target, WAITING_INFO_SUFFIX);
+    let from_the_records = fs::read_to_string(&info).is_ok_and(|t| t.lines().next().map(str::trim) == Some(DATABASE_FILE));
+    if from_the_records && plain(&waiting) {
+        let stamp = base.strip_prefix(dbfiles::SET_ASIDE_PREFIX).and_then(|r| r.strip_suffix(".db")).unwrap_or("00000000-000000");
+        let stamp = stamp.get(..15).unwrap_or(stamp);
+        let kept = dir.join(dbfiles::kept_name(dir, stamp));
+        match move_patiently(&waiting, &kept) {
+            Ok(()) => info!("The unprotected copy that was waiting was kept with the records set aside."),
+            Err(_) => warn!("The unprotected copy that was waiting could not be kept under its own name; it stays beside the records set aside."),
+        }
+    } else {
+        let _ = fs::remove_file(&waiting);
     }
+    let _ = fs::remove_file(&info);
     let _ = write_note(dir, Switched::StartedAgain, None);
 }
 
@@ -1431,8 +1591,8 @@ pub fn remove_backup_key_file(dir: &Path, backup: &Path) {
 /// needs its own password is refused with [`OPENS_WITH_ITS_OWN_KEY`]: the
 /// screens ask `backup_needs_key` first, and use `open_backup` for it.
 pub fn check_backup(dir: &Path, source: &Path, schema: &Schema, key: Option<&RecordsKey>) -> Result<DatabaseInfo, String> {
-    if matches!(backup_needs_key(dir, source, schema, key), BackupNeeds::Key { .. }) {
-        return Err(OPENS_WITH_ITS_OWN_KEY.into());
+    if let BackupNeeds::Key { key_file } = backup_needs_key(dir, source, schema, key) {
+        return Err(restore::needs_its_own_key(key_file).into());
     }
     dbfiles::check_backup(dir, source, schema, key)
 }
@@ -1441,8 +1601,8 @@ pub fn check_backup(dir: &Path, source: &Path, schema: &Schema, key: Option<&Rec
 /// plain backup into the records' key when they are protected. A backup
 /// that needs its own password goes through `stage_backup` instead.
 pub fn stage_restore(dir: &Path, source: &Path, schema: &Schema, key: Option<&RecordsKey>) -> Result<DatabaseInfo, String> {
-    if matches!(backup_needs_key(dir, source, schema, key), BackupNeeds::Key { .. }) {
-        return Err(OPENS_WITH_ITS_OWN_KEY.into());
+    if let BackupNeeds::Key { key_file } = backup_needs_key(dir, source, schema, key) {
+        return Err(restore::needs_its_own_key(key_file).into());
     }
     match key {
         Some(_) if dbfiles::is_plain_sqlite(source) => dbfiles::stage_restore_converted(dir, source, None, schema, key),

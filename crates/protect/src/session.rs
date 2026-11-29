@@ -15,9 +15,11 @@
 //! only in memory.
 
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::{
-    looks_encrypted, take_switch_note, BackupKey, KeyFileState, Lock, LockState, Prepared, RecordsKey, Switched,
+    looks_encrypted, protected_restore_waiting, take_switch_note, BackupKey, KeyFileState, Lock, LockState, Prepared,
+    RecordsKey, Switched,
 };
 
 /// Wipes a password or a recovery key the screens sent, once the shell has
@@ -34,6 +36,28 @@ pub const HELD: &str =
 /// for while one is being made.
 pub const BUSY: &str = "A change to your password is already being made. Wait for it to finish. Nothing else was changed.";
 
+/// What the screens are told after an internal error stopped a password
+/// step part-way: nothing more is saved until the restart, which puts
+/// right whatever the step left.
+pub const STOPPED: &str =
+    "Something went wrong inside PIToolkit, so nothing more can be saved now. Close PIToolkit and open it again.";
+
+/// The shell's lock on the session. A panic inside a command that held it
+/// leaves the lock poisoned; instead of failing every later command until
+/// the restart, the session is taken back in a safe state: writes held,
+/// nothing pending, every change refused with `STOPPED`.
+pub fn lock_session(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    match session.lock() {
+        Ok(held) => held,
+        Err(poisoned) => {
+            session.clear_poison();
+            let mut held = poisoned.into_inner();
+            held.stopped();
+            held
+        }
+    }
+}
+
 /// Whether the records need a key.
 #[derive(Debug)]
 pub enum RecordsLock {
@@ -44,6 +68,13 @@ pub enum RecordsLock {
     /// Encrypted records, opened by the shell with this key, which is kept
     /// for the checks and copies that read the records file.
     Unlocked(RecordsKey),
+    /// A password was set, but the records file is not in its place.
+    /// Nothing is opened.
+    Missing { key_file: KeyFileState, key_id: Option<String> },
+    /// The key is right, but the records file is damaged and was not
+    /// opened. The key is kept, so a backup restored now is staged in the
+    /// records' own key.
+    Damaged(RecordsKey),
 }
 
 impl RecordsLock {
@@ -51,18 +82,25 @@ impl RecordsLock {
         match lock {
             Lock::Off => RecordsLock::NoKeyNeeded,
             Lock::Locked { key_file, key_id } => RecordsLock::Locked { key_file, key_id },
+            Lock::Missing { key_file, key_id } => RecordsLock::Missing { key_file, key_id },
         }
     }
 
     pub fn key(&self) -> Option<&RecordsKey> {
         match self {
-            RecordsLock::Unlocked(key) => Some(key),
+            RecordsLock::Unlocked(key) | RecordsLock::Damaged(key) => Some(key),
             _ => None,
         }
     }
 
+    /// The records are not open and must not be: locked, missing, or damaged.
     pub fn is_locked(&self) -> bool {
-        matches!(self, RecordsLock::Locked { .. })
+        matches!(self, RecordsLock::Locked { .. } | RecordsLock::Missing { .. } | RecordsLock::Damaged(_))
+    }
+
+    /// Protected records that were not found in their place.
+    pub fn is_missing(&self) -> bool {
+        matches!(self, RecordsLock::Missing { .. })
     }
 }
 
@@ -82,11 +120,22 @@ pub struct Session {
     switched: Option<Option<Switched>>,
     /// A protected backup opened for a restore, until it is staged or forgotten.
     backup: Option<BackupKey>,
+    /// An internal error stopped a step part-way (`lock_session`).
+    stopped: bool,
 }
 
 impl Session {
     pub fn new(lock: RecordsLock) -> Self {
-        Session { lock, pending: None, writes_held: false, switching: false, switched: None, backup: None }
+        Session { lock, pending: None, writes_held: false, switching: false, switched: None, backup: None, stopped: false }
+    }
+
+    /// After a panic with the lock held: writes held, nothing pending.
+    pub fn stopped(&mut self) {
+        self.stopped = true;
+        self.writes_held = true;
+        self.switching = false;
+        self.pending = None;
+        self.backup = None;
     }
 
     /// A copy of the key, when the records are unlocked.
@@ -105,7 +154,9 @@ impl Session {
     /// Refuses a change to the records file while writes are held, or while
     /// a switch is being made.
     pub fn refuse_while_held(&self) -> Result<(), String> {
-        if self.writes_held {
+        if self.stopped {
+            Err(STOPPED.into())
+        } else if self.writes_held {
             Err(HELD.into())
         } else if self.switching {
             Err(BUSY.into())
@@ -124,18 +175,32 @@ impl Session {
         }
         let just_switched = self.switched.flatten();
         match &self.lock {
-            RecordsLock::NoKeyNeeded => LockState { state: "off", key_id: None, key_file: None, just_switched },
-            RecordsLock::Locked { key_file, key_id } => {
-                LockState { state: "locked", key_id: key_id.clone(), key_file: Some(*key_file), just_switched: None }
+            RecordsLock::NoKeyNeeded => {
+                LockState { state: "off", key_id: None, key_file: None, just_switched, restore_waiting: false }
             }
-            RecordsLock::Unlocked(_) => LockState {
-                state: "unlocked",
+            RecordsLock::Locked { key_file, key_id } => LockState {
+                state: "locked",
+                key_id: key_id.clone(),
+                key_file: Some(*key_file),
+                just_switched: None,
+                restore_waiting: protected_restore_waiting(dir),
+            },
+            RecordsLock::Missing { key_file, key_id } => LockState {
+                state: "missing",
+                key_id: key_id.clone(),
+                key_file: Some(*key_file),
+                just_switched: None,
+                restore_waiting: false,
+            },
+            RecordsLock::Unlocked(_) | RecordsLock::Damaged(_) => LockState {
+                state: if matches!(self.lock, RecordsLock::Damaged(_)) { "damaged" } else { "unlocked" },
                 key_id: match crate::lock_now(dir) {
-                    Lock::Locked { key_id, .. } => key_id,
+                    Lock::Locked { key_id, .. } | Lock::Missing { key_id, .. } => key_id,
                     Lock::Off => None,
                 },
                 key_file: Some(KeyFileState::Ok),
-                just_switched,
+                just_switched: if matches!(self.lock, RecordsLock::Damaged(_)) { None } else { just_switched },
+                restore_waiting: false,
             },
         }
     }
@@ -144,6 +209,9 @@ impl Session {
     /// (the SQL plugin loads them), `true` once the shell has opened
     /// encrypted ones, refused while locked or while writes are held.
     pub fn opened_by_shell(&self) -> Result<bool, String> {
+        if self.stopped {
+            return Err(STOPPED.into());
+        }
         if self.writes_held {
             return Err(HELD.into());
         }
@@ -153,6 +221,10 @@ impl Session {
             RecordsLock::Locked { .. } => {
                 Err("Your records are protected by a password and have not been opened yet. Close PIToolkit and open it again.".into())
             }
+            RecordsLock::Missing { .. } => {
+                Err("Your protected records are not where PIToolkit keeps them, so they were not opened. Close PIToolkit and open it again.".into())
+            }
+            RecordsLock::Damaged(_) => Err("Your records file is damaged, so it was not opened. Restore a backup, or close PIToolkit and open it again.".into()),
         }
     }
 
@@ -172,6 +244,12 @@ impl Session {
     /// encrypted, or no key needed if a switch just put plain records in place.
     pub fn opened(&mut self, key: RecordsKey, encrypted: bool) {
         self.lock = if encrypted { RecordsLock::Unlocked(key) } else { RecordsLock::NoKeyNeeded };
+    }
+
+    /// The key was right, but the records file is damaged: it stays closed,
+    /// and the key is kept for a restore.
+    pub fn opened_damaged(&mut self, key: RecordsKey) {
+        self.lock = RecordsLock::Damaged(key);
     }
 
     /// The start of a switch command (turning on or off, starting again):
@@ -242,5 +320,15 @@ impl Session {
 
     pub fn forget_backup(&mut self) {
         self.backup = None;
+    }
+
+    /// Takes the protected backup held for `source` out of the session, to
+    /// stage it without holding the shell's lock; `hold_backup` puts it back.
+    pub fn take_backup_for(&mut self, source: &Path) -> Option<BackupKey> {
+        if self.backup_for(source).is_some() {
+            self.backup.take()
+        } else {
+            None
+        }
     }
 }

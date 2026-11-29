@@ -34,14 +34,30 @@ use log::{info, warn};
 use serde::Serialize;
 
 use crate::{
-    cancel_waiting, companion_of, copy_left_behind, go_on, key_path, live, looks_encrypted, not_plain, records_key,
-    remove_note, write_note, Done, Hook, KeyFileState, Point, Problem, RecordsKey, Refused, Switched,
+    cancel_waiting, companion_of, copy_left_behind, go_on, has_content, key_path, live, looks_encrypted, not_plain,
+    note_is, password_evidence, records_key, remove_note, write_note, Done, Hook, KeyFileState, Point, Problem, RecordsKey,
+    Refused, Switched,
 };
 
 /// What `check_backup` and `stage_restore` answer for a backup that needs
 /// its own password: the screens ask for it first (`backup_needs_key`).
+/// For a backup with a key file beside it, which only a protected backup has.
 pub const OPENS_WITH_ITS_OWN_KEY: &str =
     "This backup is protected. Choose it again and type the password it was made with, or its recovery key. Nothing was changed.";
+
+/// The same for a file with no key file beside it that cannot be read as
+/// it is: it may be a protected backup, or a damaged file, or not a
+/// backup at all. Only what is known is said.
+pub const NOT_READABLE_AS_IT_IS: &str =
+    "This file cannot be read as a PIToolkit backup. If it was made with a password, choose it again and type its recovery key. Nothing was changed.";
+
+/// The refusal for a backup that needs its own key, by the state of the key file beside it.
+pub(crate) fn needs_its_own_key(key_file: KeyFileState) -> &'static str {
+    match key_file {
+        KeyFileState::Missing => NOT_READABLE_AS_IT_IS,
+        _ => OPENS_WITH_ITS_OWN_KEY,
+    }
+}
 
 /// Whether restoring a backup needs its own password or recovery key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -222,9 +238,24 @@ pub(crate) fn stage_backup_with(
     }
 
     let key = key_path(dir);
-    if key.exists() || not_plain(&live(dir)) {
+    if key.exists() && note_is(dir, Switched::RestoreProtected) && dbfiles::restore_pending(dir) {
+        return Err("A protected backup is already waiting to be restored. Close PIToolkit and open it again to finish that restore, or cancel it in Settings first. Nothing was changed.".into());
+    }
+    if key.exists() && !has_content(&live(dir)) && !dbfiles::restore_pending(dir) && dbfiles::unfinished_restore(dir).is_none() {
+        // The protected records are not in their place. A backup made with
+        // the same key is restored as it is: the key file here opens it.
+        if keyfile::read(&key).ok().map(|f| f.key_id()) != Some(backup.key.key_id()) {
+            return Err("This backup was made with a different password from the one on this PC. To restore it, choose Start again first: then restore it from Settings. Nothing was changed.".into());
+        }
+        let info = dbfiles::stage_restore(dir, source, schema, Some(&theirs))?;
+        info!("A protected backup made with the records' own key is ready to restore in place of the missing records.");
+        return Ok(info);
+    }
+    if key.exists() || (not_plain(&live(dir)) && password_evidence(dir)) {
         return Err("Your records are protected by a password, but they are not open. Close PIToolkit and open it again, then try again. Nothing was changed.".into());
     }
+    // Records that are damaged (not plain, with nothing to say a password was
+    // ever set) are replaced as any unprotected records are, and kept.
     let Some(file) = backup.file.as_ref() else {
         return Err("The backup's key could not be used. Choose the backup again. Nothing was changed.".into());
     };

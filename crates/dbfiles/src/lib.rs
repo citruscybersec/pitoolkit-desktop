@@ -177,12 +177,71 @@ fn is_nonempty_file(path: &Path) -> bool {
     fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
 }
 
+/// Removes a file, trying again for a moment when Windows refuses with
+/// "access denied": a connection just closed, a virus scanner or the search
+/// indexer may still hold it. A file that is not there counts as removed.
+fn remove_patiently(path: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match fs::remove_file(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && tries < 20 => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Removes one of our own working files and its side files, if they are there.
 fn remove_own(path: &Path) {
-    let _ = fs::remove_file(path);
+    let _ = remove_patiently(path);
     for suffix in SIDE_SUFFIXES {
-        let _ = fs::remove_file(side_file(path, suffix));
+        let _ = remove_patiently(&side_file(path, suffix));
     }
+}
+
+/// Every working copy this crate makes while checking, copying, converting
+/// or staging. None is ever named by a note or by a waiting restore (that is
+/// `STAGED_FILE`, which is not one of them), and each is made from a file
+/// that is still there: the records, or a backup the PI chose.
+const WORKING_COPIES: [&str; 5] = [STAGING_PARTIAL, CHECK_COPY, BACKUP_COPY, STARTUP_COPY, CONVERT_COPY];
+
+/// What `remove_working_copies` found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct WorkingCopies {
+    /// Files removed.
+    pub removed: usize,
+    /// Files still there: they could not be removed, or the records file
+    /// is missing or empty, so one of them could be the only copy left.
+    pub left: usize,
+}
+
+/// At start-up, before anything else: removes the working copies a stop
+/// part-way (the app closed, a power cut) left in the data folder. One of
+/// them can be a whole unprotected copy of protected records, made while the
+/// password was being turned off. Nothing is removed while `pitoolkit.db`
+/// is missing or empty: a working copy could then be the only copy of the
+/// records. Best effort; tried again at every start.
+pub fn remove_working_copies(data_dir: &Path) -> WorkingCopies {
+    let mut found = WorkingCopies::default();
+    let keep = !live_has_records(&data_dir.join(DATABASE_FILE));
+    for name in WORKING_COPIES {
+        let path = data_dir.join(name);
+        let family = std::iter::once(path.clone()).chain(SIDE_SUFFIXES.iter().map(|s| side_file(&path, s)));
+        for file in family {
+            if file.symlink_metadata().is_err() {
+                continue;
+            }
+            if !keep && remove_patiently(&file).is_ok() {
+                found.removed += 1;
+            } else {
+                found.left += 1;
+            }
+        }
+    }
+    found
 }
 
 /// Copies a database into `dest` (one of our own working files), with its

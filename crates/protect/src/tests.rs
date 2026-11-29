@@ -724,9 +724,11 @@ fn a_backup_made_while_protected_carries_its_key_file_and_restores() {
         if !with_key_file {
             fs::remove_file(companion_of(Path::new(&other_saved.path))).unwrap();
         }
+        // With its key file beside it, it is known to be protected; without, only that it cannot be read as it is.
+        let words = if with_key_file { OPENS_WITH_ITS_OWN_KEY } else { NOT_READABLE_AS_IT_IS };
         let refused = stage_restore(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err();
-        assert_eq!(refused, OPENS_WITH_ITS_OWN_KEY);
-        assert_eq!(check_backup(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err(), OPENS_WITH_ITS_OWN_KEY);
+        assert_eq!(refused, words);
+        assert_eq!(check_backup(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)).unwrap_err(), words);
         let state = if with_key_file { KeyFileState::Ok } else { KeyFileState::Missing };
         assert_eq!(backup_needs_key(&dir.0, Path::new(&other_saved.path), &schema(), Some(&key)), BackupNeeds::Key { key_file: state });
     }
@@ -822,12 +824,16 @@ fn answers_have_the_shapes_the_screens_read() {
     assert!(key["key"]["groups"].as_array().unwrap().iter().all(|g| g.as_str().unwrap().len() == 4));
     assert_eq!(key["key"]["date"], DATE);
     assert_eq!(key["key"]["keyId"].as_str().unwrap().len(), 19);
-    let state = LockState { state: "locked", key_id: Some("F35F-A2ED-BC3B-8D60".into()), key_file: Some(KeyFileState::Missing), just_switched: None };
+    let state = LockState { state: "locked", key_id: Some("F35F-A2ED-BC3B-8D60".into()), key_file: Some(KeyFileState::Missing), just_switched: None, restore_waiting: false };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "locked", "keyId": "F35F-A2ED-BC3B-8D60", "keyFile": "missing" }));
-    let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain) };
+    let state = LockState { state: "off", key_id: None, key_file: None, just_switched: Some(Switched::StartedAgain), restore_waiting: false };
     assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "off", "justSwitched": "started-again" }));
+    let state = LockState { state: "locked", key_id: None, key_file: Some(KeyFileState::Ok), just_switched: None, restore_waiting: true };
+    assert_eq!(serde_json::to_value(state).unwrap(), serde_json::json!({ "state": "locked", "keyFile": "ok", "restoreWaiting": true }));
+    assert_eq!(serde_json::to_value(Switched::OffUndone).unwrap(), serde_json::json!("off-undone"));
 }
 
 mod findings;
 mod restoring;
+mod second;
 mod shell;

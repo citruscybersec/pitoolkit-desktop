@@ -902,3 +902,42 @@ fn write_minimal_encrypted_fixture() {
     assert_eq!(dir.names(), vec!["fixture.db".to_string()]);
     fs::copy(&path, target).unwrap();
 }
+
+/// A stop (the app closed, a power cut) while turning the password off
+/// leaves a whole plain copy of the records under PIToolkit's working name.
+/// The next start removes it, and every other working copy, before anything
+/// else; while the records file is missing, nothing is removed.
+#[test]
+fn a_stop_while_decrypting_leaves_a_plain_copy_that_the_next_start_removes() {
+    let data = TempFolder::new("stop-decrypt");
+    let schema = app_schema();
+    let live = data.join(DATABASE_FILE);
+    make_encrypted(&live, TITLE);
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = convert_live_with(&data.0, &schema, Some(&key()), None, &mut |s| {
+            if s == Step::Compare {
+                panic!("stopped here for a test")
+            }
+            Ok(())
+        });
+    }));
+    assert!(stopped.is_err());
+    let left = data.join(CONVERT_COPY);
+    assert!(left.exists() && check::is_plain_sqlite(&left), "{:?}", data.names());
+    for name in [CHECK_COPY, STAGING_PARTIAL, BACKUP_COPY, STARTUP_COPY] {
+        fs::copy(&left, data.join(name)).unwrap();
+    }
+    fs::write(side_file(&data.join(BACKUP_COPY), "-journal"), b"left by a stop").unwrap();
+
+    // The records file missing: nothing is removed, and all of it is counted.
+    let away = TempFolder::new("stop-decrypt-away");
+    fs::rename(&live, away.join("held.db")).unwrap();
+    assert_eq!(remove_working_copies(&data.0), WorkingCopies { removed: 0, left: 6 });
+    assert!(left.exists());
+    fs::rename(away.join("held.db"), &live).unwrap();
+
+    assert_eq!(remove_working_copies(&data.0), WorkingCopies { removed: 6, left: 0 });
+    assert_eq!(data.names(), vec![DATABASE_FILE.to_string()]);
+    assert_eq!(titles_with(&live, key()).unwrap(), vec![TITLE; 3]);
+    assert_eq!(remove_working_copies(&data.0), WorkingCopies::default());
+}
