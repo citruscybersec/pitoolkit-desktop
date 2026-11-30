@@ -261,7 +261,8 @@ pub async fn open_with_key(app: &AppHandle, key: RecordsKey) -> Result<Opened, S
 /// moved the records aside was finished, or they were put back, from the
 /// start-up screen after the password). Opened as they are, never made:
 /// plain records put back after a protected backup's restore stopped over
-/// them are opened plain, as `open_with_key` opens them.
+/// them are opened plain, as `open_with_key` opens them, and the backup's
+/// key file beside them is set aside, as the next start would.
 pub async fn ensure_open(app: &AppHandle) -> Result<(), String> {
     let instances = app.state::<tauri_plugin_sql::DbInstances>();
     let mut pools = instances.0.write().await;
@@ -276,6 +277,7 @@ pub async fn ensure_open(app: &AppHandle) -> Result<(), String> {
     let pool = if plain { dbfiles::open_plain_pool(&path).await? } else { dbfiles::open_records_pool_as_they_are(&path, &key).await? };
     pools.insert(DATABASE.to_string(), tauri_plugin_sql::DbPool::Sqlite(pool));
     if plain {
+        protect::set_aside_stale_key(&folder(app)?, &stamp());
         with_session(app, |s| s.opened_plain())?;
     }
     Ok(())

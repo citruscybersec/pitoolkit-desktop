@@ -44,6 +44,7 @@ const TOUCHES: &[&str] = &[
     "finish_restore",
     "restore_on_start",
     "cancel_restore",
+    "set_aside_stale_key",
     "turn_on",
     "turn_off",
     "unprotected_copies",
@@ -400,6 +401,7 @@ fn every_entry_point_answers_missing(case: &Case, what: &str) {
     assert_eq!(unfinished_restore(&dir.0, None), None, "{what}: unfinished_restore");
     assert!(cancel_restore(&dir.0, LATER).unwrap_err().contains("not where PIToolkit keeps them"), "{what}: cancel_restore");
     assert!(dbfiles::put_back_previous(&dir.0).is_err(), "{what}: put_back_previous");
+    set_aside_stale_key(&dir.0, LATER);
     same("the restore steps");
 
     // Restoring a backup, each refused for its own reason.

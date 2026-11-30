@@ -748,20 +748,31 @@ pub(crate) fn start_up_with(dir: &Path, schema: &Schema, stamp: &str, hook: Hook
     // A stop just after a protected restore was put in place leaves its note.
     note_used_up(dir);
 
-    // A key file beside records that are not encrypted belongs to nothing
-    // here. It is set aside, not deleted. Only beside records that are
-    // there and plain: a records file that is missing for one start (a
-    // security program holding it) must not cost the password.
+    stale_key_aside(dir, stamp, hook);
+    lock_now(dir)
+}
+
+/// What start-up does with a key file beside plain records, for the shell
+/// when it opens plain records put back in the same session (`ensure_open`),
+/// so turning the password on then is not refused as "already protected".
+pub fn set_aside_stale_key(dir: &Path, stamp: &str) {
+    stale_key_aside(dir, stamp, &mut go_on)
+}
+
+/// A key file beside records that are not encrypted belongs to nothing
+/// here. It is set aside, not deleted. Only beside records that are there
+/// and plain: a records file that is missing for one start (a security
+/// program holding it) must not cost the password.
+fn stale_key_aside(dir: &Path, stamp: &str, hook: Hook) {
+    let key = key_path(dir);
     let encrypted_waiting = staged(dir).exists() && !dbfiles::is_plain_sqlite(&staged(dir));
-    if key.exists() && plain(&records) && !encrypted_waiting && dbfiles::unfinished_restore(dir).is_none() {
+    if key.exists() && plain(&live(dir)) && !encrypted_waiting && dbfiles::unfinished_restore(dir).is_none() {
         let _ = hook(Point::StaleKeyChecked);
         match move_patiently(&key, &set_aside_key_name(dir, stamp)) {
             Ok(()) => info!("A key file beside records that are not encrypted was set aside."),
             Err(_) => warn!("A key file beside records that are not encrypted could not be set aside."),
         }
     }
-
-    lock_now(dir)
 }
 
 /// Whether the records are locked, from what is on disk now.

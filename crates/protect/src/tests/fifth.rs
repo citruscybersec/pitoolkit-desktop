@@ -170,7 +170,8 @@ fn item_6_a_damaged_restore_whose_note_was_lost_says_the_backup_was_not_restored
 
 /// `records_opened_by_shell` as the shell answers it: the session's answer,
 /// then `records::ensure_open` the first time (plain records opened plain,
-/// others with the session's key, never made), then the records are used.
+/// a key file beside them set aside, others with the session's key, never
+/// made), then the records are used.
 fn shell_asks_for_records(dir: &TempFolder, session: &mut Session, pool_open: &mut bool) -> Result<bool, String> {
     let opened = session.opened_by_shell(&dir.0)?;
     if opened && !*pool_open {
@@ -178,6 +179,7 @@ fn shell_asks_for_records(dir: &TempFolder, session: &mut Session, pool_open: &m
         let plain = dbfiles::is_plain_sqlite(&live);
         open_pool(&live, if plain { None } else { session.key() }.as_ref())?;
         if plain {
+            set_aside_stale_key(&dir.0, STAMP);
             session.opened_plain();
         }
         *pool_open = true;
