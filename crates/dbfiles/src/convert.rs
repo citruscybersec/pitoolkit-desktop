@@ -113,11 +113,14 @@ pub(crate) fn convert_live_with(
             return format!("Your records could not be {doing} ({e}). Nothing was changed: your records are as they were.");
         }
         let gone = format!("Your records could not be {doing} ({e}), and the records file is no longer where PIToolkit keeps it.");
-        match keep_whole_copy(data_dir, &copy, key_file) {
-            Some(name) if key_file.is_some() => format!(
+        match keep_whole_copy(data_dir, &copy, key_file, |path, bytes| write_synced(path, bytes)) {
+            Some((name, true)) => format!(
                 "{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings; it opens with the password you just chose."
             ),
-            Some(name) => format!("{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings."),
+            Some((name, false)) if key_file.is_some() => format!(
+                "{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings; it opens with the recovery key you were just shown."
+            ),
+            Some((name, false)) => format!("{gone} A copy of your records has been kept as \"{name}\" and is listed in Settings."),
             None => gone,
         }
     };
@@ -130,23 +133,32 @@ pub(crate) fn convert_live_with(
 
 /// Gives `copy`, a whole copy of the records kept because the records file
 /// went while it was made, the next `pitoolkit-before-restore-…` name, with
-/// `key_file` beside it first when it is encrypted. `None` when there is no
-/// whole copy, or it could not be given the name (it is then a working copy).
-fn keep_whole_copy(data_dir: &Path, copy: &Path, key_file: Option<&[u8]>) -> Option<String> {
+/// `key_file` beside it first when it is encrypted (written with `write`),
+/// and whether that key file is there. If it could not be written, the
+/// copy is kept without it: its recovery key opens it. `None` when there is
+/// no whole copy, or it could not be given the name (it is then a working
+/// copy).
+pub(crate) fn keep_whole_copy(
+    data_dir: &Path,
+    copy: &Path,
+    key_file: Option<&[u8]>,
+    write: fn(&Path, &[u8]) -> io::Result<()>,
+) -> Option<(String, bool)> {
     if !fs::metadata(copy).is_ok_and(|m| m.is_file() && m.len() > 0) {
         return None;
     }
     let name = kept_name(data_dir, &local_time("%Y%m%d-%H%M%S").ok()?);
     let kept = data_dir.join(&name);
     let companion = side_file(&kept, COMPANION_KEY_SUFFIX);
-    if let Some(bytes) = key_file {
-        write_synced(&companion, bytes).ok()?;
+    let with_key = key_file.is_some_and(|bytes| write(&companion, bytes).is_ok());
+    if !with_key {
+        let _ = fs::remove_file(&companion);
     }
     if move_new(copy, &kept).is_err() {
         let _ = fs::remove_file(&companion);
         return None;
     }
-    Some(name)
+    Some((name, with_key))
 }
 
 /// Restores a backup into the records' own key: the backup (plain, or

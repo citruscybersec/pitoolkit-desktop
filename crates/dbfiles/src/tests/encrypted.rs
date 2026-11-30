@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::convert::{convert_live_with, export_checked, stage_converted_with, Step};
+use crate::convert::{convert_live_with, export_checked, keep_whole_copy, stage_converted_with, Step};
 
 const TITLE: &str = "Example Holdings surveillance";
 const TEST_KEY: [u8; 32] = *b"PIToolkit test key, not secret!!";
@@ -1352,4 +1352,36 @@ fn a_copy_kept_when_the_records_file_goes_during_a_switch_is_listed_and_never_re
             }
         }
     }
+}
+
+/// Turning the password on while the records file goes, and writing the key
+/// file beside the copy fails part-way (the disk is full): the partial key
+/// file is removed, and the copy still gets a kept name, so it is listed and
+/// is never removed at the next two starts. It opens with the records key,
+/// which the recovery key the PI was just shown unwraps.
+#[test]
+fn a_copy_whose_key_file_could_not_be_written_is_still_kept_and_listed() {
+    let dir = TempFolder::new("keep-copy-key-fails");
+    let copy = dir.join(CONVERT_COPY);
+    build_encrypted_db(&copy, 2, &key());
+    let half_then_full = |path: &Path, bytes: &[u8]| {
+        fs::write(path, &bytes[..bytes.len() / 2])?;
+        Err(io::Error::other("the disk is full"))
+    };
+    let kept = keep_whole_copy(&dir.0, &copy, Some(KEY_FILE_BYTES), half_then_full);
+    assert!(matches!(kept, Some((_, false))), "{kept:?} {:?}", dir.names());
+    assert!(!dir.names().iter().any(|n| n.ends_with(COMPANION_KEY_SUFFIX)), "a partial key file is left: {:?}", dir.names());
+    let listed = list_kept(&dir.0).unwrap();
+    assert_eq!(listed.len(), 1, "{:?}", dir.names());
+    assert!(listed[0].encrypted && !listed[0].has_key_file, "{listed:?}");
+    let path = dir.join(&listed[0].file_name);
+    assert_eq!(titles_with(&path, key()).unwrap().len(), 2);
+    // The next two starts: nothing shows a password was set, so the SQL
+    // plugin makes new records at the first.
+    let live = dir.join(DATABASE_FILE);
+    remove_working_copies(&dir.0);
+    build_db(&live, &migration_files(), 99, 0);
+    remove_working_copies(&dir.0);
+    assert!(path.is_file(), "{:?}", dir.names());
+    assert_eq!(list_kept(&dir.0).unwrap().len(), 1, "{:?}", dir.names());
 }
