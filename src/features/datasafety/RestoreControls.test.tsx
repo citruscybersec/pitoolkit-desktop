@@ -103,7 +103,7 @@ describe('kept files', () => {
 
   it('are named by what they are, not by their file name', () => {
     expect(keptKindLabel(file('pitoolkit-before-restore-20261127-140507.db'))).toBe('Records before a restore');
-    expect(keptKindLabel(file('pitoolkit-before-restore-20261127-140507.db', { kind: 'beforeRestore', encrypted: true }))).toBe(
+    expect(keptKindLabel(file('pitoolkit-before-restore-20261127-140507.db', { kind: 'beforeRestore', encrypted: true }), true)).toBe(
       'Records before a restore (protected)',
     );
     expect(keptKindLabel(file('pitoolkit-before-encryption-20261128-101500.db', { kind: 'beforeProtection' }))).toBe(
@@ -123,6 +123,13 @@ describe('kept files', () => {
     expect(keptKindLabel(file('pitoolkit-locked-20261128-101500.db', { kind: 'setAside', encrypted: true }), true)).toBe(
       'Locked records, set aside',
     );
+  });
+
+  it('say a protected copy is protected, not that it came from a restore, on a PC with no password', () => {
+    // The copy kept when the records file went while the password was being turned on.
+    const copy = file('pitoolkit-before-restore-20261128-101500.db', { kind: 'beforeRestore', encrypted: true });
+    expect(keptKindLabel(copy, false)).toBe('Records protected by a password');
+    expect(keptKindLabel(copy)).toBe('Records protected by a password');
   });
 
   it('have their date read from the name, whatever kept them', () => {

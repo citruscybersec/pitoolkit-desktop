@@ -19,7 +19,13 @@ import { createTestDb } from '../../test/db';
 import { WHATS_NEW_LAST_SEEN } from '../whatsnew/repo';
 
 // What happens in which order at start-up, and a switch for "not available".
-const control = vi.hoisted(() => ({ order: [] as string[], notAvailable: false }));
+// `unlockedNotice` stands for a note the shell finds once the records are unlocked.
+const control = vi.hoisted(() => ({
+  order: [] as string[],
+  notAvailable: false,
+  unlockedNotice: undefined as string | undefined,
+  noticed: null as { from: unknown; to: unknown } | null,
+}));
 
 vi.mock('../../lib/lock', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../lib/lock')>();
@@ -29,6 +35,13 @@ vi.mock('../../lib/lock', async (importOriginal) => {
       control.order.push('lock');
       if (control.notAvailable) return { state: 'not-available' as const };
       return real.lockState();
+    },
+    currentLockStatus: () => {
+      const status = real.currentLockStatus();
+      if (status?.state !== 'unlocked' || control.unlockedNotice === undefined) return status;
+      // The same object for the same status, as React's store expects.
+      if (control.noticed?.from !== status) control.noticed = { from: status, to: { ...status, justSwitched: control.unlockedNotice } };
+      return control.noticed.to as typeof status;
     },
   };
 });
@@ -173,6 +186,8 @@ beforeEach(async () => {
   win = dom.win;
   control.order = [];
   control.notAvailable = false;
+  control.unlockedNotice = undefined;
+  control.noticed = null;
   (win as unknown as { getSelection: () => object }).getSelection = () => ({ rangeCount: 0, anchorNode: null });
   const proto = TestElement.prototype as unknown as Record<string, unknown>;
   proto.showModal = function (this: { open: boolean }) {
@@ -844,6 +859,20 @@ describe('the recovery key on damaged records whose key file is damaged too', ()
     expect(text()).toContain('That recovery key did not open your records. Either it is for other records, or your records file is damaged.');
     expect(text()).not.toContain('That recovery key is for other records.');
     expect(button('Save a support file…')).toBeDefined();
+  });
+});
+
+describe('a protected backup that was not restored, on a PC with a password', () => {
+  it('says so once, after the password, then opens as usual', async () => {
+    control.unlockedNotice = 'restore-undone';
+    await open('?simulate=locked');
+    expect(heading()).not.toBe('The backup was not restored');
+    await type('Password', PREVIEW_PASSWORD);
+    await press('Open');
+    expect(heading()).toBe('The backup was not restored');
+    expect(text()).toContain('The restore could not be finished, so your records are as they were. You can restore the backup again from Settings.');
+    await press('Continue');
+    expect(showsShell()).toBe(true);
   });
 });
 

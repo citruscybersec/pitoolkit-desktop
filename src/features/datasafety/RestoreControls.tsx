@@ -46,7 +46,7 @@ export function keptAtMs(fileName: string): number {
 /**
  * What a kept file is, in words, rather than its file name (which is behind
  * "Open folder"). While a password is on (`protectedHere`), every plain one
- * says it is not protected.
+ * says it is not protected; with none, a protected one only says that.
  */
 export function keptKindLabel(file: KeptDatabase, protectedHere = false): string {
   const notProtected = protectedHere && file.encrypted !== true ? ' (not protected)' : '';
@@ -56,6 +56,8 @@ export function keptKindLabel(file: KeptDatabase, protectedHere = false): string
     case 'setAside':
       return file.encrypted ? 'Locked records, set aside' : `Records set aside when starting again${notProtected}`;
     default:
+      // With no password here, a protected one may be the copy kept when turning it on stopped.
+      if (file.encrypted && !protectedHere) return 'Records protected by a password';
       return file.encrypted ? 'Records before a restore (protected)' : `Records before a restore${notProtected}`;
   }
 }
