@@ -200,7 +200,8 @@ function CaseFilesDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      size="small"
+      // Three buttons need the room when the standard folder is offered.
+      size={offerStandard ? 'medium' : 'small'}
       title="Case files"
       initialFocus={mainRef}
       footer={
