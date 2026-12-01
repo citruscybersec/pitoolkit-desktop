@@ -6,10 +6,12 @@ import { createContact, deleteContact, getContact } from '../../shared/contacts'
 import { createTestDb } from '../../test/db';
 import {
   addCaseContact,
+  addPersonPath,
   contactProblems,
   listCaseContacts,
   listCasesForContact,
   listPeopleOfOrganisation,
+  presetOrganisationId,
   removeCaseContact,
   saveContact,
   type ContactValues,
@@ -231,5 +233,15 @@ describe('contact rules', () => {
     const dana = await createContact({ name: 'Dana' });
     await deleteContact(dana.id);
     await expect(saveContact(dana.id, values())).rejects.toThrow('This contact no longer exists.');
+  });
+});
+
+describe('adding a person at an organization', () => {
+  it('links the new contact through the address, and reads only a plain id back', () => {
+    expect(addPersonPath(7)).toBe('/contacts/new?organisation=7');
+    expect(presetOrganisationId('7')).toBe(7);
+    for (const value of [null, '', '0', '-3', '2.5', '7a', ' 7', '99999999999999999999']) {
+      expect(presetOrganisationId(value)).toBeNull();
+    }
   });
 });
