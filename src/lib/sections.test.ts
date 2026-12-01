@@ -35,7 +35,7 @@ describe('the sections', () => {
       'service', 'surveillance', 'evidence', 'emails', 'billing', 'updates', 'documents', 'export',
     ]);
     expect(SECTIONS.map((section) => section.name)).toEqual([
-      'Service', 'Surveillance', 'Evidence', 'Emails', 'Billing', 'Client updates', 'Documents', 'Export',
+      'Service of process', 'Surveillance', 'Evidence', 'Emails', 'Billing', 'Client updates', 'Documents', 'Export',
     ]);
     for (const section of SECTIONS) {
       expect(section.description).toMatch(/^[A-Z].*\.$/);

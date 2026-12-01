@@ -63,7 +63,7 @@ export interface CalendarEvent {
 
 Routes are hash routes such as `/contacts/:id`. A case tab lives at `/cases/:caseId/:tabId`.
 
-**Sections.** The PI can switch off the sections listed in `src/lib/sections.ts` (Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents, Export) in Settings › Sections; all are on to start with. A feature that belongs to one says so with `section`. While it is off, the registry leaves out its nav items, case tabs, case-list actions and calendar dates (so Today too), does not run its `onCaseFileSaved` or `onAppStart`, and the shell shows "The … section is turned off." for its routes and tabs. Nothing is deleted. Where a screen offers something from another section (a button, a list, a Settings part), check `useSectionOn(id)` and leave it out while that section is off; never leave a dead button. The choice is stored under the `SECTIONS_OFF` setting, which holds only the sections that are off, so a section added later starts on. A new section goes at the end of `SECTIONS`.
+**Sections.** The PI can switch off the sections listed in `src/lib/sections.ts` (Service of process, Surveillance, Evidence, Emails, Billing, Client updates, Documents, Export) in Settings › Sections; all are on to start with. A feature that belongs to one says so with `section`. While it is off, the registry leaves out its nav items, case tabs, case-list actions and calendar dates (so Today too), does not run its `onCaseFileSaved` or `onAppStart`, and the shell shows "The … section is turned off." for its routes and tabs. Nothing is deleted. Where a screen offers something from another section (a button, a list, a Settings part), check `useSectionOn(id)` and leave it out while that section is off; never leave a dead button. The choice is stored under the `SECTIONS_OFF` setting, which holds only the sections that are off, so a section added later starts on. A new section goes at the end of `SECTIONS`.
 
 Fixed positions, so features built in parallel do not collide:
 
@@ -72,9 +72,9 @@ Fixed positions, so features built in parallel do not collide:
 | Today | 5 | | Overview | 10 |
 | Cases | 10 | | People | 15 |
 | Contacts | 20 | | Files | 20 |
-| Service | 25 | | Emails | 25 |
+| Service of process | 25 | | Emails | 25 |
 | Calendar | 30 | | Tasks | 30 |
-| Billing | 40 | | Service | 40 |
+| Billing | 40 | | Service of process | 40 |
 | Settings | 90 | | Surveillance | 50 |
 | | | | Evidence | 60 |
 | | | | Time & billing | 70 |

@@ -1,6 +1,7 @@
 // Reading and saving the business details and defaults.
 
 import { errorMessage } from '../../lib/errors';
+import { pickFolder, previewSimulation } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import {
   BACKUP_FOLDER,
@@ -177,12 +178,40 @@ export async function saveDefaults(
   };
 }
 
+/** What the PI did in the picker for where new case folders go. */
+export type CaseFolderPick =
+  /** They chose a folder that can be used. Nothing is saved yet. */
+  | { folder: string }
+  /** They chose one of PIToolkit's own folders: the sentence to show. */
+  | { refused: string }
+  /** They cancelled. */
+  | null;
+
+/**
+ * Opens the folder picker for where new case folders go, starting at
+ * `current`, and applies the rule about the app's own folders. Saves
+ * nothing: the caller decides (Settings › Storage, the set-up guide and
+ * the sidebar's Case files dialog all save it at once with
+ * `saveCaseFolderLocation`). Throws a plain message if the picker cannot
+ * open.
+ */
+export async function pickCaseFolderLocation(current: string): Promise<CaseFolderPick> {
+  const chosen = await pickFolder('Choose where new case folders are created', current || undefined);
+  if (chosen === null) return null;
+  const refused = await appFolderRefusal(chosen);
+  return refused ? { refused: `That folder was not chosen. ${refused}` } : { folder: chosen };
+}
+
 /**
  * Saves only where new case folders go, by the same rules as Save defaults
  * (trimmed, the app's own folders refused, written only when it changed).
  * Nothing else in Defaults is checked or written. An empty `folder` clears it.
+ * In preview, `?simulate=case-folder-save-fails` makes it fail.
  */
 export async function saveCaseFolderLocation(folder: string): Promise<void> {
+  if (previewSimulation() === 'case-folder-save-fails') {
+    throw new Error('The settings could not be saved (simulated). Nothing was changed.');
+  }
   const loaded = await loadDefaults();
   await saveDefaults({ ...loaded.values, parentFolder: folder }, loaded, { billing: false });
 }

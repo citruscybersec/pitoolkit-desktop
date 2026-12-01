@@ -250,7 +250,7 @@ export function BillingTab({ record }: { record: CaseRecord }) {
           <div className="billing-section">
             {data.fees.length === 0 ? (
               <EmptyState title="No service fees">
-                Each service job with a flat fee appears here, ready to bill. Add service jobs and their fees on the Service tab.
+                Each service job with a flat fee appears here, ready to bill. Add service jobs and their fees on the Service of process tab.
               </EmptyState>
             ) : (
               <Table

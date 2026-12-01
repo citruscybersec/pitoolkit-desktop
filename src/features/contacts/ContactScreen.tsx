@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
-import { Link, navigate } from '../../app/router';
+import { Link, navigate, useRoute } from '../../app/router';
 import { errorMessage, saveFailureMessage } from '../../lib/errors';
 import { openWebAddress, webAddressFor } from '../../lib/web';
 import { arrivalKey, leaveArrivalNotice, useArrivalNotice } from '../../shared/arrivalNotice';
@@ -9,7 +9,6 @@ import {
   CONTACT_CATEGORIES,
   CONTACT_CATEGORY_LABELS,
   CONTACT_KIND_LABELS,
-  CONTACT_KINDS,
   contactLabels,
   deleteContact,
   getContact,
@@ -18,6 +17,7 @@ import {
 import { ContactPicker } from '../../shared/ContactPicker';
 import {
   Button,
+  ButtonLink,
   Callout,
   Checkbox,
   ConfirmDialog,
@@ -25,16 +25,17 @@ import {
   Field,
   FieldRow,
   PageHeader,
-  Select,
   Table,
   TextArea,
   TextInput,
 } from '../../ui';
 import {
+  addPersonPath,
   contactProblems,
   LIMITS,
   listCasesForContact,
   listPeopleOfOrganisation,
+  presetOrganisationId,
   saveContact,
   type ContactCase,
   type ContactValues,
@@ -43,6 +44,8 @@ import {
 
 /** `/contacts/new` and `/contacts/:id`. */
 export function ContactScreen({ contactId }: { contactId: string | null }) {
+  // "Add a person here" on an organization opens /contacts/new?organisation=<id>.
+  const preset = presetOrganisationId(useRoute().query.get('organisation'));
   const id = contactId === null ? null : /^\d+$/.test(contactId) ? Number(contactId) : -1;
   const [state, setState] = useState<
     { state: 'loading' } | { state: 'missing' } | { state: 'error'; message: string } | { state: 'ready'; contact: Contact | null }
@@ -100,12 +103,29 @@ export function ContactScreen({ contactId }: { contactId: string | null }) {
       </section>
     );
   }
-  return <ContactEditor key={state.contact?.id ?? 'new'} contact={state.contact} onSaved={() => void load()} />;
+  return (
+    <ContactEditor
+      key={state.contact?.id ?? `new-${preset ?? ''}`}
+      contact={state.contact}
+      organisationId={state.contact ? null : preset}
+      onSaved={() => void load()}
+    />
+  );
 }
+
+/** One line for each kind, said where the kind is chosen. */
+const KIND_CHOICES: { kind: ContactValues['kind']; label: string; hint: string }[] = [
+  { kind: 'person', label: 'A person', hint: 'One individual, such as an attorney, a paralegal, a witness or a subject.' },
+  {
+    kind: 'organisation',
+    label: 'An organization',
+    hint: 'A law firm, company or agency. The people who work there are listed on its page.',
+  },
+];
 
 const CATEGORY_OPTIONS = CONTACT_CATEGORIES.map((value) => ({ value, label: CONTACT_CATEGORY_LABELS[value] }));
 
-function toValues(contact: Contact | null): ContactValues {
+function toValues(contact: Contact | null, organisationId: number | null = null): ContactValues {
   return contact
     ? {
         kind: contact.kind,
@@ -123,7 +143,7 @@ function toValues(contact: Contact | null): ContactValues {
     : {
         kind: 'person',
         name: '',
-        organisationId: null,
+        organisationId,
         role: '',
         email: '',
         phone: '',
@@ -135,8 +155,18 @@ function toValues(contact: Contact | null): ContactValues {
       };
 }
 
-function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved: () => void }) {
-  const [values, setValues] = useState<ContactValues>(() => toValues(contact));
+function ContactEditor({
+  contact,
+  organisationId: presetOrganisation = null,
+  onSaved,
+}: {
+  contact: Contact | null;
+  /** For a new contact: the organization it starts linked to. */
+  organisationId?: number | null;
+  onSaved: () => void;
+}) {
+  const [values, setValues] = useState<ContactValues>(() => toValues(contact, presetOrganisation));
+  const kindName = useId();
   const [problems, setProblems] = useState<ReturnType<typeof contactProblems>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -237,7 +267,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
     <section className={contact ? undefined : 'readable'}>
       <PageHeader
         title={title}
-        meta={contact ? [CONTACT_KIND_LABELS[contact.kind], contactLabels(contact).join(', ')].filter(Boolean).join(' · ') : undefined}
+        meta={contact === null ? undefined : <ContactMeta contact={contact} />}
         back={{ to: '/contacts', label: 'Contacts' }}
       />
 
@@ -246,28 +276,79 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
           <p>{arrivalWarning}</p>
         </Callout>
       )}
+
+      {id !== null && isOrganisation && people !== null && (
+        <div className="contacts-people-here">
+          <div className="section-header">
+            <h2>People at this organization</h2>
+            {people.length > 0 && <ButtonLink to={addPersonPath(id)}>Add a person here</ButtonLink>}
+          </div>
+          {people.length === 0 ? (
+            <EmptyState title="No people yet" action={<ButtonLink to={addPersonPath(id)}>Add a person here</ButtonLink>}>
+              The people who work here, such as its attorneys and paralegals, are listed here. Add the first one.
+            </EmptyState>
+          ) : (
+            <Table
+              caption={`People at ${contact?.name ?? 'this organization'}`}
+              rows={people}
+              rowKey={(person) => person.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: 'Name',
+                  render: (person) => (
+                    <Link to={`/contacts/${person.id}`} className="link">
+                      {person.name}
+                    </Link>
+                  ),
+                },
+                { key: 'role', header: 'Role', render: (person) => person.role },
+                { key: 'email', header: 'Email', render: (person) => person.email },
+                { key: 'phone', className: 'col-fit', header: 'Phone', render: (person) => person.phone },
+              ]}
+            />
+          )}
+        </div>
+      )}
+
       <form className="card form contacts-form" onSubmit={(event) => void submit(event)} noValidate>
         {saveError !== null && (
           <Callout tone="warning">
             <p>{saveError}</p>
           </Callout>
         )}
-        <FieldRow>
-          <Field label="Kind" error={problems.kind ?? null}>
-            <Select
-              value={values.kind}
-              onChange={(kind) => set('kind', kind as ContactValues['kind'])}
-              options={CONTACT_KINDS.map((kind) => ({ value: kind, label: CONTACT_KIND_LABELS[kind] }))}
-            />
-          </Field>
-          <Field label="Name" required error={problems.name ?? null}>
-            <TextInput value={values.name} onChange={(name) => set('name', name)} maxLength={LIMITS.name + 50} autoFocus={id === null} />
-          </Field>
-        </FieldRow>
+        <fieldset className="field contacts-kind">
+          <legend>This contact is</legend>
+          {KIND_CHOICES.map((choice) => (
+            <div key={choice.kind}>
+              <label className="choice">
+                <input
+                  type="radio"
+                  name={kindName}
+                  checked={values.kind === choice.kind}
+                  onChange={() => set('kind', choice.kind)}
+                  aria-describedby={`${kindName}-${choice.kind}`}
+                />
+                <span>{choice.label}</span>
+              </label>
+              <p className="hint contacts-kind-hint" id={`${kindName}-${choice.kind}`}>
+                {choice.hint}
+              </p>
+            </div>
+          ))}
+          {problems.kind && (
+            <p className="problem" role="alert">
+              {problems.kind}
+            </p>
+          )}
+        </fieldset>
+        <Field label="Name" required error={problems.name ?? null}>
+          <TextInput value={values.name} onChange={(name) => set('name', name)} maxLength={LIMITS.name + 50} autoFocus={id === null} />
+        </Field>
         {values.kind === 'person' && (
           <ContactPicker
-            label="Organization"
-            hint="The law firm or company this person works for."
+            label="Organization they work for"
+            hint="The law firm or company. They are then listed on its page, under People at this organization."
             kind="organisation"
             allowCreate
             excludeIds={id === null ? undefined : [id]}
@@ -359,37 +440,6 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         </Callout>
       )}
 
-      {id !== null && isOrganisation && people !== null && (
-        <div className="contacts-related">
-          <h2>People at {contact?.name}</h2>
-          {people.length === 0 ? (
-            <EmptyState title="No people yet">
-              People appear here when you choose this organization on their own contact page.
-            </EmptyState>
-          ) : (
-            <Table
-              caption={`People at ${contact?.name ?? 'this organization'}`}
-              rows={people}
-              rowKey={(person) => person.id}
-              columns={[
-                {
-                  key: 'name',
-                  header: 'Name',
-                  render: (person) => (
-                    <Link to={`/contacts/${person.id}`} className="link">
-                      {person.name}
-                    </Link>
-                  ),
-                },
-                { key: 'role', header: 'Role', render: (person) => person.role },
-                { key: 'email', header: 'Email', render: (person) => person.email },
-                { key: 'phone', className: 'col-fit', header: 'Phone', render: (person) => person.phone },
-              ]}
-            />
-          )}
-        </div>
-      )}
-
       {id !== null && cases !== null && (
         <div className="contacts-related">
           <h2>Cases</h2>
@@ -438,5 +488,29 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         </p>
       </ConfirmDialog>
     </section>
+  );
+}
+
+/**
+ * The line under a contact's name: "Person at" its organization, as a link, or
+ * its kind, then its labels (Client and its categories).
+ */
+function ContactMeta({ contact }: { contact: Contact }) {
+  const labels = contactLabels(contact).join(', ');
+  const worksAt = contact.kind === 'person' && contact.organisationId !== null && contact.organisationName;
+  return (
+    <>
+      {worksAt ? (
+        <>
+          Person at{' '}
+          <Link to={`/contacts/${contact.organisationId}`} className="link">
+            {contact.organisationName}
+          </Link>
+        </>
+      ) : (
+        CONTACT_KIND_LABELS[contact.kind]
+      )}
+      {labels !== '' && ` · ${labels}`}
+    </>
   );
 }

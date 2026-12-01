@@ -183,7 +183,7 @@ describe('saved extra fees in Settings', () => {
     expect(text()).toContain('The suggested fees were added. Set their usual amounts, then save.');
   });
 
-  it('is not offered while Service or Billing is off', async () => {
+  it('is not offered while Service of process or Billing is off', async () => {
     await open('#/settings', ['service']);
     expect(text()).not.toContain('Extra fees for service jobs');
   });

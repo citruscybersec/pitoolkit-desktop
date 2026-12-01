@@ -223,11 +223,14 @@ describe('walking the guide', () => {
 
     expect(text()).toContain('Each new case gets its own folder here. A network drive is fine.');
     expect(text()).toContain('Ideally a different drive from this computer, so a backup survives if the computer does not.');
+    // Case files offers the standard folder, in the sidebar dialog's words, beside the picker.
+    expect(text()).toContain('The standard folder is “PIToolkit Cases” in your Documents folder. It is made when you choose it.');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeDefined();
     const chooseButtons = container.descendants().filter((el) => el.localName === 'button' && textOf(el) === 'Choose folder…');
-    expect(chooseButtons).toHaveLength(2);
-    await act(async () => chooseButtons[0].click());
-    await settle();
+    expect(chooseButtons).toHaveLength(1);
+    await press('Choose another folder…');
     expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeUndefined();
     // The same state the sidebar's status area shows.
     expect(text()).toContain('Case files connected');
     await press('Choose folder…');
@@ -277,15 +280,23 @@ describe('walking the guide', () => {
     await open();
     await press('Start');
     await press('Next');
-    const chooseButtons = container.descendants().filter((el) => el.localName === 'button' && textOf(el) === 'Choose folder…');
-    await act(async () => chooseButtons[0].click());
-    await settle();
+    await press('Choose another folder…');
     expect(text()).toContain('That folder was not chosen.');
     expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBeNull();
-    await act(async () => chooseButtons[1].click());
+    await press('Choose folder…');
     await settle();
     expect(text()).toContain('The backup folder was not changed.');
     expect(await getSetting(BACKUP_FOLDER)).toBeNull();
+  });
+
+  it('offers the standard folder for case files, made and saved when chosen', async () => {
+    await open();
+    await press('Start');
+    await press('Next');
+    await press('Use the standard folder');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('C:\\Users\\Preview\\Documents\\PIToolkit Cases');
+    expect(text()).toContain('C:\\Users\\Preview\\Documents\\PIToolkit Cases');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeUndefined();
   });
 
   it('Go to Today ends it', async () => {

@@ -8,7 +8,7 @@ PIToolkit fits itself to how you work.
 
 - Storage, first in Settings: where new case folders go, the check of case folders, backups and restoring, the password, and moving to a new computer, all in one place. Set it up before you start work; the set-up guide asks the same questions.
 - A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
-- Sections you can switch off. In Settings, under Sections, turn off Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
+- Sections you can switch off. In Settings, under Sections, turn off Service of process, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
 - A password for your records, if you want one. It is optional: without it, PIToolkit works exactly as before. Set it in Settings, under Storage, or in the set-up guide. PIToolkit then asks for it each time it opens. It protects the records PIToolkit keeps on this PC and the backups made while it is on (backups made before you set it are not protected); it does not protect the files in case folders, the Word documents and spreadsheets PIToolkit makes, or anything while PIToolkit is open. When you set it you get a recovery key to print: it opens your records if you forget the password. If you lose both, nobody can open them. A backup made with the password restores on another PC with that password, or with the recovery key if its key file is missing; PIToolkit there is then protected by the same password.
 - The calendar by month or by week. Each kind of date has its own color and a small picture, explained under the calendar. A busy day shows what fits and "+3 more"; the week shows everything. A day's rundown now shows the place of each date too, and you can add an event to that day from it.
 - Services provided on a case: tick all that apply (Service of process, Locate, Surveillance, Background check, Interviews and statements, Records retrieval, Other), for example locating and serving a subpoena. Filter the Cases list by service or by case type.
@@ -21,13 +21,37 @@ PIToolkit fits itself to how you work.
 ### Changed
 
 - Case type now says what kind of matter a case is: Civil, Insurance defense, Criminal defense, Domestic, Juvenile, Probate, Missing person or Other. The old types (subpoena service, surveillance, background) moved to the new "Services provided", and each case's type is "Not set" until you choose one.
-- Where new case folders go is now in Settings, under Storage, not under Defaults. Defaults holds Billing's settings, and goes when Billing is off.
+- Where new case folders go is now in Settings, under Storage, not under Defaults. Defaults holds Billing's settings, and goes when Billing is off. The "Case files" line at the bottom left links there, and until a folder is chosen, Storage and the set-up guide offer the standard folder too.
 - Long lists show 100 rows at a time, with "Show more": cases, contacts, invoices and a busy case's tabs.
 
 ### Fixed
 
 - PIToolkit stays quick with thousands of cases: lists, Today, the calendar, Billing and Export read only what they show.
 - Settings opens at once however many cases you have. It checks case folders only when you choose Check folders: open cases first, all in one go, and closed cases if you ask.
+
+## 0.3.2 (29 November 2026)
+
+A small update with a few changes and fixes.
+
+### New
+
+- A standard folder for case files: until you choose a folder, the "Case files" line at the bottom left offers "Use the standard folder", a folder named "PIToolkit Cases" in your Documents folder. It is made only when you choose it, and you can change it at any time.
+
+### Changed
+
+- "Service of process" instead of just "Service" for the section's name, in the sidebar and on each case.
+- A service job opens when you click anywhere on its row, not just the name.
+- Organizations and their people are easier to follow: an organization's page starts with the people at that organization, with "Add a person here", and a person's page shows their organization as a link.
+- Click a day on the calendar to see the rundown for the day: its events in time order, each with its kind and case, beside the month (or under it in a small window).
+- The "Case files" line at the bottom left now says what that folder is: the one where PIToolkit makes a folder for each new case. Click it to choose the folder, or change it, right there. Until one is chosen, the line says "Case files: choose a folder".
+- Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
+- The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
+- The Backup section in Settings links to the steps for moving to a new computer.
+
+### Fixed
+
+- The screens PIToolkit shows when it cannot open your records now scroll in a small window, so their buttons can always be reached.
+- The link from the "Case files" line to Settings now goes straight to the setting for where new case folders go.
 
 ## 0.3.1 (27 November 2026)
 

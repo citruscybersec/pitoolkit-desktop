@@ -97,7 +97,7 @@ function screens(practice: Practice): [string, string][] {
     ['Contacts', '#/contacts'],
     ['Contacts of one category', '#/contacts?category=records_provider'],
     ['The most-linked contact', `#/contacts/${practice.facts.busyContactId}`],
-    ['Service', '#/service'],
+    ['Service of process', '#/service'],
     ['Calendar', '#/calendar?date=2026-11-15&view=month'],
     ['Calendar by week', '#/calendar?date=2026-11-15&view=week'],
     ['Billing', '#/billing'],

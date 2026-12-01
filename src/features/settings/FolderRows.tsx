@@ -9,7 +9,8 @@ import { errorMessage } from '../../lib/errors';
 import { pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { Button, Callout } from '../../ui';
-import { saveBackupFolder } from './repo';
+import { documentsFolder, prepareStandardFolder, STANDARD_FOLDER_WORDS } from '../storage/standardFolder';
+import { pickCaseFolderLocation, saveBackupFolder } from './repo';
 
 /** Why `folder` cannot be used, read afresh when it changes; `null` for an acceptable or empty folder. */
 function useRefusal(folder: string): string | null {
@@ -28,9 +29,11 @@ function useRefusal(folder: string): string | null {
 
 /**
  * "New case folders go in": the folder shown, Choose or Change, and Clear.
- * A folder refused by the rule is not passed to `onChange`. What happens to
- * the choice is the caller's: Defaults keeps it until Save defaults; the
- * guide saves it at once with `saveCaseFolderLocation`.
+ * A folder refused by the rule is not passed to `onChange`, and the caller
+ * saves what is (Settings › Storage and the set-up guide save it at once with
+ * `saveCaseFolderLocation`). With `offerStandard`, while no folder is chosen
+ * it also offers the standard folder, in the Case files dialog's words; that
+ * folder is made when chosen and then passed to `onChange` like any other.
  */
 export function CaseFolderLocationRow({
   folder,
@@ -39,6 +42,7 @@ export function CaseFolderLocationRow({
   label = 'New case folders go in',
   hint,
   busy = false,
+  offerStandard = false,
 }: {
   folder: string;
   onChange: (folder: string) => void;
@@ -47,25 +51,44 @@ export function CaseFolderLocationRow({
   /** One line under the label. */
   hint?: ReactNode;
   busy?: boolean;
+  /** Offer the standard folder while none is chosen. */
+  offerStandard?: boolean;
 }) {
   // A location saved before such folders were refused is still shown, with the reason.
   const savedRefusal = useRefusal(folder);
-  /** Why the folder just chosen was not taken, or why the picker did not open. */
+  /** Why the folder just chosen was not taken, or why the picker did not open or the standard folder could not be made. */
   const [problem, setProblem] = useState<string | null>(null);
+  const [making, setMaking] = useState(false);
+  // `undefined` until known, `null` when Windows cannot say where it is.
+  const documents = useDocumentsFolder(offerStandard && folder === '');
+  const standard = offerStandard && folder === '' && typeof documents === 'string';
 
   async function choose() {
     setProblem(null);
     try {
-      const chosen = await pickFolder('Choose where new case folders are created', folder || undefined);
-      if (chosen === null) return;
-      const refused = await appFolderRefusal(chosen);
-      if (refused) {
-        setProblem(`That folder was not chosen. ${refused}`);
+      const picked = await pickCaseFolderLocation(folder);
+      if (picked === null) return;
+      if ('refused' in picked) {
+        setProblem(picked.refused);
         return;
       }
-      onChange(chosen);
+      onChange(picked.folder);
     } catch (error) {
       setProblem(errorMessage(error));
+    }
+  }
+
+  async function chooseStandard() {
+    setProblem(null);
+    setMaking(true);
+    try {
+      const made = await prepareStandardFolder();
+      if (made === null) setProblem(STANDARD_FOLDER_WORDS.noDocuments);
+      else onChange(made.folder);
+    } catch (error) {
+      setProblem(`${errorMessage(error)} Choose another folder instead.`);
+    } finally {
+      setMaking(false);
     }
   }
 
@@ -77,10 +100,16 @@ export function CaseFolderLocationRow({
           <span className="caps">{label}</span>
           {hint !== undefined && <p className="hint">{hint}</p>}
           <p className={folder ? 'path' : 'muted'}>{folder || emptyText}</p>
+          {standard && <p className="hint">{STANDARD_FOLDER_WORDS.line}</p>}
         </div>
         <div className="actions">
-          <Button onClick={() => void choose()} busy={busy} busyLabel="Saving…">
-            {folder ? 'Change folder…' : 'Choose folder…'}
+          {standard && (
+            <Button variant="primary" onClick={() => void chooseStandard()} disabled={busy} busy={making} busyLabel="Saving…">
+              {STANDARD_FOLDER_WORDS.use}
+            </Button>
+          )}
+          <Button onClick={() => void choose()} disabled={making} busy={busy} busyLabel="Saving…">
+            {folder ? 'Change folder…' : standard ? STANDARD_FOLDER_WORDS.other : 'Choose folder…'}
           </Button>
           {folder !== '' && (
             <Button
@@ -103,6 +132,22 @@ export function CaseFolderLocationRow({
       )}
     </>
   );
+}
+
+/** The Documents folder while `wanted`: `undefined` until known, `null` when it cannot be found. */
+function useDocumentsFolder(wanted: boolean): string | null | undefined {
+  const [documents, setDocuments] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    void documentsFolder().then((found) => {
+      if (current) setDocuments(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [wanted]);
+  return documents;
 }
 
 /**

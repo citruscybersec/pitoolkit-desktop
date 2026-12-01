@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 
+import { Link } from '../../app/router';
 import { formatDate, todayIso } from '../../lib/format';
 import { Badge, type BadgeTone } from '../../ui';
 import type { ServiceJob } from './repo';
@@ -24,6 +25,23 @@ export function DeadlineBadge({ job, today = todayIso() }: { job: Pick<ServiceJo
   if (job.deadline < today) return <Badge tone="danger">Overdue</Badge>;
   if (job.deadline === today) return <Badge tone="warning">Due today</Badge>;
   return null;
+}
+
+/**
+ * A job's row in a list opens the job when clicked anywhere: give the row
+ * `JOB_ROW_CLASS` and put `JobLink` in it. The link is the row's one way in
+ * by keyboard (Tab to it, Enter); its area covers the row, and other links in
+ * the row sit above it, so they still open what they name.
+ */
+export const JOB_ROW_CLASS = 'service-row-link';
+
+/** The recipient's name, as the link that opens the job. */
+export function JobLink({ job }: { job: Pick<ServiceJob, 'id' | 'recipientName'> }) {
+  return (
+    <Link to={`/service/${job.id}`} className="link service-row-open">
+      {job.recipientName}
+    </Link>
+  );
 }
 
 /** A job's court date, as a quiet second line under its serve-by date in a list; nothing when it has none. */

@@ -197,6 +197,43 @@
   font-weight: 400;
 }
 
+/* A job's row opens the job when clicked anywhere (see JOB_ROW_CLASS in
+   parts.tsx): the recipient link's area is stretched over the row, and the
+   row shows it can be clicked. Other links in the row stay on top. */
+.service-row-link {
+  position: relative;
+  cursor: pointer;
+}
+
+.service-row-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.service-row-link a:not(.service-row-open) {
+  position: relative;
+  z-index: 1;
+}
+
+.service-row-link:hover td {
+  background: var(--accent);
+}
+
+.service-row-link:hover .service-row-open {
+  text-decoration: underline;
+}
+
+/* The link has the keyboard focus: the whole row is outlined, as it is what opens. */
+.service-row-link:has(.service-row-open:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.service-row-open:focus-visible {
+  outline: none;
+}
+
 /* A job's court date under its serve-by date in a list. */
 .service-court-date {
   display: block;

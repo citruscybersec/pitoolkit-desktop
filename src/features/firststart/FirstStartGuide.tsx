@@ -357,6 +357,7 @@ function FoldersStep() {
           label={STORAGE.caseFiles.label}
           hint={STORAGE.caseFiles.line}
           busy={saving}
+          offerStandard
           onChange={(folder) => void changeCaseFolder(folder)}
         />
         {problem !== null && (

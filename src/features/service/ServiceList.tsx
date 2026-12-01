@@ -1,4 +1,4 @@
-// The sidebar's "Service" screen: every open job on every case.
+// The sidebar's "Service of process" screen: every open job on every case.
 
 import { useCallback, useEffect, useState } from 'react';
 
@@ -6,7 +6,7 @@ import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, todayIso } from '../../lib/format';
 import { Button, ButtonLink, Callout, EmptyState, PageHeader, Table } from '../../ui';
-import { DeadlineBadge, CourtDateLine, documentsPreview } from './parts';
+import { CourtDateLine, DeadlineBadge, documentsPreview, JOB_ROW_CLASS, JobLink } from './parts';
 import { listOpenJobs, type ServiceJob } from './repo';
 
 export function ServiceList() {
@@ -31,11 +31,11 @@ export function ServiceList() {
   const meta =
     jobs === null || jobs.length === 0
       ? undefined
-      : `${jobs.length} open ${jobs.length === 1 ? 'job' : 'jobs'}${overdue > 0 ? `, ${overdue} overdue` : ''}. Soonest serve-by date first. Jobs on closed cases are not listed here; they stay on the case’s Service tab.`;
+      : `${jobs.length} open ${jobs.length === 1 ? 'job' : 'jobs'}${overdue > 0 ? `, ${overdue} overdue` : ''}. Soonest serve-by date first. Jobs on closed cases are not listed here; they stay on the case’s Service of process tab.`;
 
   return (
     <section>
-      <PageHeader title="Service" meta={meta} />
+      <PageHeader title="Service of process" meta={meta} />
 
       {loadError !== null && (
         <Callout tone="warning" action={<Button onClick={() => void load()}>Try again</Button>}>
@@ -48,7 +48,7 @@ export function ServiceList() {
       {jobs !== null && jobs.length === 0 && (
         <EmptyState title="No open service jobs" action={<ButtonLink to="/cases">Go to cases</ButtonLink>}>
           Papers still to be served are listed here, soonest serve-by date first. Jobs on closed cases are left out. To add
-          a job, open a case and use its Service tab.
+          a job, open a case and use its Service of process tab.
         </EmptyState>
       )}
 
@@ -57,7 +57,7 @@ export function ServiceList() {
           caption="Open service jobs, soonest serve-by date first"
           rows={jobs}
           rowKey={(job) => job.id}
-          rowClassName={(job) => (job.deadline !== null && job.deadline < today ? 'service-overdue' : undefined)}
+          rowClassName={(job) => (job.deadline !== null && job.deadline < today ? `${JOB_ROW_CLASS} service-overdue` : JOB_ROW_CLASS)}
           columns={[
             {
               key: 'deadline',
@@ -79,9 +79,7 @@ export function ServiceList() {
               key: 'recipient',
               header: 'Recipient',
               render: (job) => (
-                <Link to={`/service/${job.id}`} className="link">
-                  {job.recipientName}
-                </Link>
+                <JobLink job={job} />
               ),
             },
             {

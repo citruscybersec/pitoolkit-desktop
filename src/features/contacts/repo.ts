@@ -221,3 +221,19 @@ export async function removeCaseContact(linkId: number): Promise<void> {
   const db = await getDb();
   await db.execute('DELETE FROM case_contacts WHERE id = $1', [linkId]);
 }
+
+/** Where to add a new person already linked to an organization ("Add a person here"). */
+export function addPersonPath(organisationId: number): string {
+  return `/contacts/new?organisation=${organisationId}`;
+}
+
+/**
+ * The organization a new contact starts linked to, from the `organisation`
+ * in `addPersonPath`, or `null` when there is none or it is not an id. Saving
+ * still checks that it is an organization that exists.
+ */
+export function presetOrganisationId(value: string | null): number | null {
+  if (value === null || !/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}

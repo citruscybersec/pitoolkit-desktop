@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 
 import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
+import { DEFAULT_PARENT_FOLDER, subscribeToSettingChanges } from '../../lib/settings';
 import { storage, type StorageStatus } from '../../lib/storage';
 import { Badge, Button, Callout, Card, More } from '../../ui';
 import { CaseFoldersSection, MOVING_GUIDE_PATH } from '../datasafety';
@@ -91,6 +92,16 @@ function CaseFilesPart() {
     void load();
   }, []);
 
+  // The folder can also be chosen in the sidebar's Case files dialog while
+  // Settings is open. Nothing here waits to be saved, so the row follows it.
+  useEffect(
+    () =>
+      subscribeToSettingChanges((key) => {
+        if (key === DEFAULT_PARENT_FOLDER) void load();
+      }),
+    [],
+  );
+
   async function change(chosen: string) {
     setProblem(null);
     setSaving(true);
@@ -127,6 +138,7 @@ function CaseFilesPart() {
             folder={folder}
             label={STORAGE.caseFiles.label}
             busy={saving}
+            offerStandard
             onChange={(chosen) => void change(chosen)}
           />
         )}

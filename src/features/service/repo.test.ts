@@ -298,7 +298,7 @@ describe('lists', () => {
 });
 
 describe('jobs on closed cases', () => {
-  it('are left off the calendar and the Service list but stay on the case’s own Service tab; jobs on hold stay everywhere', async () => {
+  it('are left off the calendar and the Service of process list but stay on the case’s own Service of process tab; jobs on hold stay everywhere', async () => {
     const closedCase = (await createCase({ title: 'Closed', folderPath: 'Z:\\Cases\\Closed' })).id;
     const heldCase = (await createCase({ title: 'Held', folderPath: 'Z:\\Cases\\Held' })).id;
     const open = await createJob(caseId, { ...jobInput, deadline: '2026-11-20' });

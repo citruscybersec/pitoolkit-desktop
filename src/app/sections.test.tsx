@@ -87,7 +87,7 @@ afterEach(async () => {
 describe('the sidebar', () => {
   it('has every item with all sections on, and loses only the ones switched off, at once', async () => {
     await open('#/today');
-    expect(sidebar()).toEqual(['Today', 'Cases', 'Contacts', 'Service', 'Calendar', 'Billing', 'Export', 'Settings']);
+    expect(sidebar()).toEqual(['Today', 'Cases', 'Contacts', 'Service of process', 'Calendar', 'Billing', 'Export', 'Settings']);
     await turn('billing', false);
     await turn('service', false);
     expect(sidebar()).toEqual(['Today', 'Cases', 'Contacts', 'Calendar', 'Export', 'Settings']);
@@ -97,7 +97,7 @@ describe('the sidebar', () => {
 
   it('opens with the saved choice, never showing a section that is off', async () => {
     await open('#/today', ['export', 'billing']);
-    expect(sidebar()).toEqual(['Today', 'Cases', 'Contacts', 'Service', 'Calendar', 'Settings']);
+    expect(sidebar()).toEqual(['Today', 'Cases', 'Contacts', 'Service of process', 'Calendar', 'Settings']);
   });
 });
 

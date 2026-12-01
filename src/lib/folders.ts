@@ -102,16 +102,25 @@ export function getAppFolders(): Promise<AppFolders> {
   return loaded;
 }
 
+/** Preview's Documents folder, a simulated folder that can be reached (see `src/lib/files.ts`). */
+export const PREVIEW_DOCUMENTS_FOLDER = 'C:\\Users\\Preview\\Documents';
+
 /**
  * Preview has no program folder, so it refuses nothing. For reviewing the
  * screens, `?programfolder=Z:\Cases` (any path) pretends the app is
  * installed there: choosing that folder is then refused, and cases already
- * in it are reported on Settings.
+ * in it are reported on Settings. Its Documents folder is
+ * `PREVIEW_DOCUMENTS_FOLDER`, or not known with `?simulate=no-documents-folder`.
  */
 export function previewAppFolders(): AppFolders {
   if (typeof window === 'undefined') return NO_APP_FOLDERS;
-  const program = new URLSearchParams(window.location.search).get('programfolder');
-  return program && program.trim() !== '' ? { ...NO_APP_FOLDERS, program: program.trim() } : NO_APP_FOLDERS;
+  const query = new URLSearchParams(window.location.search);
+  const program = query.get('programfolder');
+  return {
+    ...NO_APP_FOLDERS,
+    program: program && program.trim() !== '' ? program.trim() : null,
+    documents: query.get('simulate') === 'no-documents-folder' ? null : PREVIEW_DOCUMENTS_FOLDER,
+  };
 }
 
 /** Why `folder` cannot hold the PI's own files, or `null`. See `appFolderRefusalFor`. Never throws. */
