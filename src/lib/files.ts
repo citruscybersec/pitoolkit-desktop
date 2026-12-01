@@ -13,7 +13,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 
 import { insideApp } from './env';
 import { toError } from './errors';
-import { getAppFolders, pickerStartFor } from './folders';
+import { getAppFolders, pickerStartFor, PREVIEW_DOCUMENTS_FOLDER } from './folders';
 import { describeError, locationOf as locationOfPath, log } from './log';
 
 /** A file that was written into a case folder. */
@@ -495,6 +495,10 @@ export const PREVIEW_SIMULATIONS = [
   'folder-picker-cancelled',
   /** Saving where new case folders go fails, as a settings write that the database refused would. */
   'case-folder-save-fails',
+  /** The Documents folder is not known, as when Windows cannot say where it is. */
+  'no-documents-folder',
+  /** Making a new folder fails, as a folder Windows refuses to create would. */
+  'folder-create-fails',
 ] as const;
 export type PreviewSimulation = (typeof PREVIEW_SIMULATIONS)[number];
 
@@ -611,7 +615,10 @@ const joinPath = (folder: string, name: string) =>
   `${folder.replace(/[\\/]+$/, '')}${folder.includes('\\') || !folder.includes('/') ? '\\' : '/'}${name}`;
 
 const preview = (() => {
-  const folders = new Map<string, FileEntry[]>([[PREVIEW_CASES_FOLDER, []]]);
+  const folders = new Map<string, FileEntry[]>([
+    [PREVIEW_CASES_FOLDER, []],
+    [PREVIEW_DOCUMENTS_FOLDER, []],
+  ]);
   /** The bytes of files saved in this page's life, by full path, so they can be read back. */
   const contents = new Map<string, Uint8Array>();
 
@@ -648,6 +655,9 @@ const preview = (() => {
     pickFiles: async () => ['C:\\Users\\Preview\\Downloads\\Complaint.pdf'],
     async createCaseFolder(parent: string, name: string) {
       const siblings = entriesOf(parent);
+      if (previewSimulation() === 'folder-create-fails') {
+        throw new Error(`The folder could not be created in "${parent}" (simulated: access is denied).`);
+      }
       const folderName = safeName(name);
       const path = joinPath(parent, folderName);
       if (folders.has(path)) {
