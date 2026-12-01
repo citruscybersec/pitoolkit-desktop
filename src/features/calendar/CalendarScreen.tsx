@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { loadCalendarEvents } from '../../app/registry';
-import { Link, useRoute } from '../../app/router';
+import { useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
-import { formatTime, todayIso } from '../../lib/format';
+import { todayIso } from '../../lib/format';
 import { listCases } from '../../shared/cases';
 import type { CalendarEvent } from '../../shared/feature';
-import { Badge, Button, Callout, Card, Checkbox, ConfirmDialog, PageHeader } from '../../ui';
+import { Button, Callout, Card, ConfirmDialog, PageHeader } from '../../ui';
+import { DayRundown } from './DayRundown';
 import { EventDialog } from './EventDialog';
 import {
   addDays,
@@ -20,10 +21,12 @@ import {
   uniqueById,
   WEEKDAY_NAMES,
 } from './grid';
-import { canBeDone } from './logic';
 import { deleteOwnEvent, setOwnEventDone } from './repo';
 
 const MAX_IN_DAY = 2;
+
+/** When the day's rundown is under the grid rather than beside it; matches `.calendar-layout` in calendar.css. */
+const RUNDOWN_UNDER_GRID = '(max-width: 1199px)';
 
 const monthTitle = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -67,6 +70,7 @@ export function CalendarScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const focusAfterMove = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
+  const rundownRef = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
 
   // A link such as #/calendar?date=2026-11-27 jumps to that day.
@@ -144,6 +148,18 @@ export function CalendarScreen() {
     select(next);
   }
 
+  /**
+   * After a day is clicked, brings its rundown into view when it is under the
+   * grid (a narrow window) rather than beside it. Moving by keyboard does not
+   * scroll, so the grid stays where it is.
+   */
+  function showRundown() {
+    const box = rundownRef.current;
+    if (!box || typeof window.matchMedia !== 'function' || !window.matchMedia(RUNDOWN_UNDER_GRID).matches) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function goMonth(delta: number) {
     select(shiftIsoByMonths(selected, delta));
   }
@@ -204,126 +220,92 @@ export function CalendarScreen() {
         </h2>
       </div>
 
-      <Card padded={false} className="calendar-card">
-        <div
-          ref={gridRef}
-          className="calendar-grid"
-          role="grid"
-          aria-label={`${title}. Use the arrow keys to move between days.`}
-          onKeyDown={onGridKey}
-        >
-          <div role="row" className="calendar-row calendar-head">
-            {WEEKDAY_NAMES.map((name) => (
-              <div key={name} role="columnheader" className="calendar-weekday caps">
-                <abbr title={name}>{name.slice(0, 3)}</abbr>
+      {/* The day's rundown is beside the grid in a wide window and under it in a narrow one. */}
+      <div className="calendar-layout">
+        <Card padded={false} className="calendar-card">
+          <div
+            ref={gridRef}
+            className="calendar-grid"
+            role="grid"
+            aria-label={`${title}. Use the arrow keys to move between days.`}
+            onKeyDown={onGridKey}
+          >
+            <div role="row" className="calendar-row calendar-head">
+              {WEEKDAY_NAMES.map((name) => (
+                <div key={name} role="columnheader" className="calendar-weekday caps">
+                  <abbr title={name}>{name.slice(0, 3)}</abbr>
+                </div>
+              ))}
+            </div>
+            {weeks.map((week) => (
+              <div key={week[0].date} role="row" className="calendar-row">
+                {week.map((day) => {
+                  const list = byDate.get(day.date) ?? [];
+                  const { shown, more } = fitInDay(list, MAX_IN_DAY);
+                  const isSelected = day.date === selected;
+                  const isToday = day.date === today;
+                  const label = `${longDateText(day.date)}${isToday ? ', today' : ''}. ${
+                    list.length === 0 ? 'No events' : list.length === 1 ? '1 event' : `${list.length} events`
+                  }.`;
+                  return (
+                    <div key={day.date} role="gridcell" aria-selected={isSelected} className="calendar-cell-wrap">
+                      <button
+                        type="button"
+                        data-date={day.date}
+                        tabIndex={isSelected ? 0 : -1}
+                        aria-label={label}
+                        aria-current={isToday ? 'date' : undefined}
+                        className={[
+                          'calendar-day',
+                          day.inMonth ? '' : 'calendar-day-outside',
+                          isSelected ? 'calendar-day-selected' : '',
+                          isToday ? 'calendar-day-today' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        onClick={() => {
+                          select(day.date);
+                          showRundown();
+                        }}
+                      >
+                        <span className="calendar-day-number">
+                          {day.day}
+                          {isToday && <span className="calendar-today-tag caps"> Today</span>}
+                        </span>
+                        {shown.map((event) => (
+                          <span key={event.id} className={`calendar-chip${event.done ? ' calendar-chip-done' : ''}`} aria-hidden="true">
+                            <strong>{EVENT_KIND_LABELS[event.kind]}</strong> {event.title}
+                          </span>
+                        ))}
+                        {more > 0 && (
+                          <span className="calendar-more" aria-hidden="true">
+                            {more} more
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             ))}
           </div>
-          {weeks.map((week) => (
-            <div key={week[0].date} role="row" className="calendar-row">
-              {week.map((day) => {
-                const list = byDate.get(day.date) ?? [];
-                const { shown, more } = fitInDay(list, MAX_IN_DAY);
-                const isSelected = day.date === selected;
-                const isToday = day.date === today;
-                const label = `${longDateText(day.date)}${isToday ? ', today' : ''}. ${
-                  list.length === 0 ? 'No events' : list.length === 1 ? '1 event' : `${list.length} events`
-                }.`;
-                return (
-                  <div key={day.date} role="gridcell" aria-selected={isSelected} className="calendar-cell-wrap">
-                    <button
-                      type="button"
-                      data-date={day.date}
-                      tabIndex={isSelected ? 0 : -1}
-                      aria-label={label}
-                      aria-current={isToday ? 'date' : undefined}
-                      className={[
-                        'calendar-day',
-                        day.inMonth ? '' : 'calendar-day-outside',
-                        isSelected ? 'calendar-day-selected' : '',
-                        isToday ? 'calendar-day-today' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      onClick={() => select(day.date)}
-                    >
-                      <span className="calendar-day-number">
-                        {day.day}
-                        {isToday && <span className="calendar-today-tag caps"> Today</span>}
-                      </span>
-                      {shown.map((event) => (
-                        <span key={event.id} className={`calendar-chip${event.done ? ' calendar-chip-done' : ''}`} aria-hidden="true">
-                          <strong>{EVENT_KIND_LABELS[event.kind]}</strong> {event.title}
-                        </span>
-                      ))}
-                      {more > 0 && (
-                        <span className="calendar-more" aria-hidden="true">
-                          {more} more
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </Card>
+        </Card>
 
-      <div className="section-header calendar-agenda-header">
-        <h2>{longDateText(selected)}</h2>
-        <Button onClick={() => setDialog({ eventId: null, date: selected })}>Add event on this day</Button>
+
+        <DayRundown
+          date={selected}
+          dateText={longDateText(selected)}
+          isToday={selected === today}
+          events={dayEvents}
+          caseTitles={caseTitles}
+          ownId={(event) => ownEventId(event.id)}
+          onAdd={() => setDialog({ eventId: null, date: selected })}
+          onEdit={(id) => setDialog({ eventId: id, date: selected })}
+          onDelete={setDeleting}
+          onToggleDone={(event, done) => void toggleDone(event, done)}
+          boxRef={rundownRef}
+        />
       </div>
-
-      {dayEvents.length === 0 ? (
-        <p className="muted">Nothing is scheduled for this day.</p>
-      ) : (
-        <ul className="calendar-agenda" aria-label={`Events on ${longDateText(selected)}`}>
-          {dayEvents.map((event) => {
-            const ownId = ownEventId(event.id);
-            const caseTitle = event.caseId !== undefined ? caseTitles.get(event.caseId) : undefined;
-            return (
-              <li key={event.id} className={`calendar-agenda-item${event.done ? ' calendar-agenda-done' : ''}`}>
-                <span className="calendar-agenda-time">{event.time ? formatTime(event.time) : 'All day'}</span>
-                <Badge tone={event.kind === 'court_date' || event.kind === 'deadline' ? 'accent' : 'neutral'}>
-                  {EVENT_KIND_LABELS[event.kind]}
-                </Badge>
-                <span className="calendar-agenda-title">
-                  {event.title}
-                  {event.done && <span className="muted"> (done)</span>}
-                  {caseTitle !== undefined && event.caseId !== undefined && (
-                    <>
-                      {' '}
-                      <Link className="link muted" to={`/cases/${event.caseId}/overview`}>
-                        {caseTitle}
-                      </Link>
-                    </>
-                  )}
-                </span>
-                <span className="calendar-agenda-actions">
-                  {ownId !== null ? (
-                    <>
-                      {canBeDone(event.kind) && (
-                        <Checkbox label="Done" checked={event.done === true} onChange={(done) => void toggleDone(event, done)} />
-                      )}
-                      <Button variant="ghost" onClick={() => setDialog({ eventId: ownId, date: selected })} aria-label={`Edit ${event.title}`}>
-                        Edit
-                      </Button>
-                      <Button variant="ghost" onClick={() => setDeleting(event)} aria-label={`Delete ${event.title}`}>
-                        Delete
-                      </Button>
-                    </>
-                  ) : event.link ? (
-                    <Link className="link" to={event.link} aria-label={`Open ${event.title}`}>
-                      Open
-                    </Link>
-                  ) : null}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
 
       {dialog !== null && (
         <EventDialog

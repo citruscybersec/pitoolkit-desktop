@@ -77,9 +77,23 @@
   background: var(--background);
 }
 
-.calendar-day-selected {
+.calendar-day-selected,
+.calendar-day-selected:hover {
   background: var(--accent);
   box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+/* The chosen day's number stands out, so it is clear which day the rundown is for. */
+.calendar-day-selected .calendar-day-number {
+  align-self: flex-start;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.calendar-day-selected .calendar-today-tag {
+  color: inherit;
 }
 
 .calendar-day-number {
@@ -113,8 +127,54 @@
   color: var(--accent-foreground);
 }
 
-.calendar-agenda-header {
-  margin-top: 24px;
+/* The grid, and the chosen day's rundown beside it in a wide window or under
+   it in a narrow one (RUNDOWN_UNDER_GRID in CalendarScreen.tsx). */
+.calendar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+@media (min-width: 1200px) {
+  .calendar-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  }
+
+  .calendar-rundown-box {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+.calendar-rundown-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.calendar-rundown-header h2,
+.calendar-rundown-label,
+.calendar-rundown-count {
+  margin: 0;
+}
+
+.calendar-rundown-label {
+  color: var(--accent-foreground);
+}
+
+.calendar-rundown-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.calendar-rundown-empty p {
+  margin: 0;
 }
 
 .calendar-agenda {
@@ -129,7 +189,7 @@
 .calendar-agenda-item {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px 16px;
   padding: 10px 16px;
   background: var(--card);
@@ -142,8 +202,31 @@
   font-variant-numeric: tabular-nums;
 }
 
+.calendar-agenda-time {
+  font-weight: 600;
+}
+
+.calendar-agenda-body {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.calendar-agenda-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .calendar-agenda-title {
-  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+.calendar-agenda-case {
+  font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
