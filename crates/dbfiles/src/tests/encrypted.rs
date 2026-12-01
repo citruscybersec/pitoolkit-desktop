@@ -1385,3 +1385,257 @@ fn a_copy_whose_key_file_could_not_be_written_is_still_kept_and_listed() {
     assert!(path.is_file(), "{:?}", dir.names());
     assert_eq!(list_kept(&dir.0).unwrap().len(), 1, "{:?}", dir.names());
 }
+
+// ---------------------------------------------------------------------------
+// The start-up check at every level, plain and protected.
+
+/// Runs `sql` on the records at `path` as a database browser would (foreign
+/// keys off), with `key` when they are protected.
+fn edit_outside(path: &Path, key: Option<&RecordsKey>, sql: &[String]) {
+    let (path, key, sql) = (path.to_path_buf(), key.map(RecordsKey::pragma_value), sql.to_vec());
+    block(async move {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(false).disable_statement_logging();
+        let mut conn = check::connect_keyed(options, key.as_ref()).await.unwrap();
+        for statement in &sql {
+            sqlx::query(statement).execute(&mut conn).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
+        }
+        sqlx::Connection::close(conn).await.unwrap();
+    });
+}
+
+/// A table the check expects at `level` that the step to `level` (or the
+/// last step before it that made one) brought in.
+fn newest_table_at(level: i64) -> String {
+    let schema = app_schema();
+    let expected = schema.tables_up_to(level);
+    let mut at = level;
+    loop {
+        let new: Vec<String> = schema.tables_up_to(at).difference(&schema.tables_up_to(at - 1)).cloned().collect();
+        if let Some(table) = new.into_iter().find(|t| expected.contains(t)) {
+            return table;
+        }
+        at -= 1;
+    }
+}
+
+#[test]
+fn the_start_up_check_gives_the_right_answer_at_every_level_plain_and_protected_healthy_and_damaged() {
+    let schema = app_schema();
+    let list = migration_files();
+    assert_eq!(schema.latest(), list.last().unwrap().0);
+    for level in 1..=schema.latest() {
+        let healthy = if level == schema.latest() {
+            DatabaseStatus::Current { version: level }
+        } else {
+            DatabaseStatus::Older { version: level, app_version: schema.latest() }
+        };
+        let source = TempFolder::new(&format!("every-level-source-{level}"));
+        let plain_source = source.join("plain.db");
+        build_db(&plain_source, &list, level, 2);
+        let protected_source = source.join("protected.db");
+        export_checked(&plain_source, None, &protected_source, Some(&key()), &schema, &mut |_| Ok(())).unwrap();
+
+        // Each damage, made the same way to the plain and the protected file.
+        let table = newest_table_at(level);
+        let mut damages: Vec<(String, Vec<String>, fn(&DatabaseStatus, i64) -> bool)> = vec![
+            ("healthy".into(), vec![], |_, _| true),
+            (
+                format!("without the table {table}"),
+                vec![format!("DROP TABLE \"{table}\"")],
+                |s, _| matches!(s, DatabaseStatus::Unreadable { message } if message.contains("not a database PIToolkit can read")),
+            ),
+            (
+                "with its last step changed".into(),
+                vec![format!("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = {level}")],
+                |s, level| *s == DatabaseStatus::Changed { version: level },
+            ),
+            (
+                "with its last step unfinished".into(),
+                vec![format!("UPDATE _sqlx_migrations SET success = 0 WHERE version = {level}")],
+                |s, level| *s == DatabaseStatus::Changed { version: level },
+            ),
+            (
+                "from a newer version".into(),
+                vec![format!(
+                    "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES ({}, 'later', 1, x'00', 0)",
+                    schema.latest() + 1
+                )],
+                |s, _| matches!(s, DatabaseStatus::Newer { .. }),
+            ),
+        ];
+        if level >= 12 {
+            // The step to 12 rebuilds the calendar's table under a working name and renames it back.
+            damages.push((
+                "with the calendar left under its working name".into(),
+                vec!["ALTER TABLE calendar_events RENAME TO calendar_events_new".into()],
+                |s, _| matches!(s, DatabaseStatus::Unreadable { .. }),
+            ));
+        }
+        for (label, sql, wanted) in damages {
+            let plain = TempFolder::new(&format!("every-level-plain-{level}"));
+            fs::copy(&plain_source, plain.join(DATABASE_FILE)).unwrap();
+            edit_outside(&plain.join(DATABASE_FILE), None, &sql);
+            let protected = TempFolder::new(&format!("every-level-protected-{level}"));
+            fs::copy(&protected_source, protected.join(DATABASE_FILE)).unwrap();
+            edit_outside(&protected.join(DATABASE_FILE), Some(&key()), &sql);
+
+            let plain_status = database_status(&plain.0, &schema, None);
+            let protected_status = database_status(&protected.0, &schema, Some(&key()));
+            if label == "healthy" {
+                assert_eq!(plain_status, healthy, "level {level}, plain");
+            } else {
+                assert!(wanted(&plain_status, level), "level {level}, plain, {label}: {plain_status:?}");
+            }
+            assert_eq!(protected_status, plain_status, "level {level}, protected, {label}");
+            // A plain file offered a key answers as without one; a protected one without its key is never read.
+            assert_eq!(database_status(&plain.0, &schema, Some(&key())), plain_status, "level {level}, plain with a key, {label}");
+            assert!(
+                matches!(database_status(&protected.0, &schema, None), DatabaseStatus::Unreadable { .. }),
+                "level {level}, protected without its key, {label}"
+            );
+            assert!(
+                matches!(database_status(&protected.0, &schema, Some(&wrong_key())), DatabaseStatus::Unreadable { .. }),
+                "level {level}, protected with a wrong key, {label}"
+            );
+        }
+
+        // Damaged bytes: the first page's table list for plain records, any byte for protected ones.
+        let plain = TempFolder::new(&format!("every-level-plain-bytes-{level}"));
+        fs::copy(&plain_source, plain.join(DATABASE_FILE)).unwrap();
+        garble_bytes(&plain.join(DATABASE_FILE), 100, 4096);
+        assert!(matches!(database_status(&plain.0, &schema, None), DatabaseStatus::Unreadable { .. }), "level {level}, plain, garbled");
+        let protected = TempFolder::new(&format!("every-level-protected-bytes-{level}"));
+        fs::copy(&protected_source, protected.join(DATABASE_FILE)).unwrap();
+        garble_bytes(&protected.join(DATABASE_FILE), 2000, 2100);
+        assert!(
+            matches!(database_status(&protected.0, &schema, Some(&key())), DatabaseStatus::Unreadable { .. }),
+            "level {level}, protected, garbled"
+        );
+    }
+}
+
+fn garble_bytes(path: &Path, from: usize, to: usize) {
+    let mut bytes = fs::read(path).unwrap();
+    for (i, b) in bytes[from..to].iter_mut().enumerate() {
+        *b = (i as u8).wrapping_mul(37).wrapping_add(11);
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Records at level 12, with rows in what the step to 12 added, through
+// every copy the password and the backups make.
+
+/// Rows in every table and column the step to 12 added, on records made by `build_db`.
+const LEVEL_12_ROWS: &[&str] = &[
+    "UPDATE cases SET case_type = 'probate' WHERE id = 1",
+    "INSERT INTO case_services (case_id, service) VALUES (1, 'service_of_process'), (1, 'locate'), (2, 'surveillance')",
+    "UPDATE contacts SET website = 'https://records.example.com/office?a=1,2' WHERE id = 1",
+    "INSERT INTO contact_categories (contact_id, category) VALUES (1, 'records_provider'), (1, 'court')",
+    "INSERT INTO service_jobs (case_id, recipient_name, fee_cents, court_date) VALUES (1, 'Avery Example', 7500, '2027-01-14')",
+    "INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order) VALUES (1, 'Out of county', 2500, 0), (1, 'Rush', 4000, 1)",
+    "INSERT INTO calendar_events (case_id, title, kind, event_date) VALUES (1, 'Licence renewal', 'license_renewal', '2027-03-01'), \
+     (NULL, 'Team meeting', 'meeting', '2026-12-08'), (2, 'Training day', 'training', '2026-12-10')",
+];
+
+/// Every schema entry and every row of every table, each value through
+/// `quote()`, read with `key` when given. Nothing is left beside the file.
+fn everything_in(path: &Path, key: Option<&RecordsKey>) -> Vec<String> {
+    let (file, key_text) = (path.to_path_buf(), key.map(RecordsKey::pragma_value));
+    let lines = block(async move {
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&file).create_if_missing(false).disable_statement_logging();
+        let mut conn = check::connect_keyed(options, key_text.as_ref()).await.unwrap();
+        let mut lines: Vec<String> = sqlx::query_scalar(
+            "SELECT type || ' ' || name || ': ' || coalesce(sql, '') FROM sqlite_master ORDER BY type, name",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+        let tables: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetch_all(&mut conn).await.unwrap();
+        for table in tables {
+            let columns: Vec<String> = sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}') ORDER BY cid"))
+                .fetch_all(&mut conn)
+                .await
+                .unwrap();
+            let values = columns.iter().map(|c| format!("quote(\"{c}\")")).collect::<Vec<_>>().join(" || ' | ' || ");
+            let order = (1..=columns.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+            let select = columns.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+            let rows: Vec<String> =
+                sqlx::query_scalar(&format!("SELECT {values} FROM (SELECT {select} FROM \"{table}\" ORDER BY {order})"))
+                    .fetch_all(&mut conn)
+                    .await
+                    .unwrap();
+            lines.extend(rows.into_iter().map(|r| format!("{table}: {r}")));
+        }
+        sqlx::Connection::close(conn).await.unwrap();
+        lines
+    });
+    for _ in 0..50 {
+        check::remove_empty_sides(path);
+        if check::SIDE_SUFFIXES.iter().all(|s| check::side_file(path, s).symlink_metadata().is_err()) {
+            return lines;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("files are still beside {}", path.display());
+}
+
+#[test]
+fn every_row_at_level_12_survives_backups_restores_and_the_password_on_and_off() {
+    let schema = app_schema();
+    let data = TempFolder::new("level-12-rows");
+    let live = data.join(DATABASE_FILE);
+    build_db(&live, &migration_files(), 99, 3);
+    edit_outside(&live, None, &LEVEL_12_ROWS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    let original = everything_in(&live, None);
+    for (table, rows) in [("case_services", 3), ("contact_categories", 2), ("service_job_fees", 2), ("calendar_events", 3)] {
+        assert_eq!(original.iter().filter(|l| l.starts_with(&format!("{table}: "))).count(), rows, "{table}");
+    }
+    assert!(original.iter().any(|l| l.starts_with("service_jobs: ") && l.contains("'2027-01-14'")));
+    assert!(original.iter().any(|l| l.starts_with("contacts: ") && l.contains("'https://records.example.com/office?a=1,2'")));
+    let backups = TempFolder::new("level-12-rows-backups");
+
+    // "Back up now" without a password.
+    copy_database_to_folder(&data.0, &backups.0, "plain.db", &schema, None).unwrap();
+    assert_eq!(everything_in(&backups.join("plain.db"), None), original, "a plain backup");
+
+    // The password on.
+    stage_encryption(&data.0, &schema, &key(), KEY_FILE_BYTES).unwrap();
+    apply_pending_restore(&data.0, &schema, STAMP, Some(&key())).unwrap();
+    assert_unreadable_bytes(&live);
+    assert_eq!(everything_in(&live, Some(&key())), original, "turning the password on");
+
+    // "Back up now" while protected.
+    copy_database_to_folder(&data.0, &backups.0, "protected.db", &schema, Some(&key())).unwrap();
+    assert_unreadable_bytes(&backups.join("protected.db"));
+    assert_eq!(everything_in(&backups.join("protected.db"), Some(&key())), original, "a protected backup");
+
+    // The protected backup restored onto another install that has no password.
+    let other = TempFolder::new("level-12-rows-other");
+    build_db(&other.join(DATABASE_FILE), &migration_files(), 99, 1);
+    stage_restore(&other.0, &backups.join("protected.db"), &schema, Some(&key())).unwrap();
+    apply_pending_restore(&other.0, &schema, STAMP, Some(&key())).unwrap();
+    assert_eq!(everything_in(&other.join(DATABASE_FILE), Some(&key())), original, "a protected backup restored elsewhere");
+
+    // The protected backup restored as plain records (on an install with no password, converted).
+    let plain_install = TempFolder::new("level-12-rows-plain-install");
+    build_db(&plain_install.join(DATABASE_FILE), &migration_files(), 99, 1);
+    stage_restore_converted(&plain_install.0, &backups.join("protected.db"), Some(&key()), &schema, None).unwrap();
+    apply_pending_restore(&plain_install.0, &schema, STAMP, None).unwrap();
+    assert!(check::is_plain_sqlite(&plain_install.join(DATABASE_FILE)));
+    assert_eq!(everything_in(&plain_install.join(DATABASE_FILE), None), original, "a protected backup restored as plain records");
+
+    // The plain backup restored onto the protected records, protected on the way in.
+    stage_restore_converted(&data.0, &backups.join("plain.db"), None, &schema, Some(&key())).unwrap();
+    apply_pending_restore(&data.0, &schema, "20261127-140508", Some(&key())).unwrap();
+    assert_unreadable_bytes(&live);
+    assert_eq!(everything_in(&live, Some(&key())), original, "a plain backup restored onto protected records");
+
+    // The password off.
+    stage_decryption(&data.0, &schema, &key()).unwrap();
+    apply_pending_restore(&data.0, &schema, "20261127-140509", Some(&key())).unwrap();
+    assert!(check::is_plain_sqlite(&live));
+    assert_eq!(everything_in(&live, None), original, "turning the password off");
+    assert_eq!(database_status(&data.0, &schema, None), DatabaseStatus::Current { version: schema.latest() });
+}
