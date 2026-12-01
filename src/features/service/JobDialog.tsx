@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { errorMessage } from '../../lib/errors';
+import { errorMessage, saveFailureMessage } from '../../lib/errors';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_SERVICE_FEE_CENTS, getIntegerSetting } from '../../lib/settings';
@@ -193,7 +193,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
         onMissing();
         return;
       }
-      setSaveError(errorMessage(error));
+      setSaveError(saveFailureMessage('The job was not saved.', error));
     }
   }
 
@@ -217,7 +217,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       <form id={FORM_ID} className="service-form" onSubmit={(event) => void save(event)} noValidate>
         {saveError !== null && (
           <Callout tone="warning">
-            <p>The job was not saved. {saveError}</p>
+            <p>{saveError}</p>
           </Callout>
         )}
         <Field

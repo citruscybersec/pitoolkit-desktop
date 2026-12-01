@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
-import { errorMessage } from '../../lib/errors';
+import { saveFailureMessage } from '../../lib/errors';
 import { CASE_STATUS_LABELS, CASE_STATUSES, countOpenTasks, updateCase, type CaseRecord, type CaseStatus } from '../../shared/cases';
 import { Button, Dialog, Field, More, Select, TextInput } from '../../ui';
 import { CaseDetailsFields, CaseSummaryField, type CaseDetailsValues } from './CaseDetailsFields';
@@ -83,7 +83,7 @@ export function EditCaseDialog({ record, open, onClose }: { record: CaseRecord; 
       });
       onClose();
     } catch (caught) {
-      setError(`The changes were not saved. ${errorMessage(caught)}`);
+      setError(saveFailureMessage('The changes were not saved.', caught));
     } finally {
       setSaving(false);
     }

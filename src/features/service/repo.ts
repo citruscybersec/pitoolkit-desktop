@@ -9,6 +9,8 @@
 // writes it.
 
 import { getDb, isForeignKeyViolation } from '../../lib/db';
+import { asSentence, errorMessage, PartlySavedError } from '../../lib/errors';
+import { formatMoney } from '../../lib/format';
 import { describeError, log } from '../../lib/log';
 import { extraFeesFrom, extraFeesSql, type ExtraFee } from '../billing/repo';
 import type { CalendarEvent } from '../../shared/feature';
@@ -228,11 +230,15 @@ export async function createJob(caseId: number, input: JobInput): Promise<Create
   }
   const created = await getJob(id);
   if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service tab to find it.');
+  if (warning !== undefined && created.extraFees.length > 0) warning = EXTRA_FEES_PARTLY_SAVED;
   return warning === undefined ? created : { ...created, warning };
 }
 
 /** Said on the job's page when a new job's extra fees could not be saved. */
 export const EXTRA_FEES_NOT_SAVED = 'The job was added, but its extra fees were not saved. Add them with Edit job.';
+/** Said instead when some of them were saved. */
+export const EXTRA_FEES_PARTLY_SAVED =
+  'The job was added, but its extra fees may not all have been saved. Check them below and correct them with Edit job.';
 
 const sameFees = (saved: readonly ExtraFee[], wanted: readonly ExtraFeeInput[]) =>
   saved.length === wanted.length &&
@@ -249,7 +255,9 @@ async function writeExtraFees(jobId: number, wanted: readonly ExtraFeeInput[]): 
   requireValid(extraFeesProblem(wanted));
   const before = await mustGetJob(jobId);
   if (sameFees(before.extraFees, wanted)) return;
-  if (before.invoiceId !== null) throw new Error(billedFeesMessage(before));
+  if (before.invoiceId !== null) {
+    throw new Error(`The extra fees were not changed: ${onInvoice(before)}, where they are printed. ${TAKE_OFF_FIRST}`);
+  }
   const list = JSON.stringify(
     wanted.map((fee, n) => ({ id: fee.id ?? null, name: fee.name.trim(), amountCents: fee.amountCents, sortOrder: n + 1 })),
   );
@@ -280,14 +288,30 @@ async function writeExtraFees(jobId: number, wanted: readonly ExtraFeeInput[]): 
     }
   } catch (error) {
     throw new Error(
-      `The extra fees may not all have been saved: ${error instanceof Error ? error.message : String(error)} Open the job and check its extra fees.`,
+      `The extra fees may not all have been saved: ${asSentence(errorMessage(error))} Check them on the job’s page and correct them with Edit job.`,
       { cause: error },
     );
   }
   const after = await mustGetJob(jobId);
-  // Put on an invoice in the moment between the check and the writes.
-  if (!sameFees(after.extraFees, wanted) && after.invoiceId !== null) throw new Error(billedFeesMessage(after));
+  // Put on an invoice in the moment between the check and the writes: each
+  // statement after that was refused, so some changes may have been made.
+  if (!sameFees(after.extraFees, wanted) && after.invoiceId !== null) {
+    const unchanged = sameFees(after.extraFees, before.extraFees.map(({ id, name, amountCents }) => ({ id, name, amountCents })));
+    const now =
+      after.extraFees.length === 0
+        ? 'no extra fees'
+        : `these extra fees: ${after.extraFees.map((fee) => `${fee.name} ${formatMoney(fee.amountCents)}`).join(', ')}`;
+    throw new Error(
+      unchanged
+        ? `The extra fees were not changed: the job was put on ${invoiceName(after)} while it was being saved. ${TAKE_OFF_FIRST}`
+        : `Only some of the extra fee changes were made: the job was put on ${invoiceName(after)} while it was being saved. It now has ${now}. ${TAKE_OFF_FIRST}`,
+    );
+  }
 }
+
+const TAKE_OFF_FIRST = 'While the invoice is a draft, you can take the job off it and then change them.';
+const invoiceName = (job: ServiceJob) => `invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}`;
+const onInvoice = (job: ServiceJob) => `the job is on ${invoiceName(job)}`;
 
 function billedFeesMessage(job: ServiceJob): string {
   return `This job is on invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so its extra fees cannot be changed: they are printed on the invoice. While the invoice is a draft, you can take the job off it and then change them.`;
@@ -352,7 +376,7 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
     try {
       await writeExtraFees(id, input.extraFees);
     } catch (error) {
-      throw new Error(`The other changes were saved. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      throw new PartlySavedError(`The job’s other details were saved. ${asSentence(errorMessage(error))}`, { cause: error });
     }
   }
   return mustGetJob(id);

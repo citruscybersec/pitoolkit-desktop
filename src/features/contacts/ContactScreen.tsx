@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Link, navigate } from '../../app/router';
-import { errorMessage } from '../../lib/errors';
+import { errorMessage, saveFailureMessage } from '../../lib/errors';
 import { openWebAddress, webAddressFor } from '../../lib/web';
 import { arrivalKey, leaveArrivalNotice, useArrivalNotice } from '../../shared/arrivalNotice';
 import { ChoiceList } from '../../shared/ChoiceList';
@@ -206,7 +206,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         onSaved();
       }
     } catch (error) {
-      setSaveError(errorMessage(error));
+      setSaveError(saveFailureMessage('The contact was not saved.', error));
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -249,7 +249,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
       <form className="card form contacts-form" onSubmit={(event) => void submit(event)} noValidate>
         {saveError !== null && (
           <Callout tone="warning">
-            <p>The contact was not saved. {saveError}</p>
+            <p>{saveError}</p>
           </Callout>
         )}
         <FieldRow>

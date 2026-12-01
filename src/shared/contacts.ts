@@ -3,6 +3,7 @@
 // `case_contacts`, owned by the contacts feature.
 
 import { getDb } from '../lib/db';
+import { asSentence, errorMessage, PartlySavedError } from '../lib/errors';
 import { describeError, log } from '../lib/log';
 import { cleanWebAddress } from '../lib/web';
 import { likePattern } from './cases';
@@ -270,8 +271,10 @@ export async function updateContact(id: number, patch: ContactPatch): Promise<Co
     try {
       await writeCategories(id, wanted);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`The other changes were saved, but the categories were not: ${message}`, { cause: error });
+      throw new PartlySavedError(
+        `The contact’s other changes were saved, but its categories may not all have been: ${asSentence(errorMessage(error))} Check the ticks under Categories and choose Save changes again.`,
+        { cause: error },
+      );
     }
   }
   const updated = await getContact(id);

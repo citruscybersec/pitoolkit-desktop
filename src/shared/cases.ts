@@ -6,6 +6,7 @@
 
 import { getDb } from '../lib/db';
 import { appFolderRefusal, folderIsInside, sameFolder } from '../lib/folders';
+import { asSentence, errorMessage, PartlySavedError } from '../lib/errors';
 import { describeError, locationOf, log } from '../lib/log';
 import type { Created } from './arrivalNotice';
 
@@ -437,8 +438,13 @@ export async function updateCase(id: number, patch: CasePatch): Promise<CaseReco
       await writeServices(id, wanted);
     } catch (error) {
       if (keys.length > 0) notifyCaseChanged(id);
-      const message = error instanceof Error ? error.message : String(error);
-      throw new Error(keys.length > 0 ? `The other changes were saved, but the services were not: ${message}` : message, { cause: error });
+      const reason = asSentence(errorMessage(error));
+      throw new PartlySavedError(
+        keys.length > 0
+          ? `The case’s other changes were saved, but its services may not all have been: ${reason} Check them and choose Save changes again.`
+          : `The services may not all have been saved: ${reason} Check them and choose Save changes again.`,
+        { cause: error },
+      );
     }
   }
   const updated = await getCase(id);
