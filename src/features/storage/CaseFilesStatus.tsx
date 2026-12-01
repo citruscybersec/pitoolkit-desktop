@@ -1,6 +1,8 @@
 // The sidebar row and its dialog. The dot only supports the words: the label
 // always says the state. The dialog says what the folder is and lets the PI
 // choose or change it there, with the same picker and saving as Settings.
+// When none is chosen yet, it offers the standard folder ("PIToolkit Cases"
+// in Documents) first, made only when the PI chooses it.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -10,6 +12,7 @@ import { locationOf, log } from '../../lib/log';
 import { storage, type StorageState, type StorageStatus, type StorageWatcher } from '../../lib/storage';
 import { Button, Callout, Dialog, More } from '../../ui';
 import { pickCaseFolderLocation, saveCaseFolderLocation } from '../settings';
+import { documentsFolder, makeStandardFolder, STANDARD_FOLDER_NAME, standardFolderIn } from './standardFolder';
 import { useStorageState } from './useStorageState';
 
 /** Where the folder is chosen in Settings. Settings brings the folder row into view and focuses its button. */
@@ -73,21 +76,65 @@ function CaseFilesDialog({
 }) {
   /** Why the folder just chosen was not taken, or why the picker or the save failed. */
   const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  /** Which action is saving a folder, if any. */
+  const [saving, setSaving] = useState<'standard' | 'choose' | null>(null);
+  /** The Documents folder while no folder is chosen: `undefined` until known, `null` when it cannot be found. */
+  const [documents, setDocuments] = useState<string | null | undefined>(undefined);
   const retryRef = useRef<HTMLButtonElement>(null);
   const chooseRef = useRef<HTMLButtonElement>(null);
+  const standardRef = useRef<HTMLButtonElement>(null);
+
+  const { status, folder } = state;
 
   useEffect(() => {
     if (open) setProblem(null);
   }, [open]);
 
-  const { status, folder } = state;
+  useEffect(() => {
+    if (!open || status !== 'unset') return;
+    let current = true;
+    void documentsFolder().then((found) => {
+      if (current) setDocuments(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, status]);
+
   const checking = status === 'idle' || status === 'checking';
   const offerRetry = status === 'disconnected' || (status === 'checking' && folder !== null);
   const offerChoose = status === 'unset' || folder !== null;
+  // Offered while no folder is chosen, unless the Documents folder cannot be found.
+  const offerStandard = status === 'unset' && documents !== null;
   // The first focus goes to the main action: Try again when the folder cannot
-  // be reached, otherwise Choose or Change (Try again is busy while checking).
-  const mainRef = status === 'disconnected' ? retryRef : chooseRef;
+  // be reached, Use the standard folder when none is chosen, otherwise Choose
+  // or Change (Try again is busy while checking).
+  const mainRef = status === 'disconnected' ? retryRef : offerStandard ? standardRef : chooseRef;
+
+  /** Saves `chosen` as where new case folders go, as Settings would, and has it checked. */
+  async function save(chosen: string, details: Record<string, unknown> = {}) {
+    await saveCaseFolderLocation(chosen);
+    log.info('Case files location chosen from the sidebar', { on: locationOf(chosen) ?? 'elsewhere', ...details });
+    // A new folder is checked by the watcher when the setting changes; the
+    // same folder again changes nothing, so it is checked here.
+    if (chosen.trim() === (folder ?? '').trim()) void watcher.check();
+  }
+
+  async function chooseStandard() {
+    setProblem(null);
+    setSaving('standard');
+    try {
+      const found = await documentsFolder();
+      setDocuments(found);
+      if (found === null) return; // The line now says so, and Choose folder… is offered.
+      const made = await makeStandardFolder(found);
+      await save(made.folder, { standard: true, created: made.created });
+    } catch (error) {
+      setProblem(`${errorMessage(error)} Choose another folder instead.`);
+    } finally {
+      setSaving(null);
+    }
+  }
 
   async function choose() {
     setProblem(null);
@@ -98,16 +145,12 @@ function CaseFilesDialog({
         setProblem(picked.refused);
         return;
       }
-      setSaving(true);
-      await saveCaseFolderLocation(picked.folder);
-      log.info('Case files location chosen from the sidebar', { on: locationOf(picked.folder) ?? 'elsewhere' });
-      // A new folder is checked by the watcher when the setting changes; the
-      // same folder again changes nothing, so it is checked here.
-      if (picked.folder.trim() === (folder ?? '').trim()) void watcher.check();
+      setSaving('choose');
+      await save(picked.folder);
     } catch (error) {
       setProblem(errorMessage(error));
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   }
 
@@ -115,10 +158,25 @@ function CaseFilesDialog({
   let line;
   if (status === 'unset') {
     line = (
-      <p>
-        Choose the folder where PIToolkit makes a folder for each new case. A network drive or a synced folder is
-        fine.
-      </p>
+      <>
+        <p>
+          Choose the folder where PIToolkit makes a folder for each new case. A network drive or a synced folder is
+          fine.
+        </p>
+        {documents === null ? (
+          <p>Your Documents folder could not be found, so there is no standard folder to offer. Choose a folder instead.</p>
+        ) : (
+          <p>
+            The standard folder is “{STANDARD_FOLDER_NAME}” in your Documents folder. It is made when you choose it.
+            {documents !== undefined && (
+              <More label="More about the standard folder">
+                It will be <span className="path">{standardFolderIn(documents)}</span>. If it is already there, it is
+                used as it is. You can change the folder later, here or in Settings, under Defaults.
+              </More>
+            )}
+          </p>
+        )}
+      </>
     );
   } else if (folder === null) {
     line = <p>PIToolkit is checking where case files are kept.</p>;
@@ -158,15 +216,28 @@ function CaseFilesDialog({
               Try again
             </Button>
           )}
+          {offerStandard && (
+            <Button
+              ref={standardRef}
+              variant="primary"
+              onClick={() => void chooseStandard()}
+              disabled={saving === 'choose'}
+              busy={saving === 'standard'}
+              busyLabel="Saving…"
+            >
+              Use the standard folder
+            </Button>
+          )}
           {offerChoose && (
             <Button
               ref={chooseRef}
-              variant={offerRetry ? 'secondary' : 'primary'}
+              variant={offerRetry || offerStandard ? 'secondary' : 'primary'}
               onClick={() => void choose()}
-              busy={saving}
+              disabled={saving === 'standard'}
+              busy={saving === 'choose'}
               busyLabel="Saving…"
             >
-              {folder === null ? 'Choose folder…' : 'Change folder…'}
+              {folder !== null ? 'Change folder…' : offerStandard ? 'Choose another folder…' : 'Choose folder…'}
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
