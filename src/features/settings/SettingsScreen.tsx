@@ -1,15 +1,13 @@
 import { useRoute } from '../../app/router';
 import { useSectionOn } from '../../lib/sections';
-import { AppFolderWarning, CaseFoldersSection } from '../datasafety';
-import { PasswordSection } from '../lock';
+import { AppFolderWarning } from '../datasafety';
 import { SupportSection } from '../support';
 import { PageHeader } from '../../ui';
 import { AboutSection } from './AboutSection';
-import { BackupSection } from './BackupSection';
-import { runBackup } from './backup';
 import { BusinessSection } from './BusinessSection';
 import { DefaultsSection } from './DefaultsSection';
 import { SectionsSection } from './SectionsSection';
+import { StorageSection } from './StorageSection';
 import { TemplatesSection } from './TemplatesSection';
 
 export function SettingsScreen() {
@@ -20,11 +18,8 @@ export function SettingsScreen() {
     <section className="narrow settings-screen">
       <PageHeader title="Settings" backIfCame={cameToFill} />
       <AppFolderWarning />
-      <BackupSection />
-      {/* After Backup: both are about keeping the records safe, and its
-          "Back up now first" follows on from the part above it. */}
-      <PasswordSection backUp={() => runBackup()} />
-      <CaseFoldersSection />
+      {/* First: a PI sets up where things are kept before starting work. */}
+      <StorageSection />
       <BusinessSection />
       <SectionsSection />
       <DefaultsSection />

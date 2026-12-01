@@ -22,6 +22,7 @@ import {
   runBackup,
   saveCaseFolderLocation,
   SectionSwitches,
+  STORAGE,
   useBusinessForm,
   type BusinessForm,
 } from '../settings';
@@ -353,7 +354,8 @@ function FoldersStep() {
         <CaseFolderLocationRow
           folder={caseFolder}
           emptyText="Not set"
-          hint="Each new case gets its own folder here. A network drive is fine."
+          label={STORAGE.caseFiles.label}
+          hint={STORAGE.caseFiles.line}
           busy={saving}
           onChange={(folder) => void changeCaseFolder(folder)}
         />
@@ -367,11 +369,12 @@ function FoldersStep() {
       <div className="firststart-choice">
         <BackupFolderRow
           folder={backupFolder}
-          label="Backups go in"
-          hint="Ideally a different drive from this computer, so a backup survives if the computer does not."
+          label={STORAGE.backup.label}
+          hint={STORAGE.backup.line}
           onSaved={load}
         />
       </div>
+      <p className="hint">{STORAGE.inSettings}</p>
     </>
   );
 }

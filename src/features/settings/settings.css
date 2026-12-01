@@ -83,3 +83,29 @@
   align-items: end;
   gap: 12px;
 }
+
+/* Settings › Storage: its parts, each a smaller heading over its own card. */
+.settings-storage {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.settings-storage > h2 {
+  margin-bottom: 0;
+  font-size: 1.35rem;
+}
+
+.settings-storage-line {
+  margin: 0;
+}
+
+.settings-part h3 {
+  margin: 0 0 10px;
+}
+
+.settings-folder-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

@@ -68,9 +68,9 @@ export function AppFolderWarning() {
               )}
               {found.newCaseLocation && (
                 <li>
-                  Under Defaults, choose the new place for new case folders.{' '}
-                  <button type="button" className="link" onClick={() => scrollToHeading('settings-defaults-heading')}>
-                    Go to Defaults
+                  Under Case files, choose the new place for new case folders.{' '}
+                  <button type="button" className="link" onClick={() => scrollToHeading('settings-case-files-heading')}>
+                    Go to Case files
                   </button>
                 </li>
               )}

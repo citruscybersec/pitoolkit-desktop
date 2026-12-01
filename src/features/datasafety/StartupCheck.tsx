@@ -83,7 +83,7 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
             <p>
               The records that were in PIToolkit before the restore were kept in the file{' '}
               <span className="path">{step.outcome.keptAs}</span>, in <span className="path">{step.outcome.folder}</span>.
-              To go back to them, use Settings › Backup › Kept before a restore.
+              To go back to them, use Settings › Storage, under Kept before a restore.
             </p>
           ) : (
             <p>There were no records in PIToolkit before, so nothing needed to be kept.</p>

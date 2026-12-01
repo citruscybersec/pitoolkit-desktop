@@ -1,4 +1,4 @@
-// Settings › Password, and the one line the Backup part shows while
+// Settings › Storage › Password, and the one line the Backup part shows while
 // protection is on. Neither shows when protection is not available.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -52,8 +52,8 @@ export function PasswordSection({ backUp }: { backUp?: BackUpNow }) {
   if (status === null || (status.state !== 'off' && status.state !== 'unlocked')) return null;
 
   return (
-    <section aria-labelledby="lock-settings-heading" className="settings-section">
-      <h2 id="lock-settings-heading">{WORDS.settings.heading}</h2>
+    <section aria-labelledby="lock-settings-heading" className="settings-part">
+      <h3 id="lock-settings-heading">{WORDS.settings.heading}</h3>
       <Card className="lock-settings">
         {on ? (
           <>

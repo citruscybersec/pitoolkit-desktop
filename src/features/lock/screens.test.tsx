@@ -254,11 +254,12 @@ describe('start-up order', () => {
     expect(text()).not.toContain('protected by your password');
   });
 
-  it('when off, starts as before, and Settings offers a password after Backup', async () => {
+  it('when off, starts as before, and Settings offers a password after Backup, under Storage', async () => {
     await open('', '#/settings');
     expect(control.order.slice(0, 3)).toEqual(['lock', 'startup-check', 'records']);
     expect(showsGate()).toBe(false);
-    const headings = all().filter((el) => el.localName === 'h2' && el.parentNode instanceof TestElement && el.parentNode.getAttribute('class') === 'settings-section').map(textOf);
+    const headings = all().filter((el) => el.localName === 'h3' && el.parentNode instanceof TestElement && el.parentNode.getAttribute('class') === 'settings-part').map(textOf);
+    expect(headings.slice(0, 5)).toEqual(['Case files', 'Case folders', 'Backup', 'Password', 'Moving to a new computer']);
     expect(headings.indexOf('Password')).toBe(headings.indexOf('Backup') + 1);
     expect(text()).toContain('Protect your records with a password that PIToolkit asks for each time it opens.');
   });
@@ -376,7 +377,7 @@ describe('the unlock screen', () => {
 
     expect(control.order).toEqual(['lock', 'startup-check', 'records']);
     expect(heading()).toBe('Your locked records were set aside');
-    expect(text()).toContain('They are listed under Kept before a restore in Settings.');
+    expect(text()).toContain('They are listed in Settings › Storage, under Kept before a restore.');
     await press('Continue');
     expect(showsShell()).toBe(true);
     win.setHash('#/settings');
@@ -763,7 +764,7 @@ describe('the records file goes, or is a switch’s copy, while PIToolkit is clo
 
   it.each([
     ['locked-missing', 'PIToolkit started again with no records', 'Your records file was not here, so only its key file was set aside.'],
-    ['locked-missing-copy', 'PIToolkit started again with no records', 'That copy is listed under Kept before a restore in Settings.'],
+    ['locked-missing-copy', 'PIToolkit started again with no records', 'That copy is listed in Settings › Storage, under Kept before a restore.'],
   ])('%s: the notice after starting again says what was set aside', async (name, title, line) => {
     await open(`?simulate=${name}`);
     await press('Start again with no records…');
@@ -923,7 +924,7 @@ describe('starting again when the copy could not take its set-aside name', () =>
     await open('?simulate=started-again-copy-waiting');
     expect(heading()).toBe('PIToolkit started again with no records');
     expect(text()).toContain('is beside it, but could not be given its set-aside name, so it is not listed in Settings.');
-    expect(text()).not.toContain('That copy is listed under Kept before a restore');
+    expect(text()).not.toContain('That copy is listed in Settings');
     await more('More about where the copy is');
     expect(text()).toContain('with a name ending in .waiting');
   });

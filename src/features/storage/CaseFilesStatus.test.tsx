@@ -123,7 +123,7 @@ describe('the case files dialog', () => {
     expect(text).toContain('Your records still work');
     expect(text).toContain('check that the drive is on and this computer is on the network');
     const settings = findByText(container, 'a', 'Change in Settings');
-    expect(settings?.getAttribute('href')).toBe('#/settings?section=defaults');
+    expect(settings?.getAttribute('href')).toBe('#/settings?section=case-files');
     await act(async () => findByText(container, 'button', 'Try again')!.click());
     expect(calls.checks).toBe(1);
   });

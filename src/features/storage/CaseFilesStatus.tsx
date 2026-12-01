@@ -5,10 +5,11 @@ import { useEffect, useState } from 'react';
 
 import { storage, type StorageState, type StorageStatus, type StorageWatcher } from '../../lib/storage';
 import { Button, ButtonLink, Dialog } from '../../ui';
+import { storagePath } from '../settings/storageWords';
 import { useStorageState } from './useStorageState';
 
-/** Where the folder is chosen. */
-export const STORAGE_SETTINGS_PATH = '/settings?section=defaults';
+/** Where the folder is chosen: Settings › Storage › Case files. */
+export const STORAGE_SETTINGS_PATH = storagePath('case-files');
 
 const LABELS: Record<StorageStatus, string> = {
   idle: 'Case files: checking…',
@@ -72,8 +73,8 @@ function CaseFilesDialog({
     case 'unset':
       body = (
         <p>
-          No folder is chosen yet for new case folders. It is set the first time you create a case, or in Settings under
-          Defaults.
+          No folder is chosen yet for new case folders. It is set the first time you create a case, or in Settings, under
+          Storage.
         </p>
       );
       break;

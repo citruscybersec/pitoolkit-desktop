@@ -1,5 +1,5 @@
-// The two folder choices Settings offers, each as one row: where new case
-// folders go (under Defaults) and where backups go (under Backup). The
+// The two folder choices Settings › Storage offers, each as one row: where
+// new case folders go (under Case files) and where backups go (under Backup). The
 // first-start guide shows the same rows. Each applies the rule about the
 // app's own folders (`appFolderRefusal`) and says why a folder is refused.
 
@@ -36,12 +36,14 @@ export function CaseFolderLocationRow({
   folder,
   onChange,
   emptyText = 'Not set. You choose one for each new case.',
+  label = 'New case folders go in',
   hint,
   busy = false,
 }: {
   folder: string;
   onChange: (folder: string) => void;
   emptyText?: string;
+  label?: string;
   /** One line under the label. */
   hint?: ReactNode;
   busy?: boolean;
@@ -72,7 +74,7 @@ export function CaseFolderLocationRow({
     <>
       <div className="settings-folder">
         <div>
-          <span className="caps">New case folders go in</span>
+          <span className="caps">{label}</span>
           {hint !== undefined && <p className="hint">{hint}</p>}
           <p className={folder ? 'path' : 'muted'}>{folder || emptyText}</p>
         </div>

@@ -3,14 +3,21 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { errorMessage } from '../../lib/errors';
 import { useSectionOn } from '../../lib/sections';
 import { Button, Callout, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
-import { CaseFolderLocationRow } from './FolderRows';
 import { SavedFeesCard } from './SavedFeesCard';
 import { loadDefaults, saveDefaults, ValidationError, type LoadedDefaults } from './repo';
 import type { DefaultsValues, Problems } from './values';
 
-/** Settings › Defaults. The rates, fee and invoice numbers are Billing's, and hidden while it is off; the folder for new cases is not. */
+/**
+ * Settings › Defaults: the rates, the fee, invoice numbers and the saved extra
+ * fees, all Billing's, so the part is left out while Billing is off. (Where
+ * new case folders go is under Storage.)
+ */
 export function DefaultsSection() {
   const billing = useSectionOn('billing');
+  return billing ? <BillingDefaults /> : null;
+}
+
+function BillingDefaults() {
   // Extra fees are charged on service jobs: offered while both sections are on.
   const service = useSectionOn('service');
   const [loaded, setLoaded] = useState<LoadedDefaults | null>(null);
@@ -69,7 +76,7 @@ export function DefaultsSection() {
     setSaved(false);
     setSaving(true);
     try {
-      const result = await saveDefaults(values, loaded, { billing });
+      const result = await saveDefaults(values, loaded, { billing: true });
       setLoaded(result);
       setValues(result.values);
       setProblems({});
@@ -86,44 +93,38 @@ export function DefaultsSection() {
     <section aria-labelledby="settings-defaults-heading" className="settings-section">
       <h2 id="settings-defaults-heading">Defaults</h2>
       <form className="card form" onSubmit={(event) => void submit(event)} noValidate>
-        {billing && (
-          <FieldRow>
-            <Field label="Hourly rate" error={problems.hourlyRateCents}>
-              <MoneyInput value={values.hourlyRateCents} onChange={(cents) => update({ hourlyRateCents: cents })} />
-            </Field>
-            <Field label="Flat service fee" hint="Used for subpoena service." error={problems.serviceFeeCents}>
-              <MoneyInput value={values.serviceFeeCents} onChange={(cents) => update({ serviceFeeCents: cents })} />
-            </Field>
-          </FieldRow>
-        )}
+        <FieldRow>
+          <Field label="Hourly rate" error={problems.hourlyRateCents}>
+            <MoneyInput value={values.hourlyRateCents} onChange={(cents) => update({ hourlyRateCents: cents })} />
+          </Field>
+          <Field label="Flat service fee" hint="Used for subpoena service." error={problems.serviceFeeCents}>
+            <MoneyInput value={values.serviceFeeCents} onChange={(cents) => update({ serviceFeeCents: cents })} />
+          </Field>
+        </FieldRow>
 
-        <CaseFolderLocationRow folder={values.parentFolder} onChange={(folder) => update({ parentFolder: folder })} />
-
-        {billing && (
-          <FieldRow>
-            <Field label="Invoice prefix" hint="Put before the number, for example INV-." error={problems.invoicePrefix}>
-              <TextInput value={values.invoicePrefix} onChange={(value) => update({ invoicePrefix: value })} />
-            </Field>
-            <Field
-              label="Next invoice number"
-              hint={
-                <>
-                  {/^\d+$/.test(values.invoiceNext.trim())
-                    ? `The next invoice will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}.`
-                    : 'The number the next invoice gets.'}
-                  <More>The number moves up by itself as invoices are created.</More>
-                </>
-              }
-              error={problems.invoiceNext}
-            >
-              <TextInput
-                inputMode="numeric"
-                value={values.invoiceNext}
-                onChange={(value) => update({ invoiceNext: value })}
-              />
-            </Field>
-          </FieldRow>
-        )}
+        <FieldRow>
+          <Field label="Invoice prefix" hint="Put before the number, for example INV-." error={problems.invoicePrefix}>
+            <TextInput value={values.invoicePrefix} onChange={(value) => update({ invoicePrefix: value })} />
+          </Field>
+          <Field
+            label="Next invoice number"
+            hint={
+              <>
+                {/^\d+$/.test(values.invoiceNext.trim())
+                  ? `The next invoice will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}.`
+                  : 'The number the next invoice gets.'}
+                <More>The number moves up by itself as invoices are created.</More>
+              </>
+            }
+            error={problems.invoiceNext}
+          >
+            <TextInput
+              inputMode="numeric"
+              value={values.invoiceNext}
+              onChange={(value) => update({ invoiceNext: value })}
+            />
+          </Field>
+        </FieldRow>
 
         {saveError !== null && (
           <Callout tone="warning">
@@ -141,7 +142,7 @@ export function DefaultsSection() {
           </Button>
         </div>
       </form>
-      {billing && service && <SavedFeesCard />}
+      {service && <SavedFeesCard />}
     </section>
   );
 }

@@ -435,7 +435,7 @@ export function KeptDatabases({ onStaged }: { onStaged?: () => void } = {}) {
 
   return (
     <div className="datasafety-kept">
-      <h3>Kept before a restore</h3>
+      <h4>Kept before a restore</h4>
       {loadError !== null && (
         <Callout tone="warning" action={<Button onClick={() => void load()}>Try again</Button>}>
           <p>The list of kept records could not be read. {loadError}</p>
@@ -581,7 +581,7 @@ export function RestoreControls() {
   return (
     <>
       <div className="datasafety-restore-intro">
-        <h3>Restore</h3>
+        <h4>Restore</h4>
         <p>
           Restoring replaces all your records with the ones in a backup.
           <More label="More about restoring">Use it on a new computer, or to go back to an earlier copy.</More>

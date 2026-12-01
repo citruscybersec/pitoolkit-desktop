@@ -12,6 +12,7 @@ export { SectionSwitches } from './SectionsSection';
 export { BusinessFields, useBusinessForm, type BusinessForm } from './BusinessForm';
 export { BackupFolderRow, CaseFolderLocationRow } from './FolderRows';
 export { runBackup } from './backup';
+export { STORAGE, storagePath, STORAGE_PARTS, type StoragePart } from './storageWords';
 export { loadBackupSettings, loadBusiness, loadDefaults, saveCaseFolderLocation } from './repo';
 
 export const feature: FeatureModule = {

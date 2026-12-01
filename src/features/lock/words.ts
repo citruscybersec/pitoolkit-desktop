@@ -212,14 +212,14 @@ export const WORDS = {
     offLine: 'PIToolkit no longer asks for a password.',
     offMore: 'Backups made while the password was on still need it, or the recovery key, to be restored.',
     setAsideTitle: 'Your locked records were set aside',
-    setAsideLine: 'They are listed under Kept before a restore in Settings.',
+    setAsideLine: 'They are listed in Settings › Storage, under Kept before a restore.',
     setAsideOwnTitle: 'Your records were set aside',
-    setAsideOwnLine: 'They were not protected. They are listed under Kept before a restore in Settings.',
+    setAsideOwnLine: 'They were not protected. They are listed in Settings › Storage, under Kept before a restore.',
     setAsideMissingTitle: 'PIToolkit started again with no records',
     setAsideMissingLine:
       'Your records file was not here, so only its key file was set aside. If the file turns up, your recovery key opens it.',
     setAsideCopyLine:
-      'Your records file was not here, so its key file was set aside, with the copy of your records PIToolkit made while the password was being changed. That copy is listed under Kept before a restore in Settings.',
+      'Your records file was not here, so its key file was set aside, with the copy of your records PIToolkit made while the password was being changed. That copy is listed in Settings › Storage, under Kept before a restore.',
     setAsideCopyWaitingLine:
       'Your records file was not here, so its key file was set aside. The copy of your records PIToolkit made while the password was being changed is beside it, but could not be given its set-aside name, so it is not listed in Settings.',
     setAsideCopyWaitingMore:
