@@ -33,7 +33,7 @@ export async function seedDemoData(db: Db): Promise<void> {
   const first = await db.execute(
     `INSERT INTO cases (title, folder_path, case_type, client_contact_id, client_reference,
        juris_state, juris_county, juris_court, court_case_number, due_date, summary)
-     VALUES ($1, $2, 'subpoena_service', $3, $4, 'California', 'Sacramento', 'Superior Court', $5, $6, $7)`,
+     VALUES ($1, $2, 'civil', $3, $4, 'California', 'Sacramento', 'Superior Court', $5, $6, $7)`,
     [
       'Harlow v. Brennan Logistics',
       DEMO_REACHABLE_FOLDER,
@@ -48,14 +48,27 @@ export async function seedDemoData(db: Db): Promise<void> {
     `INSERT INTO case_contacts (case_id, contact_id, relationship) VALUES ($1, $2, 'attorney')`,
     [first.lastInsertId, attorney.lastInsertId],
   );
+  for (const service of ['service_of_process', 'locate']) {
+    await db.execute('INSERT INTO case_services (case_id, service) VALUES ($1, $2)', [first.lastInsertId, service]);
+  }
 
   // Recorded the way test build 0.1.0 stored cases: free-text client and
   // jurisdiction, no structured fields.
-  await db.execute(
+  const second = await db.execute(
     `INSERT INTO cases (title, client, jurisdiction, folder_path, case_type, status)
-     VALUES ($1, $2, $3, $4, 'background', 'on_hold')`,
+     VALUES ($1, $2, $3, $4, 'not_set', 'on_hold')`,
     ['Okafor background check', 'Dana Whitfield, Marlow & Pierce', 'Placer County', DEMO_OFFLINE_FOLDER],
   );
+  await db.execute("INSERT INTO case_services (case_id, service) VALUES ($1, 'background_check')", [second.lastInsertId]);
+
+  // A records office the PI subpoenas, with a website.
+  const office = await db.execute(
+    `INSERT INTO contacts (kind, name, phone, address, website) VALUES ('organisation', $1, $2, $3, $4)`,
+    ['Sacramento County Records Office', '(916) 555-0120', '700 H Street, Sacramento, CA 95814', 'https://records.example.com'],
+  );
+  for (const category of ['records_provider', 'court']) {
+    await db.execute('INSERT INTO contact_categories (contact_id, category) VALUES ($1, $2)', [office.lastInsertId, category]);
+  }
 
   const hour = 60 * 60 * 1000;
   registerPreviewFolder(DEMO_REACHABLE_FOLDER, [

@@ -5,6 +5,7 @@ import { getAllCaseTabs, getCaseTabs } from '../../app/registry';
 import { SectionOffNote } from '../../app/SectionOff';
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
+import { arrivalKey, useArrivalNotice } from '../../shared/arrivalNotice';
 import { CASE_STATUS_LABELS, getCase, subscribeToCaseChanges, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { Button, Callout, PageHeader, Tabs } from '../../ui';
@@ -24,6 +25,8 @@ type Loaded = { state: 'loading' } | { state: 'error'; message: string } | { sta
 export function CaseScreen({ caseId, tabId }: { caseId: string; tabId: string }) {
   const id = /^\d+$/.test(caseId) ? Number(caseId) : null;
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
+  // Left by the form that created this case, when part of it was not saved.
+  const [arrivalWarning, dismissArrivalWarning] = useArrivalNotice(id === null ? null : arrivalKey.case(id));
 
   const load = useCallback(async () => {
     if (id === null) {
@@ -100,6 +103,11 @@ export function CaseScreen({ caseId, tabId }: { caseId: string; tabId: string })
   return (
     <section>
       <PageHeader title={record.title} meta={meta} back={back} />
+      {arrivalWarning !== null && (
+        <Callout tone="warning" action={<Button variant="ghost" onClick={dismissArrivalWarning}>Dismiss</Button>}>
+          <p>{arrivalWarning}</p>
+        </Callout>
+      )}
       <Tabs
         label="Case sections"
         tabs={tabs.map(({ id: tid, label }) => ({ id: tid, label }))}

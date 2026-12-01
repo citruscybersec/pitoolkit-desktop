@@ -75,9 +75,12 @@ function screens(practice: Practice): [string, string][] {
   return [
     ['Today', '#/today'],
     ['Cases', '#/cases'],
+    ['Cases of one type and service', '#/cases?type=civil&service=service_of_process'],
+    ['Cases of no type', '#/cases?type=not_set'],
     ['Contacts', '#/contacts'],
+    ['Contacts of one category', '#/contacts?category=records_provider'],
     ['The most-linked contact', `#/contacts/${practice.facts.busyContactId}`],
-    ['Service', '#/service'],
+    ['Service of process', '#/service'],
     ['Calendar', '#/calendar?date=2026-11-15&view=month'],
     ['Calendar by week', '#/calendar?date=2026-11-15&view=week'],
     ['Billing', '#/billing'],
@@ -170,6 +173,13 @@ interface PlanRule {
  * a handful of rows, or a temporary sort, fails the test.
  */
 const PLAN_RULES: [string, PlanRule][] = [
+  // Before the rules for the plain lists, which would match these too.
+  // The case list of cases with no type: each case's type checked against the short list of types.
+  ['c.case_type NOT IN (SELECT value FROM json_each(', { scans: ['cases', 'json_each'] }],
+  // The case list filtered by a service: newest first by id, each case checked through case_services' key.
+  ['EXISTS (SELECT 1 FROM case_services s WHERE s.case_id = c.id AND s.service =', { scans: ['cases'] }],
+  // The contact list filtered by a category: in name order, each contact checked through contact_categories' key.
+  ['EXISTS (SELECT 1 FROM contact_categories g WHERE g.contact_id = c.id AND g.category =', { scans: ['contacts'], sort: 'name ignoring case' }],
   // The case list: newest first by id, so no sort; the count reads the table, which is small per row.
   ['FROM cases c LEFT JOIN contacts k ON k.id = c.client_contact_id', { scans: ['cases'] }],
   ['SELECT COUNT(*) AS n FROM cases c', { scans: ['cases'] }],
@@ -189,6 +199,8 @@ const PLAN_RULES: [string, PlanRule][] = [
   ["FROM calendar_events WHERE event_date = $1 AND location <> ''", {}],
   ["FROM cases\n     WHERE status <> 'closed' AND due_date IS NOT NULL", {}],
   ['FROM tasks t LEFT JOIN cases c ON c.id = t.case_id', {}],
+  // Court dates in a range: service_jobs_court_date. (Before the rule below, which would match it too.)
+  ['WHERE j.court_date IS NOT NULL AND j.court_date >= $1', {}],
   ['FROM service_jobs j JOIN cases c ON c.id = j.case_id', { scans: ['service_jobs'], sort: 'serve-by date' }],
   ['FROM client_updates u JOIN cases c ON c.id = u.case_id', {}],
   ['SELECT id, title FROM cases WHERE id IN (SELECT value FROM json_each($1))', { scans: ['json_each'] }],
@@ -203,7 +215,8 @@ const PLAN_RULES: [string, PlanRule][] = [
 const LARGE = new Set([
   'cases', 'contacts', 'case_contacts', 'tasks', 'case_emails', 'surveillance_sessions', 'surveillance_entries',
   'evidence', 'evidence_files', 'invoices', 'time_entries', 'expenses', 'invoice_lines', 'service_jobs',
-  'service_attempts', 'client_updates', 'calendar_events', 'json_each',
+  'service_attempts', 'client_updates', 'calendar_events', 'json_each', 'case_services', 'contact_categories',
+  'service_job_fees',
 ]);
 
 /**

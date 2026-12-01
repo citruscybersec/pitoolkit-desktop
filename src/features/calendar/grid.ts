@@ -16,6 +16,9 @@ export const EVENT_KIND_LABELS: Partial<Record<string, string>> = {
   event: 'Event',
   reminder: 'Reminder',
   update_due: 'Update due',
+  meeting: 'Meeting',
+  training: 'Training',
+  license_renewal: 'License renewal',
 };
 
 export interface YearMonthDay {

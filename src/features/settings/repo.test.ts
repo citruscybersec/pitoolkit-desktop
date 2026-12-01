@@ -246,7 +246,7 @@ describe('defaults', () => {
     expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBeNull();
     const caseId = (await createCase({ title: 'C', folderPath: 'Z:\\C' })).id;
     const job = await createJob(caseId, {
-      recipientName: 'R', recipientContactId: null, documents: '', serviceAddress: '', deadline: null, instructions: '', feeCents: 7500,
+      recipientName: 'R', recipientContactId: null, documents: '', serviceAddress: '', deadline: null, courtDate: null, instructions: '', feeCents: 7500,
     });
     const invoice = await createInvoice(caseId, { timeIds: [], expenseIds: [], serviceJobIds: [job.id] });
     const rows = await (await getDb()).select<{ number: string }>('SELECT number FROM invoices WHERE id = $1', [invoice.invoiceId]);

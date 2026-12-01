@@ -88,7 +88,8 @@ function plan(overrides: Partial<IntakePlan> = {}): IntakePlan {
   return {
     title: `Harlow subpoena ${n}`,
     folder: { mode: 'create', parentFolder: parent, existingFolder: '' },
-    caseType: 'subpoena_service',
+    caseType: 'civil',
+    services: ['service_of_process', 'locate'],
     dueDate: '2026-12-01',
     client: { kind: 'new', name: 'Dana Whitfield', email: 'dana@firm.example' },
     emailFile: { name: 'RE_ Harlow subpoena.msg', bytes: bytes('the email') },
@@ -122,7 +123,8 @@ describe('runIntake', () => {
     expect(record).toMatchObject({
       title: `Harlow subpoena ${n}`,
       folderPath: `${parent}\\Harlow subpoena ${n}`,
-      caseType: 'subpoena_service',
+      caseType: 'civil',
+      services: ['service_of_process', 'locate'],
       dueDate: '2026-12-01',
     });
     const [client] = await listContacts({ search: 'dana@firm.example' });

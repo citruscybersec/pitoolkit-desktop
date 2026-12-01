@@ -99,7 +99,14 @@ export function buildInvoiceText(detail: InvoiceDetail, context: InvoiceTextCont
   }
   if (detail.serviceFees.length > 0) {
     out.push('Service of papers');
-    for (const fee of detail.serviceFees) out.push(`- Service on ${oneLine(fee.recipientName)}: ${formatMoney(fee.feeCents)}`);
+    for (const fee of detail.serviceFees) {
+      // A job with no flat fee of its own but with extra fees has no "$0.00" line: its extra fees say which job they are for.
+      if (fee.feeCents !== 0 || fee.extraFees.length === 0) out.push(`- Service on ${oneLine(fee.recipientName)}: ${formatMoney(fee.feeCents)}`);
+      // Each extra fee is its own line, under the job's fee.
+      for (const extra of fee.extraFees) {
+        out.push(`- ${oneLine(extra.name)} (service on ${oneLine(fee.recipientName)}): ${formatMoney(extra.amountCents)}`);
+      }
+    }
     out.push('');
   }
   if (detail.lines.length > 0) {

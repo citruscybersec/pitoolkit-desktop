@@ -24,7 +24,10 @@ export function seeded(seed: number): {
   skewed(mean: number, spread?: number): number;
 };
 
+/** The newest schema level the generator knows how to fill. */
+export const NEWEST_LEVEL: number;
+
 export function fillPractice(
   db: PracticeDatabase,
-  options: { cases: number; seed?: number; today?: string; appVersion?: string; busyScale?: number },
+  options: { cases: number; seed?: number; today?: string; appVersion?: string; busyScale?: number; level?: number },
 ): PracticeFacts;

@@ -43,7 +43,7 @@ describe('createCase', () => {
       folderPath: 'Z:\\Cases\\Harlow',
       client: '',
       jurisdiction: '',
-      caseType: 'general',
+      caseType: 'not_set',
       status: 'open',
       clientContactId: null,
       clientReference: '',
@@ -63,7 +63,7 @@ describe('createCase', () => {
     const created = await createCase({
       title: 'Serve the manager',
       folderPath: 'Z:\\Cases\\Serve',
-      caseType: 'subpoena_service',
+      caseType: 'civil',
       status: 'on_hold',
       clientContactId: client.id,
       clientReference: 'MP-1',
@@ -180,7 +180,8 @@ describe('listCases', () => {
   it('reads a case written by test build 0.1.0', async () => {
     await db.execute("INSERT INTO cases (title, client, jurisdiction, folder_path) VALUES ('Old', 'A firm', 'Yolo', 'C:\\Old')");
     const [old] = await listCases({ search: 'old' });
-    expect(old).toMatchObject({ client: 'A firm', jurisdiction: 'Yolo', caseType: 'general', status: 'open' });
+    // The schema's own default is an old type: it reads as not set.
+    expect(old).toMatchObject({ client: 'A firm', jurisdiction: 'Yolo', caseType: 'not_set', status: 'open', services: [] });
   });
 });
 
@@ -268,5 +269,74 @@ describe('countOpenTasks', () => {
     await db.execute(`INSERT INTO tasks (case_id, title, done_at) VALUES ($1, 'Done already', '2026-11-20T10:00')`, [one.id]);
     expect(await countOpenTasks(one.id)).toBe(2);
     expect(await countOpenTasks(two.id)).toBe(1);
+  });
+});
+
+describe('case types and services provided', () => {
+  it('starts a case as "not set" with no services, whatever the schema’s own default', async () => {
+    const created = await createCase({ title: 'Plain', folderPath: 'Z:\\Plain' });
+    expect(created).toMatchObject({ caseType: 'not_set', services: [] });
+    const [{ stored }] = await db.select<{ stored: string }>('SELECT case_type AS stored FROM cases WHERE id = $1', [created.id]);
+    expect(stored).toBe('not_set');
+  });
+
+  it('stores the type and services, each once, in the list’s order', async () => {
+    const created = await createCase({
+      title: 'Harlow',
+      folderPath: 'Z:\\Harlow',
+      caseType: 'insurance_defense',
+      services: ['surveillance', 'service_of_process', 'surveillance'],
+    });
+    expect(created).toMatchObject({ caseType: 'insurance_defense', services: ['service_of_process', 'surveillance'] });
+    expect((await getCase(created.id))?.services).toEqual(['service_of_process', 'surveillance']);
+  });
+
+  it('changes the services alone, adding and taking away, and keeps an id from a later version', async () => {
+    const created = await createCase({ title: 'Harlow', folderPath: 'Z:\\Harlow', services: ['locate', 'other'] });
+    await db.execute("INSERT INTO case_services (case_id, service) VALUES ($1, 'asset_search')", [created.id]);
+    const heard: number[] = [];
+    const stop = subscribeToCaseChanges((id) => heard.push(id));
+    const updated = await updateCase(created.id, { services: ['records_retrieval', 'locate'] });
+    stop();
+    expect(updated.services).toEqual(['locate', 'records_retrieval']);
+    expect(heard).toEqual([created.id]);
+    const stored = await db.select<{ service: string }>('SELECT service FROM case_services WHERE case_id = $1 ORDER BY service', [created.id]);
+    expect(stored.map((row) => row.service)).toEqual(['asset_search', 'locate', 'records_retrieval']);
+    expect((await updateCase(created.id, { services: [] })).services).toEqual([]);
+  });
+
+  it('leaves the services alone when a change does not mention them', async () => {
+    const created = await createCase({ title: 'Harlow', folderPath: 'Z:\\Harlow', services: ['locate'] });
+    expect((await updateCase(created.id, { title: 'Harlow v. Brennan' })).services).toEqual(['locate']);
+  });
+
+  it('refuses an unknown type or service, and services for a case that is gone', async () => {
+    await expect(createCase({ title: 'A', folderPath: 'Z:\\A', caseType: 'general' as never })).rejects.toThrow('Unknown case type "general".');
+    await expect(createCase({ title: 'A', folderPath: 'Z:\\A', services: ['psychic' as never] })).rejects.toThrow('Unknown service "psychic".');
+    await expect(updateCase(999, { services: ['locate'] })).rejects.toThrow('This case no longer exists.');
+    const [{ n }] = await db.select<{ n: number }>('SELECT count(*) AS n FROM case_services');
+    expect(n).toBe(0);
+  });
+
+  it('reads a type this version does not know as "not set"', async () => {
+    const created = await createCase({ title: 'A', folderPath: 'Z:\\A' });
+    await db.execute("UPDATE cases SET case_type = 'arbitration' WHERE id = $1", [created.id]);
+    expect((await getCase(created.id))?.caseType).toBe('not_set');
+  });
+
+  it('filters the list by type and by service, in the database', async () => {
+    const civil = await createCase({ title: 'Civil one', folderPath: 'Z:\\1', caseType: 'civil', services: ['service_of_process'] });
+    const probate = await createCase({ title: 'Probate one', folderPath: 'Z:\\2', caseType: 'probate', services: ['locate', 'service_of_process'] });
+    const unset = await createCase({ title: 'Unset one', folderPath: 'Z:\\3' });
+    const odd = await createCase({ title: 'Odd one', folderPath: 'Z:\\4' });
+    await db.execute("UPDATE cases SET case_type = 'general' WHERE id = $1", [odd.id]);
+    const ids = async (filter: Parameters<typeof listCases>[0]) => (await listCases(filter)).map((record) => record.id);
+    expect(await ids({ caseType: 'civil' })).toEqual([civil.id]);
+    expect(await ids({ caseType: 'not_set' })).toEqual([odd.id, unset.id]);
+    expect(await ids({ service: 'service_of_process' })).toEqual([probate.id, civil.id]);
+    expect(await ids({ service: 'locate', caseType: 'probate' })).toEqual([probate.id]);
+    expect(await ids({ service: 'locate', caseType: 'civil' })).toEqual([]);
+    expect(await ids({ caseType: 'all', service: 'all' })).toHaveLength(4);
+    await expect(listCases({ service: 'psychic' as never })).rejects.toThrow('Unknown service "psychic".');
   });
 });

@@ -36,7 +36,7 @@ export interface CalendarEvent {
   date: string;          // YYYY-MM-DD
   time?: string;         // HH:MM
   title: string;
-  kind: 'task' | 'deadline' | 'court_date' | 'event' | 'reminder' | 'update_due';
+  kind: 'task' | 'deadline' | 'court_date' | 'event' | 'reminder' | 'update_due' | 'meeting' | 'training' | 'license_renewal';
   caseId?: number;
   link?: string;         // route to open
   done?: boolean;

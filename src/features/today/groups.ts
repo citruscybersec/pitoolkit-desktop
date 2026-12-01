@@ -13,6 +13,9 @@ export const KIND_LABELS: Record<CalendarEvent['kind'], string> = {
   event: 'Event',
   reminder: 'Reminder',
   update_due: 'Update due',
+  meeting: 'Meeting',
+  training: 'Training',
+  license_renewal: 'License renewal',
 };
 
 /** The date `days` after `iso`. */
@@ -28,7 +31,7 @@ export function addDays(iso: string, days: number): string {
  * date or an event simply happens on its day: once it is past it is not
  * overdue, it is over.
  */
-export const FINISHABLE_KINDS: readonly CalendarEvent['kind'][] = ['task', 'deadline', 'reminder', 'update_due'];
+export const FINISHABLE_KINDS: readonly CalendarEvent['kind'][] = ['task', 'deadline', 'reminder', 'update_due', 'license_renewal'];
 
 export interface TodayGroups {
   /** Before today, something to finish and not done, oldest first. */

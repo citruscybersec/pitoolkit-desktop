@@ -4,7 +4,8 @@ import { Link, navigate } from '../../app/router';
 import { NEW_OUTLOOK_LINE, fromNewOutlook, type DropSnapshot } from '../../lib/drop';
 import { errorMessage } from '../../lib/errors';
 import { formatBytes, formatDateTime } from '../../lib/format';
-import { CASE_TYPE_LABELS, CASE_TYPES, type CaseType } from '../../shared/cases';
+import { CaseServicesField, CaseTypeField } from '../../shared/CaseKindFields';
+import type { CaseService, CaseType } from '../../shared/cases';
 import {
   CaseFolderChooser,
   caseFolderProblem,
@@ -25,7 +26,6 @@ import {
   Field,
   FieldRow,
   PageHeader,
-  Select,
   TextInput,
 } from '../../ui';
 import type { ParsedEmail } from './email';
@@ -261,7 +261,8 @@ function IntakeForm({ read, onReset }: { read: ReadEmail; onReset: () => void })
   const [title, setTitle] = useState(() =>
     Array.from(stripSubjectPrefixes(email.subject)).slice(0, MAX_TITLE_CHARS).join(''),
   );
-  const [caseType, setCaseType] = useState<CaseType>('general');
+  const [caseType, setCaseType] = useState<CaseType>('not_set');
+  const [services, setServices] = useState<CaseService[]>([]);
   const [dueDate, setDueDate] = useState('');
   const [folder, setFolder] = useState<CaseFolderChoice>(initialCaseFolderChoice);
   const [clientId, setClientId] = useState<number | null>(match?.id ?? null);
@@ -319,6 +320,7 @@ function IntakeForm({ read, onReset }: { read: ReadEmail; onReset: () => void })
       title: cleanTitle,
       folder,
       caseType,
+      services,
       dueDate,
       client: addSender
         ? { kind: 'new', name: newName.trim(), email: newEmail.trim() }
@@ -403,18 +405,12 @@ function IntakeForm({ read, onReset }: { read: ReadEmail; onReset: () => void })
           </fieldset>
 
           <FieldRow>
-            <Field label="Case type">
-              <Select
-                value={caseType}
-                onChange={(value) => setCaseType(value as CaseType)}
-                options={CASE_TYPES.map((type) => ({ value: type, label: CASE_TYPE_LABELS[type] }))}
-                disabled={locked}
-              />
-            </Field>
+            <CaseTypeField value={caseType} onChange={setCaseType} disabled={locked} />
             <Field label="Due date">
               <DateInput value={dueDate} onChange={setDueDate} disabled={locked} />
             </Field>
           </FieldRow>
+          <CaseServicesField value={services} onChange={setServices} disabled={locked} />
 
           <CaseFolderChooser value={folder} onChange={setFolder} disabled={locked} />
 

@@ -1,7 +1,7 @@
 // Writes a large records file of made-up data, for measuring how the app
 // copes with a big practice:
 //
-//   npm run records:large -- --cases 3000 --out <file> [--seed 42]
+//   npm run records:large -- --cases 3000 --out <file> [--seed 42] [--level 11]
 //
 // The file is made as the installed app makes one (the desktop shell's
 // migrations, recorded in _sqlx_migrations as the SQL plugin records them,
@@ -98,13 +98,25 @@ const dayOf = (iso) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
 // ---------------------------------------------------------------------------
 // The rows.
 
+/** The newest schema level the generator knows how to fill. */
+export const NEWEST_LEVEL = 12;
+
 /**
- * Fills `db` (a node:sqlite DatabaseSync at the current schema) with a
- * practice of `cases` cases. Returns facts about what it made: the busiest
- * case, the most-linked contact, row counts.
+ * Fills `db` (a node:sqlite DatabaseSync at schema level `level`, the newest
+ * by default) with a practice of `cases` cases. Returns facts about what it
+ * made: the busiest case, the most-linked contact, row counts.
+ *
+ * At level 11 (version 0.3) it writes what that version wrote: the old case
+ * types and none of the later tables or columns, so the upgrade can be tried
+ * on a large practice. The same seed gives the same rows at level 11 as it
+ * always has; what level 12 adds draws its numbers after them.
  */
-export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11-29', appVersion = '', busyScale = 1 }) {
+export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11-29', appVersion = '', busyScale = 1, level = NEWEST_LEVEL }) {
+  if (level !== 11 && level !== NEWEST_LEVEL) throw new Error(`The generator fills schema level 11 or ${NEWEST_LEVEL}, not ${level}.`);
   const rng = seeded(seed);
+  // Numbers for what level 12 adds come from their own sequence, so level 11 stays as it was.
+  const extra = seeded(seed + 1);
+  const newer = level >= 12;
   /** The busiest case's counts, scaled down for a small test practice. */
   const big = (n) => Math.max(1, Math.round(n * busyScale));
   const todayDay = dayOf(today);
@@ -163,6 +175,11 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     'INSERT INTO calendar_events (case_id, title, kind, event_date, start_time, end_time, location, notes, done_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const setSetting = insert('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
+  const addService = newer ? insert('INSERT OR IGNORE INTO case_services (case_id, service) VALUES (?, ?)') : null;
+  const addCategory = newer ? insert('INSERT OR IGNORE INTO contact_categories (contact_id, category) VALUES (?, ?)') : null;
+  const setWebsite = newer ? db.prepare('UPDATE contacts SET website = ? WHERE id = ?') : null;
+  const setCourtDate = newer ? db.prepare('UPDATE service_jobs SET court_date = ? WHERE id = ?') : null;
+  const addJobFee = newer ? insert('INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order, created_at) VALUES (?, ?, ?, ?, ?)') : null;
 
   const personName = () => `${rng.pick(FIRST)} ${rng.pick(LAST)}`;
   const emailFor = (name, n) => `${name.toLowerCase().replace(/[^a-z]+/g, '.')}${n}@example.com`;
@@ -177,9 +194,13 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
   for (let n = 0; n < orgCount; n += 1) {
     const name = `${rng.pick(FIRM_WORDS)} ${rng.pick(FIRM_WORDS)} ${rng.pick(FIRM_KINDS)} ${n + 1}`;
     const day = firstDay + Math.floor((n / orgCount) * (todayDay - firstDay) * 0.9);
-    orgs.push(
-      addContact('organisation', name, null, '', emailFor(name, n), phone(), address(), rng.chance(0.1) ? longText(rng, 600) : '', rng.chance(0.6) ? 1 : 0, stamp(day), stamp(day)),
-    );
+    const org = addContact('organisation', name, null, '', emailFor(name, n), phone(), address(), rng.chance(0.1) ? longText(rng, 600) : '', rng.chance(0.6) ? 1 : 0, stamp(day), stamp(day));
+    orgs.push(org);
+    if (newer) {
+      if (extra.chance(0.6)) setWebsite.run(`https://www.${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.example.com`, org);
+      if (extra.chance(0.4)) addCategory(org, extra.pick(['vendor', 'subcontractor', 'database_provider', 'records_provider', 'records_provider', 'law_enforcement', 'court']));
+      if (extra.chance(0.1)) addCategory(org, extra.pick(['vendor', 'records_provider']));
+    }
   }
   // People: attorneys and paralegals at the firms; subjects and witnesses come with each case.
   const attorneys = [];
@@ -211,7 +232,15 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     if (busy) status = 'open';
     else if (age < 120) status = rng.chance(0.8) ? 'open' : rng.chance(0.5) ? 'on_hold' : 'closed';
     else status = rng.chance(0.96) ? 'closed' : rng.chance(0.5) ? 'on_hold' : 'open';
-    const caseType = busy ? 'surveillance' : rng.pick(['general', 'subpoena_service', 'subpoena_service', 'surveillance', 'surveillance', 'background', 'other']);
+    // The kind of work, which decides what the case holds. At level 11 it is
+    // the case type; from level 12 it is a service provided, and the case
+    // type is the kind of matter.
+    const work = busy ? 'surveillance' : rng.pick(['general', 'subpoena_service', 'subpoena_service', 'surveillance', 'surveillance', 'background', 'other']);
+    const caseType = !newer
+      ? work
+      : extra.chance(0.15)
+        ? 'not_set'
+        : extra.pick(['civil', 'civil', 'civil', 'insurance_defense', 'insurance_defense', 'criminal_defense', 'domestic', 'domestic', 'juvenile', 'probate', 'missing_person', 'other']);
     const clientId = rng.chance(0.25) ? bigClient : rng.chance(0.85) ? orgs[Math.min(orgs.length - 1, rng.skewed(6, 1.5))] : null;
     const subjectName = personName();
     const title = busy ? `Northcott Logistics fraud inquiry` : `${subjectName.split(' ')[1]} ${rng.pick(MATTERS)} ${index + 1}`;
@@ -235,6 +264,12 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
       status === 'closed' ? local(closeDay) : null,
     );
     if (busy) busyCaseId = caseId;
+    if (newer) {
+      const service = { subpoena_service: 'service_of_process', surveillance: 'surveillance', background: 'background_check' }[work];
+      if (service) addService(caseId, service);
+      if (work === 'subpoena_service' && extra.chance(0.5)) addService(caseId, 'locate');
+      if (extra.chance(0.25)) addService(caseId, extra.pick(['interviews', 'records_retrieval', 'locate', 'other']));
+    }
     const lastDay = status === 'closed' ? closeDay : todayDay;
     const span = Math.max(1, lastDay - createdDay);
     const dayIn = () => createdDay + rng.int(0, span);
@@ -242,6 +277,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
 
     // People on the case.
     const subject = addContact('person', subjectName, null, '', rng.chance(0.3) ? emailFor(subjectName, caseId) : '', rng.chance(0.4) ? phone() : '', address(), rng.chance(0.05) ? longText(rng, 1200) : '', 0, stamp(createdDay), stamp(createdDay));
+    if (newer) addCategory(subject, 'subject');
     addLink(caseId, subject, 'subject', '', stamp(createdDay));
     const caseContacts = [subject];
     if (index % busyAttorneyEvery === 0 && busyAttorneyTarget > 0) {
@@ -278,7 +314,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
 
     // Surveillance.
     const sessionIds = [];
-    if (caseType === 'surveillance') {
+    if (work === 'surveillance') {
       const sessions = busy ? big(60) : rng.skewed(3);
       for (let s = 0; s < sessions; s += 1) {
         const day = dayIn();
@@ -305,7 +341,7 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
 
     // Service of papers.
     const jobIds = [];
-    if (caseType === 'subpoena_service' || rng.chance(0.05)) {
+    if (work === 'subpoena_service' || rng.chance(0.05)) {
       const jobs = rng.skewed(2, 0.7) || 1;
       for (let j = 0; j < jobs; j += 1) {
         const day = dayIn();
@@ -315,6 +351,11 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
         const where = address();
         const jobId = addJob(caseId, recipient, recipient === subjectName ? subject : null, 'Deposition subpoena', where, isoDay(day + rng.int(5, 30)), rng.chance(0.2) ? 'Serve after 6 pm.' : '', jobStatus, served ? local(day + 3) : null, served ? recipient : '', served ? 'self' : '', served ? 'personal' : '', served ? where : '', served ? 'Man, about 40, dark jacket' : '', '', 7500, null, stamp(day));
         jobIds.push(jobId);
+        if (newer) {
+          if (extra.chance(0.5)) setCourtDate.run(isoDay(day + extra.int(20, 60)), jobId);
+          if (extra.chance(0.3)) addJobFee(jobId, 'Out of county', 2500, 1, stamp(day));
+          if (extra.chance(0.15)) addJobFee(jobId, extra.pick(['Rush', 'Additional address']), extra.pick([2000, 3500, 5000]), 2, stamp(day));
+        }
         const attempts = rng.skewed(2.5, 0.6) || 1;
         for (let a = 0; a < attempts; a += 1) {
           addAttempt(jobId, local(day + a), where, served && a === attempts - 1 ? 'served' : rng.pick(['no_answer', 'not_at_address', 'refused', 'other']), rng.chance(0.3) ? 'Car in the driveway, no answer.' : '', stamp(day + a));
@@ -387,7 +428,8 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     const events = busy ? big(80) : rng.skewed(0.9);
     for (let e = 0; e < events; e += 1) {
       const day = dayIn() + rng.int(0, 30) * scale;
-      addEvent(caseId, rng.pick(['Deposition', 'Hearing', 'Report due', 'Meet the client']), rng.pick(['event', 'court_date', 'deadline', 'reminder']), isoDay(day), rng.chance(0.6) ? '09:00' : null, null, rng.chance(0.4) ? address() : '', '', day < todayDay && rng.chance(0.7) ? local(day) : null, stamp(createdDay));
+      const kind = rng.pick(['event', 'court_date', 'deadline', 'reminder']);
+      addEvent(caseId, rng.pick(['Deposition', 'Hearing', 'Report due', 'Meet the client']), newer && kind === 'event' && extra.chance(0.5) ? 'meeting' : kind, isoDay(day), rng.chance(0.6) ? '09:00' : null, null, rng.chance(0.4) ? address() : '', '', day < todayDay && rng.chance(0.7) ? local(day) : null, stamp(createdDay));
     }
   }
 
@@ -396,6 +438,15 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     const day = firstDay + rng.int(0, todayDay - firstDay + 30);
     addTask(null, rng.pick(['Renew the licence', 'Pay the insurance', 'Order business cards', 'Service the camera']), '', isoDay(day), day < todayDay ? local(day) : null, stamp(Math.min(day, todayDay)));
     if (n % 3 === 0) addEvent(null, 'Insurance renewal', 'reminder', isoDay(day), null, null, '', 'Call the broker.', null, stamp(Math.min(day, todayDay)));
+    if (newer && n % 10 === 0) addEvent(null, 'Continuing education class', 'training', isoDay(day), '18:00', '21:00', '', '', null, stamp(Math.min(day, todayDay)));
+  }
+  if (newer) {
+    // A meeting on the busiest case in the week before last, so a practice of any size has a case's date in that week, as one in use does.
+    addEvent(busyCaseId, 'Meet the client', 'meeting', isoDay(todayDay - 12), '10:00', '11:00', '', '', null, stamp(todayDay - 30));
+    for (let year = Number(today.slice(0, 4)) - years + 1; year <= Number(today.slice(0, 4)) + 1; year += 1) {
+      const day = `${year}-03-31`;
+      addEvent(null, 'PI license renewal', 'license_renewal', day, null, null, '', '', day < today ? `${year}-03-20T10:00` : null, stamp(Math.min(dayOf(day), todayDay)));
+    }
   }
 
   for (const [key, value] of [
@@ -415,6 +466,9 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     ['check_updates_at_start', '0'],
     // "What's new" has been seen for this version, as on a computer in use.
     ['whatsnew_last_seen_version', appVersion],
+    ...(newer
+      ? [['service_extra_fees', JSON.stringify([{ name: 'Out of county', amountCents: 2500 }, { name: 'Rush', amountCents: 3500 }])]]
+      : []),
   ]) {
     setSetting(key, value);
   }
@@ -434,8 +488,8 @@ export function countRows(db) {
   return counts;
 }
 
-/** A new database at `path` with the desktop shell's migrations, recorded as sqlx records them. */
-export async function createAppDatabase(root, path) {
+/** A new database at `path` with the desktop shell's migrations up to `level` (every one by default), recorded as sqlx records them. */
+export async function createAppDatabase(root, path, level = Infinity) {
   const { DatabaseSync } = await import('node:sqlite');
   // The migration list is TypeScript that uses Vite's import.meta.glob, so it
   // is loaded through Vite, as the tests load it. Nothing is served.
@@ -463,7 +517,7 @@ export async function createAppDatabase(root, path) {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(table);
   const record = db.prepare('INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (?, ?, TRUE, ?, ?)');
-  for (const migration of migrations) {
+  for (const migration of migrations.filter((m) => m.version <= level)) {
     db.exec(migration.sql);
     record.run(migration.version, migration.description, migration.checksum, 1_000_000 + migration.version * 37_000);
   }
@@ -493,6 +547,8 @@ async function main(args) {
   const seed = Number(value('--seed', '42'));
   const out = value('--out', null);
   const files = value('--files', null);
+  // `--level 11` writes a file as version 0.3 left it, for trying the upgrade.
+  const level = Number(value('--level', String(NEWEST_LEVEL)));
   const root = resolve(value('--root', defaultRoot));
   if (!Number.isInteger(cases) || cases < 10) throw new Error('--cases must be a whole number of 10 or more.');
   if (!out) throw new Error('Say where to write the file with --out <file>. Keep it outside the repository: generated files are never committed.');
@@ -501,11 +557,11 @@ async function main(args) {
   if (existsSync(path)) rmSync(path);
 
   const started = Date.now();
-  const db = await createAppDatabase(root, path);
+  const db = await createAppDatabase(root, path, level);
   db.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;');
   db.exec('BEGIN');
   const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  const facts = fillPractice(db, { cases, seed, appVersion: version });
+  const facts = fillPractice(db, { cases, seed, appVersion: version, level });
   db.exec('COMMIT');
   db.exec('PRAGMA journal_mode = DELETE;');
   db.exec('VACUUM');
@@ -513,7 +569,7 @@ async function main(args) {
   let folderFiles = 0;
   if (files) folderFiles = writeCaseFolder(db, facts.busyCaseId, resolve(files));
   db.close();
-  const summary = { cases, seed, ...facts, sizeBytes: statSync(path).size, seconds: (Date.now() - started) / 1000, counts };
+  const summary = { cases, seed, level, ...facts, sizeBytes: statSync(path).size, seconds: (Date.now() - started) / 1000, counts };
   writeFileSync(`${path}.json`, `${JSON.stringify(summary, null, 2)}\n`);
   const rows = Object.values(counts).reduce((a, b) => a + b, 0);
   console.log(`Wrote ${path} (${(summary.sizeBytes / 1048576).toFixed(1)} MB, ${rows} rows, ${summary.seconds.toFixed(1)} s) and ${path}.json.`);

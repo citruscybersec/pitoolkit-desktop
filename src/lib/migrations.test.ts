@@ -53,6 +53,8 @@ describe('migrations', () => {
       [
         'calendar_events',
         'case_contacts',
+        'case_services',
+        'contact_categories',
         'case_emails',
         'cases',
         'client_updates',
@@ -63,6 +65,7 @@ describe('migrations', () => {
         'invoice_lines',
         'invoices',
         'service_attempts',
+        'service_job_fees',
         'service_jobs',
         'settings',
         'surveillance_entries',
@@ -94,7 +97,8 @@ describe('migrations', () => {
     raw.exec("INSERT INTO cases (title, client, jurisdiction, folder_path) VALUES ('Old case', 'A firm', 'A county', 'C:\\Cases\\Old')");
     for (const migration of later) raw.exec(migration.sql);
     const [result] = raw.exec('SELECT title, client, case_type, status, client_contact_id, due_date, summary FROM cases');
-    expect(result.values).toEqual([['Old case', 'A firm', 'general', 'open', null, null, '']]);
+    // Its old "General" type said nothing about the kind of matter: it is now not set.
+    expect(result.values).toEqual([['Old case', 'A firm', 'not_set', 'open', null, null, '']]);
     raw.close();
   });
 });

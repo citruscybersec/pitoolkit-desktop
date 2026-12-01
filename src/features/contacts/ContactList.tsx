@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { Link } from '../../app/router';
+import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
-import { CONTACT_KIND_LABELS, listContactPage, type ContactFilter, type ContactListRow } from '../../shared/contacts';
+import {
+  CONTACT_CATEGORIES,
+  CONTACT_CATEGORY_LABELS,
+  CONTACT_KIND_LABELS,
+  contactLabels,
+  listContactPage,
+  type ContactCategory,
+  type ContactFilter,
+  type ContactListRow,
+} from '../../shared/contacts';
 import {
   Badge,
   Button,
@@ -30,15 +39,22 @@ export function ContactOrganisation({ contact }: { contact: Pick<ContactListRow,
 
 const SHOW_OPTIONS = [
   { value: 'all', label: 'Everyone' },
-  { value: 'clients', label: 'Clients' },
   { value: 'person', label: 'People' },
   { value: 'organisation', label: 'Organizations' },
 ];
 
-function filterFor(show: string, search: string): ContactFilter {
+// "Client" is the contact's own tick, offered here as one more category.
+const CATEGORY_OPTIONS = [
+  { value: 'all', label: 'Any category' },
+  { value: 'client', label: 'Client' },
+  ...CONTACT_CATEGORIES.map((value) => ({ value, label: CONTACT_CATEGORY_LABELS[value] })),
+];
+
+function filterFor(show: string, category: string, search: string): ContactFilter {
   const filter: ContactFilter = { search };
-  if (show === 'clients') filter.clientsOnly = true;
   if (show === 'person' || show === 'organisation') filter.kind = show;
+  if (category === 'client') filter.clientsOnly = true;
+  else if (category !== 'all') filter.category = category as ContactCategory;
   return filter;
 }
 
@@ -47,15 +63,20 @@ export function ContactList() {
   // Typing searches after a short pause, so each keystroke is not a query.
   const [appliedSearch, setAppliedSearch] = useState('');
   const [show, setShow] = useState('all');
+  // `/contacts?category=records_provider` opens the list already filtered.
+  const { query } = useRoute();
+  const askedCategory = CATEGORY_OPTIONS.find((option) => option.value === query.get('category'))?.value ?? 'all';
+  const [category, setCategory] = useState(askedCategory);
+  useEffect(() => setCategory(askedCategory), [askedCategory]);
   const [contacts, setContacts] = useState<ContactListRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   // The first 100 that match, then 100 more at a time.
-  const { limit, more } = useShowMore(`${show} ${appliedSearch}`);
+  const { limit, more } = useShowMore(`${show} ${category} ${appliedSearch}`);
 
-  const filtering = appliedSearch.trim() !== '' || show !== 'all';
+  const filtering = appliedSearch.trim() !== '' || show !== 'all' || category !== 'all';
 
   useEffect(() => {
     const timer = setTimeout(() => setAppliedSearch(search), 250);
@@ -64,7 +85,7 @@ export function ContactList() {
 
   useEffect(() => {
     let current = true;
-    listContactPage(filterFor(show, appliedSearch), limit)
+    listContactPage(filterFor(show, category, appliedSearch), limit)
       .then((page) => {
         if (!current) return;
         setContacts(page.rows);
@@ -80,7 +101,7 @@ export function ContactList() {
     return () => {
       current = false;
     };
-  }, [appliedSearch, show, limit, attempt]);
+  }, [appliedSearch, show, category, limit, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -101,6 +122,9 @@ export function ContactList() {
         </Field>
         <Field label="Show">
           <Select value={show} onChange={setShow} options={SHOW_OPTIONS} />
+        </Field>
+        <Field label="Category">
+          <Select value={category} onChange={setCategory} options={CATEGORY_OPTIONS} />
         </Field>
       </div>
 
@@ -127,7 +151,7 @@ export function ContactList() {
 
       {contacts !== null && contacts.length === 0 && filtering && (
         <EmptyState title="No contacts match">
-          Nothing matches what you typed or chose. Check the spelling, or choose Everyone to see the whole list.
+          Nothing matches what you typed or chose. Check the spelling, or choose Everyone and Any category to see the whole list.
         </EmptyState>
       )}
 
@@ -145,8 +169,16 @@ export function ContactList() {
                   <Link to={`/contacts/${contact.id}`} className="link">
                     {contact.name}
                   </Link>{' '}
-                  {contact.kind === 'organisation' && <Badge>{CONTACT_KIND_LABELS.organisation}</Badge>}{' '}
-                  {contact.isClient && <Badge tone="accent">Client</Badge>}
+                  {contact.kind === 'organisation' && <Badge>{CONTACT_KIND_LABELS.organisation}</Badge>}
+                  {contactLabels(contact).length > 0 && (
+                    <span className="contacts-labels">
+                      {contactLabels(contact).map((text) => (
+                        <Badge key={text} tone={text === 'Client' ? 'accent' : 'neutral'}>
+                          {text}
+                        </Badge>
+                      ))}
+                    </span>
+                  )}
                 </>
               ),
             },

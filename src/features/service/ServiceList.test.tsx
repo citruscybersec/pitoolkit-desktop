@@ -34,6 +34,7 @@ beforeEach(async () => {
     documents: 'Deposition subpoena',
     serviceAddress: '18 Elm St',
     deadline: '2026-12-10',
+    courtDate: '2026-12-17',
     instructions: '',
     feeCents: 0,
   });
@@ -88,6 +89,8 @@ describe('the list of open jobs', () => {
     const caseLink = links(rows()[0]).find((a) => textOf(a) === 'Harlow v. Brennan Logistics')!;
     expect(caseLink.getAttribute('href')).toBe(`#/cases/${record.id}/service`);
     expect(caseLink.getAttribute('class')).toBe('link');
+    // The court date stays under the serve-by date in a row that opens.
+    expect(textOf(rows()[0])).toContain('Court date');
   });
 
   it('keeps an overdue row marked as overdue as well', async () => {
@@ -97,6 +100,7 @@ describe('the list of open jobs', () => {
       documents: 'Summons',
       serviceAddress: '4 Oak Ave',
       deadline: '2020-01-15',
+      courtDate: null,
       instructions: '',
       feeCents: 0,
     });
@@ -115,5 +119,6 @@ describe('the case tab', () => {
     await settle();
     expect(rows()).toHaveLength(1);
     expectRowOpensJob(rows()[0]);
+    expect(textOf(rows()[0])).toContain('Court date');
   });
 });

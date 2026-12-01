@@ -74,7 +74,8 @@ export async function seedCase(options: { entriesPerSession?: number } = {}): Pr
   const record = await createCase({
     title: 'Harlow v. Brennan Logistics',
     folderPath,
-    caseType: 'surveillance',
+    caseType: 'insurance_defense',
+    services: ['surveillance', 'background_check'],
     clientContactId: firm.id,
     clientReference: 'MP-2026-118',
     jurisState: 'California',
@@ -166,6 +167,7 @@ export async function seedCase(options: { entriesPerSession?: number } = {}): Pr
     documents: 'Deposition subpoena for personal appearance\nNotice of deposition',
     serviceAddress: '88 Elm Court, Elk Grove, CA 95624',
     deadline: '2026-11-30',
+    courtDate: '2026-12-18',
     instructions: '',
     feeCents: 7500,
   });
@@ -185,6 +187,7 @@ export async function seedCase(options: { entriesPerSession?: number } = {}): Pr
     documents: 'Records subpoena',
     serviceAddress: '19 Birch Lane, Folsom, CA 95630',
     deadline: null,
+    courtDate: null,
     instructions: '',
     feeCents: 0,
   });

@@ -91,7 +91,7 @@ export function ItemPickerDialog({ open, caseId, title, intro, confirmLabel, bus
     ? [
         ...items.time.map((entry) => ({ k: key('time', entry.id), cents: entry.amountCents })),
         ...items.expenses.map((expense) => ({ k: key('expense', expense.id), cents: expense.amountCents })),
-        ...items.fees.map((fee) => ({ k: key('service', fee.id), cents: fee.feeCents })),
+        ...items.fees.map((fee) => ({ k: key('service', fee.id), cents: fee.totalCents })),
       ]
     : [];
   const chosen = all.filter((item) => ticked.has(item.k));
@@ -206,8 +206,11 @@ export function ItemPickerDialog({ open, caseId, title, intro, confirmLabel, bus
                   label={
                     <PickLabel
                       text={`Service on ${fee.recipientName}`}
-                      detail={SERVICE_STATUS_LABELS[fee.status] ?? fee.status}
-                      cents={fee.feeCents}
+                      detail={[
+                        SERVICE_STATUS_LABELS[fee.status] ?? fee.status,
+                        ...(fee.extraFees.length > 0 ? [`with ${fee.extraFees.map((extra) => extra.name).join(', ')}`] : []),
+                      ].join(' · ')}
+                      cents={fee.totalCents}
                     />
                   }
                 />

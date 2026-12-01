@@ -162,6 +162,45 @@ describe('what the feature supplies and how the calendar copes with failures', (
   });
 });
 
+describe('meetings, training and license renewals', () => {
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it('saves each new kind, and only a license renewal can be ticked done', async () => {
+    await createOwnEvent(input('2026-12-02', { title: 'Meet the client', kind: 'meeting' }));
+    await createOwnEvent(input('2026-12-03', { title: 'Evidence course', kind: 'training' }));
+    await createOwnEvent(input('2027-03-31', { title: 'PI license renewal', kind: 'license_renewal' }));
+    const events = await listOwnEventDates('2026-12-01', '2027-12-31');
+    expect(events.map((event) => [event.title, event.kind, event.done])).toEqual([
+      ['Meet the client', 'meeting', undefined],
+      ['Evidence course', 'training', undefined],
+      ['PI license renewal', 'license_renewal', false],
+    ]);
+    const renewal = Number(events[2].id.replace('calendar-', ''));
+    await setOwnEventDone(renewal, true);
+    expect((await getOwnEvent(renewal))?.doneAt).not.toBeNull();
+    await expect(setOwnEventDone(Number(events[0].id.replace('calendar-', '')), true)).rejects.toThrow('cannot be ticked done');
+    // Made a training session, it is no longer something to tick.
+    await updateOwnEvent(renewal, input('2027-03-31', { title: 'PI license renewal', kind: 'training' }));
+    expect((await getOwnEvent(renewal))?.doneAt).toBeNull();
+  });
+
+  it('shows a license renewal not done before the day asked for, as a deadline would be', async () => {
+    await createOwnEvent(input('2026-03-31', { title: 'PI license renewal', kind: 'license_renewal' }));
+    await createOwnEvent(input('2026-03-30', { title: 'Course', kind: 'training' }));
+    const dates = await listOwnEventDates('2026-01-01', '2026-12-31', { openOnlyBefore: '2026-11-01' });
+    expect(dates.map((event) => event.title)).toEqual(['PI license renewal']);
+  });
+
+  it('reads a kind this version does not know as an event', async () => {
+    await db.execute("INSERT INTO calendar_events (title, kind, event_date) VALUES ('Later', 'deposition', '2026-12-05')");
+    const [event] = await listOwnEventDates('2026-12-01', '2026-12-31');
+    expect(event.kind).toBe('event');
+    expect((await getOwnEvent(Number(event.id.replace('calendar-', ''))))?.kind).toBe('event');
+  });
+});
+
 describe('the places of one day', () => {
   it('reads the place of each own event on that day only, and leaves out events with none', async () => {
     await createOwnEvent(input('2026-11-16', { title: 'Hearing', location: 'Courtroom 4, Example County Court' }));

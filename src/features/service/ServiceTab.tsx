@@ -5,10 +5,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate } from '../../lib/format';
+import { arrivalKey, leaveArrivalNotice } from '../../shared/arrivalNotice';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, Callout, EmptyState, Table } from '../../ui';
 import { JobDialog } from './JobDialog';
-import { DeadlineBadge, documentsPreview, JOB_ROW_CLASS, JobLink, StatusBadge } from './parts';
+import { CourtDateLine, DeadlineBadge, documentsPreview, JOB_ROW_CLASS, JobLink, StatusBadge } from './parts';
 import { listJobsForCase, type ServiceJob } from './repo';
 
 export function ServiceTab({ record }: { record: CaseRecord }) {
@@ -81,13 +82,16 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
                 header: 'Serve by',
                 className: 'service-nowrap col-fit',
                 render: (job) =>
-                  job.deadline ? (
-                    <span className="service-inline">
-                      {formatDate(job.deadline)} <DeadlineBadge job={job} />
-                    </span>
-                  ) : (
-                    <span className="muted">Not set</span>
-                  ),
+                  <>
+                    {job.deadline ? (
+                      <span className="service-inline">
+                        {formatDate(job.deadline)} <DeadlineBadge job={job} />
+                      </span>
+                    ) : (
+                      <span className="muted">Not set</span>
+                    )}
+                    <CourtDateLine job={job} />
+                  </>,
               },
               { key: 'status', className: 'col-fit', header: 'Status', render: (job) => <StatusBadge status={job.status} /> },
               { key: 'attempts', header: 'Attempts', numeric: true, render: (job) => job.attemptCount },
@@ -102,6 +106,7 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
         onClose={() => setAdding(false)}
         onSaved={(job) => {
           setAdding(false);
+          if (job.warning !== undefined) leaveArrivalNotice(arrivalKey.job(job.id), job.warning);
           navigate(`/service/${job.id}`);
         }}
       />

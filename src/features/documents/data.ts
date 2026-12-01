@@ -19,7 +19,7 @@ import {
   LICENSE_NUMBER,
   getSetting,
 } from '../../lib/settings';
-import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, getCase, type CaseRecord } from '../../shared/cases';
+import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, getCase, servicesText, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { getInvoiceDetail, getInvoiceDetailsForCase, INVOICE_STATUS_LABELS } from '../billing/repo';
 import { EVIDENCE_KIND_LABELS, listEvidence, listLinkedFilesForCase, type EvidenceSummary } from '../evidence/repo';
@@ -228,13 +228,28 @@ export async function prepareInvoice(invoiceId: number, options: { caseId?: numb
       rate: '',
       amount: formatMoney(expense.amountCents),
     })),
-    ...detail.serviceFees.map((fee) => ({
-      date: '',
-      description: `Service of papers on ${text(fee.recipientName)}`,
-      quantity: '',
-      rate: 'Flat fee',
-      amount: formatMoney(fee.feeCents),
-    })),
+    ...detail.serviceFees.flatMap((fee) => [
+      // A job with no flat fee of its own but with extra fees has no "$0.00" line: its extra fees say which job they are for.
+      ...(fee.feeCents === 0 && fee.extraFees.length > 0
+        ? []
+        : [
+            {
+              date: '',
+              description: `Service of papers on ${text(fee.recipientName)}`,
+              quantity: '',
+              rate: 'Flat fee',
+              amount: formatMoney(fee.feeCents),
+            },
+          ]),
+      // Each extra fee is its own line, under the job's fee.
+      ...fee.extraFees.map((extra) => ({
+        date: '',
+        description: `${text(extra.name)} (service on ${text(fee.recipientName)})`,
+        quantity: '',
+        rate: 'Extra fee',
+        amount: formatMoney(extra.amountCents),
+      })),
+    ]),
     ...detail.lines.map((line) => ({
       date: '',
       description: text(line.description),
@@ -357,6 +372,7 @@ export async function prepareProofOfService(
     documents: text(job.documents),
     recipient_name: text(job.recipientName),
     service_address: text(job.serviceAddress),
+    court_date: longDate(job.courtDate),
     served,
     status: SERVICE_STATUS_TEXT[job.status],
     served_date: served ? servedDate : '',
@@ -566,7 +582,8 @@ export async function prepareInvestigationReport(caseId: number, sections: Repor
     case_title: text(record.title),
     client_name: client,
     client_reference: text(record.clientReference),
-    case_type: CASE_TYPE_LABELS[record.caseType],
+    case_type: record.caseType === 'not_set' ? '' : CASE_TYPE_LABELS[record.caseType],
+    services: servicesText(record.services),
     case_status: CASE_STATUS_LABELS[record.status],
     ...courtTags(record),
     report_date: longDate(todayIso()),

@@ -232,4 +232,32 @@
 
 .service-row-open:focus-visible {
   outline: none;
+/* A job's court date under its serve-by date in a list. */
+.service-court-date {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+/* A job's extra fees on its page, one to a line. */
+.service-extra-fee {
+  display: block;
+}
+
+.service-extra-total {
+  margin-top: 4px;
+  font-weight: 500;
+}
+
+/* The extra fees on the job form: name, amount and Remove on one line. */
+.service-extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.service-extra-add {
+  flex-wrap: wrap;
 }

@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { getInvoiceDetail, getInvoiceDetailsForCase, listInvoicePage, listInvoices, listUnbilledByCase } from '../features/billing/repo';
+import { canBeDone } from '../features/calendar/logic';
 import { listCalendarEvents } from '../features/calendar/repo';
 import { listEvidence, listLinkedFiles, listLinkedFilesForCase } from '../features/evidence/repo';
 import { listAttempts, listAttemptsForCase, listJobsForCase } from '../features/service/repo';
@@ -86,7 +87,7 @@ describe('pages and totals', () => {
   it('calendar dates before a day: only deadlines and reminders not done, everything from that day on', async () => {
     const all = await listCalendarEvents('1970-01-01', '2026-12-31');
     const open = await listCalendarEvents('1970-01-01', '2026-12-31', { openOnlyBefore: '2026-11-01' });
-    const expected = all.filter((event) => event.date >= '2026-11-01' || (event.done !== true && event.kind !== 'court_date' && event.kind !== 'event'));
+    const expected = all.filter((event) => event.date >= '2026-11-01' || (event.done !== true && canBeDone(event.kind)));
     expect(open).toEqual(expected);
     expect(open.length).toBeLessThan(all.length);
   });

@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { Link } from '../../app/router';
-import { todayIso } from '../../lib/format';
+import { formatDate, todayIso } from '../../lib/format';
 import { Badge, type BadgeTone } from '../../ui';
 import type { ServiceJob } from './repo';
 import { SERVICE_STATUS_LABELS, type ServiceRecordInput, type ServiceStatus } from './rules';
@@ -42,6 +42,12 @@ export function JobLink({ job }: { job: Pick<ServiceJob, 'id' | 'recipientName'>
       {job.recipientName}
     </Link>
   );
+}
+
+/** A job's court date, as a quiet second line under its serve-by date in a list; nothing when it has none. */
+export function CourtDateLine({ job }: { job: Pick<ServiceJob, 'courtDate'> }) {
+  if (job.courtDate === null) return null;
+  return <span className="service-court-date">Court date {formatDate(job.courtDate)}</span>;
 }
 
 /** Text that may run over several lines, shown with its line breaks and spacing as typed. */

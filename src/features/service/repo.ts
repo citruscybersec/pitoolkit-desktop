@@ -9,9 +9,15 @@
 // writes it.
 
 import { getDb, isForeignKeyViolation } from '../../lib/db';
+import { asSentence, errorMessage, PartlySavedError } from '../../lib/errors';
+import { formatMoney } from '../../lib/format';
+import { describeError, log } from '../../lib/log';
+import { extraFeesFrom, extraFeesSql, type ExtraFee } from '../billing/repo';
 import type { CalendarEvent } from '../../shared/feature';
+import type { Created } from '../../shared/arrivalNotice';
 import {
   ATTEMPT_OUTCOMES,
+  extraFeesProblem,
   SERVICE_METHODS,
   SERVICE_STATUSES,
   attemptProblems,
@@ -24,6 +30,7 @@ import {
   serviceRecordProblems,
   type AttemptInput,
   type AttemptOutcome,
+  type ExtraFeeInput,
   type JobInput,
   type ServiceMethod,
   type ServiceRecordInput,
@@ -41,6 +48,8 @@ export interface ServiceJob {
   serviceAddress: string;
   /** Serve-by date, `YYYY-MM-DD`. */
   deadline: string | null;
+  /** The date the matter is to be heard in court, `YYYY-MM-DD`. */
+  courtDate: string | null;
   instructions: string;
   status: ServiceStatus;
   /** Local `YYYY-MM-DDTHH:MM`, as typed. */
@@ -52,7 +61,9 @@ export interface ServiceJob {
   servedDescription: string;
   outcomeNotes: string;
   feeCents: number;
-  /** Set by billing only. A billed job's fee cannot change. */
+  /** Extra fees, in order. Each is its own line on the invoice, under the fee; they go on and off it with the job. */
+  extraFees: ExtraFee[];
+  /** Set by billing only. A billed job's fee and extra fees cannot change. */
   invoiceId: number | null;
   /** The invoice's number, read alongside the job. */
   invoiceNumber: string | null;
@@ -94,10 +105,10 @@ export class ServiceAttemptMissingError extends Error {
 
 const SELECT_JOB = `SELECT j.id, j.case_id AS caseId, c.title AS caseTitle, j.recipient_name AS recipientName,
   j.recipient_contact_id AS recipientContactId, j.documents, j.service_address AS serviceAddress, j.deadline,
-  j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
+  j.court_date AS courtDate, j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
   j.served_relationship AS servedRelationship, j.served_method AS servedMethod, j.served_address AS servedAddress,
   j.served_description AS servedDescription, j.outcome_notes AS outcomeNotes, j.fee_cents AS feeCents,
-  j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt,
+  j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt, ${extraFeesSql('j')} AS extrasJson,
   (SELECT COUNT(*) FROM service_attempts a WHERE a.job_id = j.id) AS attemptCount,
   (SELECT MIN(a.attempted_at) FROM service_attempts a WHERE a.job_id = j.id) AS firstAttemptAt
 FROM service_jobs j
@@ -108,10 +119,13 @@ const SELECT_ATTEMPT = `SELECT id, job_id AS jobId, attempted_at AS attemptedAt,
   created_at AS createdAt
 FROM service_attempts`;
 
+type JobRow = Omit<ServiceJob, 'extraFees'> & { extrasJson: string | null };
+
 /** Guards against values the schema allows but the types do not (a row written by hand). */
-function normaliseJob(row: ServiceJob): ServiceJob {
+function normaliseJob({ extrasJson, ...row }: JobRow): ServiceJob {
   return {
     ...row,
+    extraFees: extraFeesFrom(extrasJson),
     status: SERVICE_STATUSES.includes(row.status) ? row.status : 'open',
     servedMethod: row.servedMethod === '' || SERVICE_METHODS.includes(row.servedMethod) ? row.servedMethod : 'other',
     attemptCount: Number(row.attemptCount),
@@ -132,7 +146,7 @@ function requireValid(problem: string | null) {
 export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
   checkId(caseId, 'case');
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(
+  const rows = await db.select<JobRow>(
     `${SELECT_JOB} WHERE j.case_id = $1
      ORDER BY CASE j.status WHEN 'open' THEN 0 ELSE 1 END,
        CASE WHEN j.status = 'open' THEN j.deadline IS NULL END, CASE WHEN j.status = 'open' THEN j.deadline END,
@@ -150,7 +164,7 @@ export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
  */
 export async function listOpenJobs(): Promise<ServiceJob[]> {
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(
+  const rows = await db.select<JobRow>(
     `${SELECT_JOB} WHERE j.status = 'open' AND c.status <> 'closed' ORDER BY j.deadline IS NULL, j.deadline, j.id`,
   );
   return rows.map(normaliseJob);
@@ -159,7 +173,7 @@ export async function listOpenJobs(): Promise<ServiceJob[]> {
 export async function getJob(id: number): Promise<ServiceJob | null> {
   checkId(id, 'job');
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(`${SELECT_JOB} WHERE j.id = $1`, [id]);
+  const rows = await db.select<JobRow>(`${SELECT_JOB} WHERE j.id = $1`, [id]);
   return rows.length > 0 ? normaliseJob(rows[0]) : null;
 }
 
@@ -169,7 +183,11 @@ async function mustGetJob(id: number): Promise<ServiceJob> {
   return job;
 }
 
-export async function createJob(caseId: number, input: JobInput): Promise<ServiceJob> {
+/**
+ * Adds a job. When the job is saved but its extra fees are not, the job is
+ * returned with a `warning` for the PI, and the failure is logged.
+ */
+export async function createJob(caseId: number, input: JobInput): Promise<Created<ServiceJob>> {
   checkId(caseId, 'case');
   requireValid(firstProblem(jobProblems(input)));
   const db = await getDb();
@@ -177,8 +195,8 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
   try {
     result = await db.execute(
       `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address,
-         deadline, instructions, fee_cents)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         deadline, instructions, fee_cents, court_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         caseId,
         input.recipientName,
@@ -188,6 +206,7 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
         input.deadline,
         input.instructions,
         input.feeCents,
+        input.courtDate,
       ],
     );
   } catch (error) {
@@ -196,9 +215,106 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
     }
     throw error;
   }
-  const created = await getJob(result.lastInsertId);
+  const id = result.lastInsertId;
+  let warning: string | undefined;
+  if (input.extraFees !== undefined && input.extraFees.length > 0) {
+    try {
+      await writeExtraFees(id, input.extraFees);
+    } catch (error) {
+      // The job itself is saved, and a form that saw an error would add it
+      // again. So the form closes as usual and the job's page, where the PI
+      // lands next, says the fees are missing.
+      log.warn('Extra fees not saved with the new service job', { jobId: id, error: describeError(error) });
+      warning = EXTRA_FEES_NOT_SAVED;
+    }
+  }
+  const created = await getJob(id);
   if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service of process tab to find it.');
-  return created;
+  if (warning !== undefined && created.extraFees.length > 0) warning = EXTRA_FEES_PARTLY_SAVED;
+  return warning === undefined ? created : { ...created, warning };
+}
+
+/** Said on the job's page when a new job's extra fees could not be saved. */
+export const EXTRA_FEES_NOT_SAVED = 'The job was added, but its extra fees were not saved. Add them with Edit job.';
+/** Said instead when some of them were saved. */
+export const EXTRA_FEES_PARTLY_SAVED =
+  'The job was added, but its extra fees may not all have been saved. Check them below and correct them with Edit job.';
+
+const sameFees = (saved: readonly ExtraFee[], wanted: readonly ExtraFeeInput[]) =>
+  saved.length === wanted.length &&
+  saved.every((fee, n) => fee.name === wanted[n].name.trim() && fee.amountCents === wanted[n].amountCents && (wanted[n].id === undefined || wanted[n].id === fee.id));
+
+/**
+ * Makes a job's extra fees exactly `wanted`, in that order. Three statements,
+ * each whole on its own and each refused in SQL once the job is on an
+ * invoice: change the ones kept, add the new ones, then take away the rest.
+ * A failure part-way leaves a fee too many rather than one missing, and says
+ * so. Nothing is written when the fees are unchanged.
+ */
+async function writeExtraFees(jobId: number, wanted: readonly ExtraFeeInput[]): Promise<void> {
+  requireValid(extraFeesProblem(wanted));
+  const before = await mustGetJob(jobId);
+  if (sameFees(before.extraFees, wanted)) return;
+  if (before.invoiceId !== null) {
+    throw new Error(`The extra fees were not changed: ${onInvoice(before)}, where they are printed. ${TAKE_OFF_FIRST}`);
+  }
+  const list = JSON.stringify(
+    wanted.map((fee, n) => ({ id: fee.id ?? null, name: fee.name.trim(), amountCents: fee.amountCents, sortOrder: n + 1 })),
+  );
+  const unbilled = 'EXISTS (SELECT 1 FROM service_jobs WHERE id = $1 AND invoice_id IS NULL)';
+  const field = (name: string) =>
+    `(SELECT json_extract(w.value, '$.${name}') FROM json_each($2) w WHERE json_extract(w.value, '$.id') = service_job_fees.id)`;
+  const db = await getDb();
+  try {
+    await db.execute(
+      `UPDATE service_job_fees SET name = ${field('name')}, amount_cents = ${field('amountCents')}, sort_order = ${field('sortOrder')}
+       WHERE job_id = $1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each($2)) AND ${unbilled}`,
+      [jobId, list],
+    );
+    await db.execute(
+      `INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order)
+       SELECT $1, json_extract(value, '$.name'), json_extract(value, '$.amountCents'), json_extract(value, '$.sortOrder')
+       FROM json_each($2) WHERE json_extract(value, '$.id') IS NULL AND ${unbilled}`,
+      [jobId, list],
+    );
+    // Only the fees the job had before that are no longer wanted: never one just added.
+    const kept = new Set(wanted.map((fee) => fee.id).filter((id) => id !== undefined));
+    const gone = before.extraFees.map((fee) => fee.id).filter((id) => !kept.has(id));
+    if (gone.length > 0) {
+      await db.execute(
+        `DELETE FROM service_job_fees WHERE job_id = $1 AND ${unbilled} AND id IN (SELECT value FROM json_each($2))`,
+        [jobId, JSON.stringify(gone)],
+      );
+    }
+  } catch (error) {
+    throw new Error(
+      `The extra fees may not all have been saved: ${asSentence(errorMessage(error))} Check them on the job’s page and correct them with Edit job.`,
+      { cause: error },
+    );
+  }
+  const after = await mustGetJob(jobId);
+  // Put on an invoice in the moment between the check and the writes: each
+  // statement after that was refused, so some changes may have been made.
+  if (!sameFees(after.extraFees, wanted) && after.invoiceId !== null) {
+    const unchanged = sameFees(after.extraFees, before.extraFees.map(({ id, name, amountCents }) => ({ id, name, amountCents })));
+    const now =
+      after.extraFees.length === 0
+        ? 'no extra fees'
+        : `these extra fees: ${after.extraFees.map((fee) => `${fee.name} ${formatMoney(fee.amountCents)}`).join(', ')}`;
+    throw new Error(
+      unchanged
+        ? `The extra fees were not changed: the job was put on ${invoiceName(after)} while it was being saved. ${TAKE_OFF_FIRST}`
+        : `Only some of the extra fee changes were made: the job was put on ${invoiceName(after)} while it was being saved. It now has ${now}. ${TAKE_OFF_FIRST}`,
+    );
+  }
+}
+
+const TAKE_OFF_FIRST = 'While the invoice is a draft, you can take the job off it and then change them.';
+const invoiceName = (job: ServiceJob) => `invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}`;
+const onInvoice = (job: ServiceJob) => `the job is on ${invoiceName(job)}`;
+
+function billedFeesMessage(job: ServiceJob): string {
+  return `This job is on invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so its extra fees cannot be changed: they are printed on the invoice. While the invoice is a draft, you can take the job off it and then change them.`;
 }
 
 /**
@@ -209,12 +325,19 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
 export async function updateJob(id: number, input: JobInput): Promise<ServiceJob> {
   checkId(id, 'job');
   requireValid(firstProblem(jobProblems(input)));
+  if (input.extraFees !== undefined) {
+    // A billed job's extra fees are printed on the invoice: refuse before anything is written.
+    const before = await mustGetJob(id);
+    if (before.invoiceId !== null && !sameFees(before.extraFees, input.extraFees)) {
+      throw new Error(`${billedFeesMessage(before)} None of your changes were saved.`);
+    }
+  }
   const db = await getDb();
   let result;
   try {
     result = await db.execute(
       `UPDATE service_jobs SET recipient_name = $1, recipient_contact_id = $2, documents = $3, service_address = $4,
-         deadline = $5, instructions = $6, fee_cents = $7
+         deadline = $5, instructions = $6, fee_cents = $7, court_date = $9
        WHERE id = $8 AND (invoice_id IS NULL OR (fee_cents = $7 AND recipient_name = $1))`,
       [
         input.recipientName,
@@ -225,6 +348,7 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
         input.instructions,
         input.feeCents,
         id,
+        input.courtDate,
       ],
     );
   } catch (error) {
@@ -247,6 +371,13 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
       );
     }
     throw new Error('The changes could not be saved. Please try again.');
+  }
+  if (input.extraFees !== undefined) {
+    try {
+      await writeExtraFees(id, input.extraFees);
+    } catch (error) {
+      throw new PartlySavedError(`The job’s other details were saved. ${asSentence(errorMessage(error))}`, { cause: error });
+    }
   }
   return mustGetJob(id);
 }
@@ -448,9 +579,41 @@ export async function deleteAttempt(id: number): Promise<void> {
 
 // ---------------------------------------------------------------- Calendar
 
-/** Open jobs on cases that are not closed whose serve-by date falls between `from` and `to`, both included. */
-export async function serviceCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
+/**
+ * The service feature's dates between `from` and `to`, both included, on
+ * cases that are not closed: open jobs' serve-by dates, and the court dates
+ * of jobs that were not cancelled (the hearing goes ahead whether or not the
+ * papers were served). A court date is over once it is past, never overdue,
+ * so with `openOnlyBefore` the court dates before that day are left out.
+ */
+export async function serviceCalendarEvents(from: string, to: string, options: { openOnlyBefore?: string } = {}): Promise<CalendarEvent[]> {
   if (!isIsoDate(from) || !isIsoDate(to)) throw new Error('The calendar asked for dates that are not real dates.');
+  const [deadlines, courtDates] = await Promise.all([serveByDates(from, to), serviceCourtDates(options.openOnlyBefore && options.openOnlyBefore > from ? options.openOnlyBefore : from, to)]);
+  return [...deadlines, ...courtDates];
+}
+
+/** Court dates of jobs not cancelled, on cases not closed, between `from` and `to`, both included. */
+async function serviceCourtDates(from: string, to: string): Promise<CalendarEvent[]> {
+  if (from > to) return [];
+  const db = await getDb();
+  const rows = await db.select<{ id: number; caseId: number; recipientName: string; caseTitle: string; courtDate: string }>(
+    `SELECT j.id, j.case_id AS caseId, j.recipient_name AS recipientName, c.title AS caseTitle, j.court_date AS courtDate
+     FROM service_jobs j JOIN cases c ON c.id = j.case_id
+     WHERE j.court_date IS NOT NULL AND j.court_date >= $1 AND j.court_date <= $2 AND j.status <> 'cancelled' AND c.status <> 'closed'
+     ORDER BY j.court_date, j.id`,
+    [from, to],
+  );
+  return rows.map((row) => ({
+    id: `service-court-${row.id}`,
+    date: row.courtDate,
+    title: `Court date: ${row.recipientName} (${row.caseTitle})`,
+    kind: 'court_date' as const,
+    caseId: row.caseId,
+    link: `/service/${row.id}`,
+  }));
+}
+
+async function serveByDates(from: string, to: string): Promise<CalendarEvent[]> {
   const db = await getDb();
   const rows = await db.select<{ id: number; caseId: number; recipientName: string; caseTitle: string; deadline: string }>(
     `SELECT j.id, j.case_id AS caseId, j.recipient_name AS recipientName, c.title AS caseTitle, j.deadline

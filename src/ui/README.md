@@ -400,6 +400,22 @@ Choose an existing contact by typing to search, or create one in place (name, ki
 <ContactPicker label="Client" value={clientId} onChange={(contact) => setClientId(contact?.id ?? null)} clientsOnly allowCreate />
 ```
 
+The picker shows each contact's labels (Client and its categories) before its organization, role and email, which tells two contacts of the same name apart.
+
+### ChoiceList (`src/shared/ChoiceList.tsx`)
+
+Tick boxes for choosing several labels from a short list, such as a case's services or a contact's categories, in as many columns as fit.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `legend` | `string` | Required. Names the set. |
+| `options` | `{ value: T; label: string }[]` | Required. In the order shown. |
+| `value` | `readonly T[]` | Required. The chosen values. |
+| `onChange` | `(value: T[]) => void` | Required. The chosen values afterwards, in the order of `options`. |
+| `hint`, `disabled` | | |
+
+`CaseTypeField` and `CaseServicesField` (`src/shared/CaseKindFields.tsx`) are the case type and services provided as every form that makes or edits a case offers them.
+
 ### CaseFolderChooser (`src/shared/CaseFolderChooser.tsx`)
 
 The "Create a new folder / Link an existing folder" control from the new-case form. It starts from the location used last time. Nothing is created until you call `resolveCaseFolder`.
@@ -493,8 +509,10 @@ From `src/styles.css`, for the few things that are not components:
 | `src/lib/settings.ts` | `getSetting(key)`, `setSetting(key, value)`, `getIntegerSetting(key, fallback)`, and the key constants (`INVESTIGATOR_NAME`, `DEFAULT_HOURLY_RATE_CENTS`, …). |
 | `src/lib/format.ts` | `formatMoney`, `parseMoney`, `formatMinutes`, `formatDate`, `formatDateTime`, `formatTime`, `formatDatabaseDate`, `formatBytes`, `formatTimestamp`, `todayIso`, `nowLocalIso`. |
 | `src/lib/errors.ts` | `errorMessage(error)`: whatever was thrown, as text to show. |
-| `src/shared/cases.ts` | `CaseRecord`, `listCases`, `getCase`, `createCase`, `updateCase`, `subscribeToCaseChanges`, `CASE_TYPE_LABELS`, `CASE_STATUS_LABELS`, `likePattern`. |
-| `src/shared/contacts.ts` | `Contact`, `listContacts`, `getContact`, `createContact`, `updateContact`, `deleteContact`, `CONTACT_KIND_LABELS`. |
+| `src/shared/cases.ts` | `CaseRecord`, `listCases`, `getCase`, `createCase`, `updateCase`, `subscribeToCaseChanges`, `CASE_TYPES` and `CASE_TYPE_LABELS` (the kind of matter, `not_set` when none), `CASE_SERVICES`, `CASE_SERVICE_LABELS` and `servicesText(services)` (services provided), `CASE_STATUS_LABELS`, `likePattern`. |
+| `src/shared/contacts.ts` | `Contact`, `listContacts`, `getContact`, `createContact`, `updateContact`, `deleteContact`, `CONTACT_KIND_LABELS`, `CONTACT_CATEGORIES`, `CONTACT_CATEGORY_LABELS`, `contactLabels(contact)` (Client first, then the categories). |
+| `src/shared/savedFees.ts` | The extra fee names offered on a service job's form: `loadSavedFees()` (`null` until first saved), `saveSavedFees(fees)`, `SUGGESTED_FEES`. |
+| `src/lib/web.ts` | `webAddressFor(typed)` (the http or https address to open, or `null`) and `openWebAddress(typed)`, which asks the shell to open it in the PI's browser. Only http and https addresses are opened. |
 | `src/test/db.ts` | `createTestDb()`: a fresh in-memory database with every migration, used by `getDb()` in that test. |
 
 ### Database notes
@@ -506,4 +524,4 @@ From `src/styles.css`, for the few things that are not components:
 
 ## Preview mode
 
-`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: two contacts (Marlow & Pierce LLP, a client, and Dana Whitfield, an attorney there) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. `?simulate=storage-offline` makes `Z:\Cases` (the folder the picker returns, so the one new case folders go in once chosen) unreachable for the sidebar's "Case files" row; the case folders inside it still work. The folder picker always returns `Z:\Cases`, and the file picker one made-up file. `?simulate=folder-picker-cancelled` makes the folder picker return nothing, as if cancelled, and `?simulate=case-folder-save-fails` makes saving where new case folders go fail, so the "Case files" dialog's choose and change paths can be seen in each state. Preview's Documents folder is `C:\Users\Preview\Documents`, so the dialog's "Use the standard folder" makes `PIToolkit Cases` there; `?simulate=no-documents-folder` makes the Documents folder unknown, and `?simulate=folder-create-fails` makes creating any new folder fail.
+`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: three contacts (Marlow & Pierce LLP, a client; Dana Whitfield, an attorney there; and a county records office with categories and a website) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. `?simulate=storage-offline` makes `Z:\Cases` (the folder the picker returns, so the one new case folders go in once chosen) unreachable for the sidebar's "Case files" row; the case folders inside it still work. The folder picker always returns `Z:\Cases`, and the file picker one made-up file. `?simulate=folder-picker-cancelled` makes the folder picker return nothing, as if cancelled, and `?simulate=case-folder-save-fails` makes saving where new case folders go fail, so the "Case files" dialog's choose and change paths can be seen in each state. Preview's Documents folder is `C:\Users\Preview\Documents`, so the dialog's "Use the standard folder" makes `PIToolkit Cases` there; `?simulate=no-documents-folder` makes the Documents folder unknown, and `?simulate=folder-create-fails` makes creating any new folder fail.

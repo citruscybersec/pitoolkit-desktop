@@ -72,17 +72,24 @@ describe('the files and their columns', () => {
     const [open, closed, old] = await records('cases');
     expect(open).toMatchObject({
       'Case ID': String(seeded.openCase), 'Case title': 'Harlow v. Brennan Logistics', Status: 'Open',
-      Type: 'Subpoena service', Client: 'Marlow & Pierce LLP', 'Client reference': 'MP-2026-118',
+      'Case type': 'Civil', 'Services provided': 'Service of process; Surveillance; later_kind',
+      Client: 'Marlow & Pierce LLP', 'Client reference': 'MP-2026-118',
       State: 'California', County: 'Sacramento', Court: 'Superior Court', 'Court case number': '00123-26CV',
       'Due date': '2026-04-15', Closed: '',
     });
-    expect(closed).toMatchObject({ Status: 'Closed', Closed: '2026-02-20 16:30', Client: 'Dana Whitfield, Marlow & Pierce LLP' });
+    expect(closed).toMatchObject({ 'Case type': 'Not set', 'Services provided': 'Background check', Status: 'Closed', Closed: '2026-02-20 16:30', Client: 'Dana Whitfield, Marlow & Pierce LLP' });
     // The older typed-text client and jurisdiction survive.
     expect(old).toMatchObject({
       Client: 'Dana Whitfield, Marlow & Pierce', 'Client (typed in older versions)': 'Dana Whitfield, Marlow & Pierce',
       'Jurisdiction (typed in older versions)': 'Placer County', 'Client contact ID': '',
     });
     expect(open['Created (UTC)']).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+  });
+
+  it('writes a contact’s website and categories, Client apart', async () => {
+    const firm = (await records('contacts')).find((c) => c.Name === 'Marlow & Pierce LLP');
+    expect(firm).toMatchObject({ Website: 'https://www.marlowpierce.example.com', Client: 'Yes', Categories: 'Vendor; Court' });
+    expect((await records('contacts')).find((c) => c.Name === 'Dana Whitfield')).toMatchObject({ Website: '', Categories: '' });
   });
 
   it('keeps a job whose contact was deleted, and a job that was not served', async () => {
@@ -96,6 +103,7 @@ describe('the files and their columns', () => {
     expect(served).toMatchObject({
       Status: 'Served', Served: '2026-03-05 18:20', Method: 'Personal service', Fee: '125.00',
       'Recipient contact name': 'Zoë Müller', 'Invoice number': 'INV-1001', 'Serve by': '2026-03-10',
+      'Court date': '2026-04-02', 'Extra fees': 'Out of county 25.00; Rush 40.00', 'Fee with extra fees': '190.00',
     });
     const attempts = await records('service-attempts');
     expect(attempts.map((a) => a.Outcome)).toEqual(['No answer', 'Served', 'Not at address']);
@@ -180,7 +188,7 @@ describe('formula safety across every source', () => {
     // Make every free-form text column in every table hostile (a column the schema restricts is skipped).
     const tables = ['cases', 'contacts', 'case_contacts', 'tasks', 'case_emails', 'service_jobs', 'service_attempts',
       'surveillance_sessions', 'surveillance_entries', 'evidence', 'evidence_files', 'time_entries', 'expenses',
-      'invoices', 'invoice_lines', 'client_updates', 'calendar_events'];
+      'invoices', 'invoice_lines', 'client_updates', 'calendar_events', 'case_services', 'contact_categories', 'service_job_fees'];
     let changed = 0;
     for (const table of tables) {
       const columns = await db.select<{ name: string; type: string }>(`SELECT name, type FROM pragma_table_info('${table}')`, []);

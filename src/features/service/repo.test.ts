@@ -34,6 +34,7 @@ const jobInput: JobInput = {
   documents: 'Deposition subpoena',
   serviceAddress: '18 Elm St',
   deadline: '2026-12-10',
+  courtDate: null,
   instructions: 'Evenings only',
   feeCents: 7500,
 };
@@ -359,5 +360,46 @@ describe('calendar events', () => {
 
   it('refuses a range that is not made of real dates', async () => {
     await expect(serviceCalendarEvents('2026-12-01', 'soon')).rejects.toThrow(/not real dates/);
+  });
+
+  it('gives each court date of a job not cancelled, on a case not closed, as a court date', async () => {
+    const open = await createJob(caseId, { ...jobInput, deadline: null, courtDate: '2026-12-18' });
+    const servedJob = await createJob(caseId, { ...jobInput, recipientName: 'Lee Park', deadline: null, courtDate: '2026-12-04' });
+    await recordService(servedJob.id, served);
+    const notServed = await createJob(caseId, { ...jobInput, recipientName: 'Ana Ruiz', deadline: null, courtDate: '2026-12-20' });
+    await markNotServed(notServed.id, 'Moved away');
+    const cancelled = await createJob(caseId, { ...jobInput, deadline: null, courtDate: '2026-12-10' });
+    await cancelJob(cancelled.id, '');
+    await createJob(caseId, { ...jobInput, deadline: null, courtDate: '2027-01-05' });
+    const events = await serviceCalendarEvents('2026-12-01', '2026-12-31');
+    expect(events.map((event) => [event.id, event.date, event.kind])).toEqual([
+      [`service-court-${servedJob.id}`, '2026-12-04', 'court_date'],
+      [`service-court-${open.id}`, '2026-12-18', 'court_date'],
+      [`service-court-${notServed.id}`, '2026-12-20', 'court_date'],
+    ]);
+    expect(events[0]).toEqual({
+      id: `service-court-${servedJob.id}`,
+      date: '2026-12-04',
+      title: 'Court date: Lee Park (Harlow v. Brennan)',
+      kind: 'court_date',
+      caseId,
+      link: `/service/${servedJob.id}`,
+    });
+    // Today asks only for what is still to come before its day: a past court date is over, not overdue.
+    expect((await serviceCalendarEvents('2026-11-01', '2026-12-31', { openOnlyBefore: '2026-12-10' })).map((event) => event.date)).toEqual([
+      '2026-12-18',
+      '2026-12-20',
+    ]);
+    // A closed case's court dates leave the calendar with it.
+    await updateCase(caseId, { status: 'closed', closedAt: '2026-11-30T12:00' });
+    expect(await serviceCalendarEvents('2026-12-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('keeps, changes and clears a job’s court date, and refuses one that is not a date', async () => {
+    const job = await createJob(caseId, { ...jobInput, courtDate: '2026-12-18' });
+    expect(job.courtDate).toBe('2026-12-18');
+    expect((await updateJob(job.id, { ...jobInput, courtDate: '2027-01-08' })).courtDate).toBe('2027-01-08');
+    expect((await updateJob(job.id, { ...jobInput, courtDate: null })).courtDate).toBeNull();
+    await expect(updateJob(job.id, { ...jobInput, courtDate: '2026-02-30' })).rejects.toThrow('Enter the court date as a real date, or leave it empty.');
   });
 });

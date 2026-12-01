@@ -55,9 +55,45 @@ export interface JobInput {
   serviceAddress: string;
   /** Serve-by date, `YYYY-MM-DD`, or null. */
   deadline: string | null;
+  /** The date the matter is to be heard in court, `YYYY-MM-DD`, or null. */
+  courtDate: string | null;
   instructions: string;
   /** Whole cents, 0 or more. */
   feeCents: number;
+  /**
+   * The job's extra fees, in order: an `id` for one already saved. Leave out
+   * to keep them as they are.
+   */
+  extraFees?: ExtraFeeInput[];
+}
+
+/** An extra fee on a service job, such as out-of-county work. */
+export interface ExtraFeeInput {
+  id?: number;
+  name: string;
+  /** Whole cents, more than 0. */
+  amountCents: number;
+}
+
+export const MAX_EXTRA_FEE_NAME = 100;
+/** Largest extra fee accepted, in cents ($100,000.00): catches a slipped decimal point. */
+export const MAX_EXTRA_FEE_CENTS = 10_000_000;
+export const MAX_EXTRA_FEES = 20;
+
+/** What is wrong with a job's extra fees, as one sentence, or null. */
+export function extraFeesProblem(fees: readonly ExtraFeeInput[] | undefined): string | null {
+  if (fees === undefined) return null;
+  if (fees.length > MAX_EXTRA_FEES) return `A job can have at most ${MAX_EXTRA_FEES} extra fees.`;
+  for (const [index, fee] of fees.entries()) {
+    const which = fees.length === 1 ? 'the extra fee' : `extra fee ${index + 1}`;
+    if (fee.name.trim() === '') return `Enter a name for ${which}, for example “Out of county”.`;
+    if (fee.name.trim().length > MAX_EXTRA_FEE_NAME) return `The name of ${which} is too long. Keep it under ${MAX_EXTRA_FEE_NAME} characters.`;
+    if (!Number.isSafeInteger(fee.amountCents) || fee.amountCents <= 0) {
+      return `Enter the amount of ${which} in dollars and cents, like 25.00. It must be more than zero.`;
+    }
+    if (fee.amountCents > MAX_EXTRA_FEE_CENTS) return `The amount of ${which} is more than $100,000.00. Check the amount.`;
+  }
+  return null;
 }
 
 export interface AttemptInput {
@@ -143,11 +179,16 @@ export function jobProblems(input: JobInput): Problems<JobInput> {
       input.deadline !== null && !isIsoDate(input.deadline)
         ? 'Enter the serve-by date as a real date, or leave it empty.'
         : undefined,
+    courtDate:
+      input.courtDate !== null && !isIsoDate(input.courtDate)
+        ? 'Enter the court date as a real date, or leave it empty.'
+        : undefined,
     instructions: tooLong(input.instructions, LIMITS.longText, 'instructions'),
     feeCents:
       !Number.isSafeInteger(input.feeCents) || input.feeCents < 0
         ? 'Enter the flat fee in dollars and cents. Enter 0 if there is no fee.'
         : undefined,
+    extraFees: extraFeesProblem(input.extraFees) ?? undefined,
   });
 }
 

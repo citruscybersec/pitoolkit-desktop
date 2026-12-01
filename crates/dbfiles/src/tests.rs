@@ -1194,26 +1194,35 @@ fn a_waiting_restore_names_its_backup() {
 // The schema list the checks rely on.
 
 #[test]
-fn every_table_a_migration_creates_is_still_there_after_all_of_them() {
-    let data = TempFolder::new("schema-tables");
-    let live = data.join(DATABASE_FILE);
-    build_db(&live, &migration_files(), 999, 0);
-    let live2 = live.clone();
-    let tables: Vec<String> = block(async move {
-        let mut conn = connect(&live2).await;
-        let rows = sqlx::query("SELECT lower(name) FROM sqlite_master WHERE type = 'table'").fetch_all(&mut conn).await.unwrap();
-        conn.close().await.unwrap();
-        rows.iter().map(|r| r.get::<String, _>(0)).collect()
-    });
-    for (version, sql) in migration_files() {
-        for table in schema::created_tables(&sql) {
-            assert!(
-                tables.contains(&table),
-                "Migration {version} creates the table \"{table}\", but a database with every migration applied no longer has it, \
-                 so a later migration dropped or renamed it. The start-up check expects every table in that list to exist, so as it \
-                 stands it would call every installed database \"not made by PIToolkit\". Teach `created_tables` / `tables_up_to` in \
-                 crates/dbfiles/src/schema.rs that \"{table}\" is gone after that later migration (see the comment there), then run this test again."
-            );
-        }
+fn every_table_the_check_expects_is_there_at_every_level() {
+    // The start-up check calls a database "not made by PIToolkit" when a
+    // table `tables_up_to` expects is missing. Build a database at every
+    // level, as sqlx does, and compare: a migration that drops or renames a
+    // table (as rebuilding one does) must be followed by `table_changes` in
+    // crates/dbfiles/src/schema.rs.
+    let list = migration_files();
+    let schema = schema_of(&list);
+    for (version, _) in &list {
+        let data = TempFolder::new(&format!("schema-tables-{version}"));
+        let live = data.join(DATABASE_FILE);
+        build_db(&live, &list, *version, 0);
+        let live2 = live.clone();
+        let tables: std::collections::BTreeSet<String> = block(async move {
+            let mut conn = connect(&live2).await;
+            let rows = sqlx::query(
+                "SELECT lower(name) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations'",
+            )
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+            conn.close().await.unwrap();
+            rows.iter().map(|r| r.get::<String, _>(0)).collect()
+        });
+        assert_eq!(
+            schema.tables_up_to(*version),
+            tables,
+            "After migration {version}, the tables the start-up check expects differ from the tables a database really has. \
+             Teach `table_changes` in crates/dbfiles/src/schema.rs what that migration does to tables."
+        );
     }
 }

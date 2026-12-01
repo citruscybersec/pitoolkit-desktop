@@ -2,10 +2,19 @@
 
 .contacts-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 2fr) minmax(160px, 1fr);
+  grid-template-columns: minmax(220px, 2fr) minmax(160px, 1fr) minmax(160px, 1fr);
   gap: 16px;
   align-items: start;
   margin-bottom: 16px;
+}
+
+/* A contact's labels (Client and its categories) beside the name, in one row. */
+.contacts-labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
 }
 
 .contacts-form {
