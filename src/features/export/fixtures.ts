@@ -23,6 +23,8 @@ export async function seedRealisticData(db: Db): Promise<Seeded> {
     `INSERT INTO contacts (kind, name, organisation_id, role, email, phone, is_client) VALUES ('person', $1, $2, 'Attorney', $3, $4, 1)`,
     ['Dana Whitfield', firm, 'dwhitfield@marlowpierce.example', '(916) 555-0178'],
   );
+  await db.execute(`UPDATE contacts SET website = 'https://www.marlowpierce.example.com' WHERE id = $1`, [firm]);
+  await db.execute(`INSERT INTO contact_categories (contact_id, category) VALUES ($1, 'court'), ($1, 'vendor')`, [firm]);
   const witness = await id(`INSERT INTO contacts (kind, name, phone) VALUES ('person', $1, $2)`, ['Zoë Müller', '+1 916 555 0100']);
   const gone = await id(`INSERT INTO contacts (kind, name) VALUES ('person', $1)`, ['Pat Deleted']);
 

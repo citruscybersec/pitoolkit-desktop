@@ -35,6 +35,9 @@ export interface CaseRow {
 export interface ContactRow {
   id: Id; kind: Text; name: Text; organisationId: Id | null; organisationName: Maybe; role: Text;
   email: Text; phone: Text; address: Text; notes: Text; isClient: number; createdAt: Text;
+  website: Text;
+  /** The ids of the contact's categories, as a JSON array. */
+  categoriesJson: Text;
 }
 
 export interface CaseContactRow {
@@ -179,7 +182,8 @@ export async function fetchContacts(scope: Scope): Promise<ContactRow[]> {
   const db = await getDb();
   return db.select<ContactRow>(
     `SELECT k.id, k.kind, k.name, k.organisation_id AS organisationId, o.name AS organisationName, k.role,
-       k.email, k.phone, k.address, k.notes, k.is_client AS isClient, k.created_at AS createdAt
+       k.email, k.phone, k.address, k.notes, k.is_client AS isClient, k.created_at AS createdAt, k.website,
+       (SELECT json_group_array(g.category) FROM contact_categories g WHERE g.contact_id = k.id) AS categoriesJson
      FROM contacts k LEFT JOIN contacts o ON o.id = k.organisation_id${where.sql}
      ORDER BY k.id`,
     where.params,

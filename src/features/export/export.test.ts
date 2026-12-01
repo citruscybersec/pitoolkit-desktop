@@ -86,6 +86,12 @@ describe('the files and their columns', () => {
     expect(open['Created (UTC)']).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
   });
 
+  it('writes a contact’s website and categories, Client apart', async () => {
+    const firm = (await records('contacts')).find((c) => c.Name === 'Marlow & Pierce LLP');
+    expect(firm).toMatchObject({ Website: 'https://www.marlowpierce.example.com', Client: 'Yes', Categories: 'Vendor; Court' });
+    expect((await records('contacts')).find((c) => c.Name === 'Dana Whitfield')).toMatchObject({ Website: '', Categories: '' });
+  });
+
   it('keeps a job whose contact was deleted, and a job that was not served', async () => {
     const jobs = await records('service-jobs');
     const notServed = jobs.find((j) => j.Recipient === 'Pat Deleted');
@@ -181,7 +187,7 @@ describe('formula safety across every source', () => {
     // Make every free-form text column in every table hostile (a column the schema restricts is skipped).
     const tables = ['cases', 'contacts', 'case_contacts', 'tasks', 'case_emails', 'service_jobs', 'service_attempts',
       'surveillance_sessions', 'surveillance_entries', 'evidence', 'evidence_files', 'time_entries', 'expenses',
-      'invoices', 'invoice_lines', 'client_updates', 'calendar_events'];
+      'invoices', 'invoice_lines', 'client_updates', 'calendar_events', 'case_services', 'contact_categories', 'service_job_fees'];
     let changed = 0;
     for (const table of tables) {
       const columns = await db.select<{ name: string; type: string }>(`SELECT name, type FROM pragma_table_info('${table}')`, []);

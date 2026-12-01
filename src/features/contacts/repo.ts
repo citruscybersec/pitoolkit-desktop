@@ -9,8 +9,10 @@ import {
   getContact,
   updateContact,
   type Contact,
+  type ContactCategory,
   type ContactKind,
 } from '../../shared/contacts';
+import { MAX_WEB_ADDRESS, webAddressFor } from '../../lib/web';
 
 export const RELATIONSHIPS = ['client', 'attorney', 'paralegal', 'subject', 'witness', 'opposing_party', 'other'] as const;
 export type Relationship = (typeof RELATIONSHIPS)[number];
@@ -25,7 +27,7 @@ export const RELATIONSHIP_LABELS: Record<Relationship, string> = {
   other: 'Other',
 };
 
-export const LIMITS = { name: 200, role: 100, email: 200, phone: 50, address: 500, notes: 5000, linkNotes: 1000 } as const;
+export const LIMITS = { name: 200, role: 100, email: 200, phone: 50, address: 500, notes: 5000, website: MAX_WEB_ADDRESS, linkNotes: 1000 } as const;
 
 /** What the contact form holds. */
 export interface ContactValues {
@@ -37,7 +39,9 @@ export interface ContactValues {
   phone: string;
   address: string;
   notes: string;
+  website: string;
   isClient: boolean;
+  categories: ContactCategory[];
 }
 
 export type ContactProblems = Partial<Record<keyof ContactValues, string>>;
@@ -49,7 +53,7 @@ export type ContactProblems = Partial<Record<keyof ContactValues, string>>;
  */
 export function contactProblems(values: ContactValues, id: number | null, peopleCount = 0): ContactProblems {
   const problems: ContactProblems = {};
-  const tooLong = (key: 'name' | 'role' | 'email' | 'phone' | 'address' | 'notes', label: string) => {
+  const tooLong = (key: 'name' | 'role' | 'email' | 'phone' | 'address' | 'notes' | 'website', label: string) => {
     if (values[key].trim().length > LIMITS[key] && problems[key] === undefined) {
       problems[key] = `${label} is too long. Keep it under ${LIMITS[key]} characters.`;
     }
@@ -61,6 +65,10 @@ export function contactProblems(values: ContactValues, id: number | null, people
   tooLong('phone', 'The phone number');
   tooLong('address', 'The address');
   tooLong('notes', 'The notes');
+  tooLong('website', 'The website');
+  if (values.website.trim() !== '' && problems.website === undefined && webAddressFor(values.website) === null) {
+    problems.website = 'This does not look like a website address. Type it as it appears in the browser, like www.example.com.';
+  }
   const email = values.email.trim();
   if (email !== '' && problems.email === undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     problems.email = 'This does not look like an email address. Check it for typing mistakes.';

@@ -2,7 +2,18 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
-import { CONTACT_KIND_LABELS, CONTACT_KINDS, deleteContact, getContact, type Contact } from '../../shared/contacts';
+import { openWebAddress, webAddressFor } from '../../lib/web';
+import { ChoiceList } from '../../shared/ChoiceList';
+import {
+  CONTACT_CATEGORIES,
+  CONTACT_CATEGORY_LABELS,
+  CONTACT_KIND_LABELS,
+  CONTACT_KINDS,
+  contactLabels,
+  deleteContact,
+  getContact,
+  type Contact,
+} from '../../shared/contacts';
 import { ContactPicker } from '../../shared/ContactPicker';
 import {
   Button,
@@ -91,6 +102,8 @@ export function ContactScreen({ contactId }: { contactId: string | null }) {
   return <ContactEditor key={state.contact?.id ?? 'new'} contact={state.contact} onSaved={() => void load()} />;
 }
 
+const CATEGORY_OPTIONS = CONTACT_CATEGORIES.map((value) => ({ value, label: CONTACT_CATEGORY_LABELS[value] }));
+
 function toValues(contact: Contact | null): ContactValues {
   return contact
     ? {
@@ -102,9 +115,23 @@ function toValues(contact: Contact | null): ContactValues {
         phone: contact.phone,
         address: contact.address,
         notes: contact.notes,
+        website: contact.website,
         isClient: contact.isClient,
+        categories: contact.categories,
       }
-    : { kind: 'person', name: '', organisationId: null, role: '', email: '', phone: '', address: '', notes: '', isClient: false };
+    : {
+        kind: 'person',
+        name: '',
+        organisationId: null,
+        role: '',
+        email: '',
+        phone: '',
+        address: '',
+        notes: '',
+        website: '',
+        isClient: false,
+        categories: [],
+      };
 }
 
 function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved: () => void }) {
@@ -120,6 +147,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
   const [attempt, setAttempt] = useState(0);
   // Text typed in the Organization box but not chosen from its list.
   const [organisationTyped, setOrganisationTyped] = useState('');
+  const [websiteProblem, setWebsiteProblem] = useState<string | null>(null);
   // Guards against a second submit before the first has re-rendered the form.
   const submitting = useRef(false);
 
@@ -188,12 +216,24 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
   }
 
   const title = contact ? contact.name : 'New contact';
+  // The saved website, not what is being typed: the link opens what is on record.
+  const savedWebsite = contact && webAddressFor(contact.website) !== null ? contact.website : null;
+
+  async function openWebsite() {
+    if (savedWebsite === null) return;
+    setWebsiteProblem(null);
+    try {
+      await openWebAddress(savedWebsite);
+    } catch (error) {
+      setWebsiteProblem(`The website could not be opened. ${errorMessage(error)}`);
+    }
+  }
 
   return (
     <section className={contact ? undefined : 'readable'}>
       <PageHeader
         title={title}
-        meta={contact ? CONTACT_KIND_LABELS[contact.kind] : undefined}
+        meta={contact ? [CONTACT_KIND_LABELS[contact.kind], contactLabels(contact).join(', ')].filter(Boolean).join(' · ') : undefined}
         back={{ to: '/contacts', label: 'Contacts' }}
       />
 
@@ -246,6 +286,33 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         <Field label="Address" error={problems.address ?? null}>
           <TextArea rows={3} value={values.address} onChange={(address) => set('address', address)} />
         </Field>
+        <Field
+          label="Website"
+          error={problems.website ?? null}
+          hint={
+            savedWebsite !== null ? (
+              <button type="button" className="link" onClick={() => void openWebsite()}>
+                Open {savedWebsite} in your browser
+              </button>
+            ) : (
+              'For example, www.example.com.'
+            )
+          }
+        >
+          <TextInput type="url" value={values.website} onChange={(website) => set('website', website)} maxLength={LIMITS.website + 50} />
+        </Field>
+        {websiteProblem !== null && (
+          <p className="problem" role="alert">
+            {websiteProblem}
+          </p>
+        )}
+        <ChoiceList
+          legend="Categories"
+          options={CATEGORY_OPTIONS}
+          value={values.categories}
+          onChange={(categories) => set('categories', categories)}
+          hint="Tick all that apply. The contact list can be filtered by them."
+        />
         <Field label="Notes" error={problems.notes ?? null}>
           <TextArea value={values.notes} onChange={(notes) => set('notes', notes)} />
         </Field>

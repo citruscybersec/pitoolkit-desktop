@@ -2,6 +2,7 @@
 // and how a record becomes a row. The rows are built from `repo.ts` reads.
 
 import { CASE_SERVICE_LABELS, CASE_SERVICES, CASE_TYPE_LABELS } from '../../shared/cases';
+import { CONTACT_CATEGORIES, CONTACT_CATEGORY_LABELS } from '../../shared/contacts';
 import { timeAmountCents } from '../billing/amounts';
 import { date, dateTime, hours, int, money, utcStamp, yesNo, type Cell } from './csv';
 import * as repo from './repo';
@@ -24,8 +25,8 @@ const label = (labels: Record<string, string>, code: string | null | undefined):
 const CASE_STATUS: Record<string, string> = { open: 'Open', on_hold: 'On hold', closed: 'Closed' };
 const CASE_TYPE: Record<string, string> = CASE_TYPE_LABELS;
 
-/** A case's services, by label, in the app's order; an id this version does not know as it is. */
-function servicesCell(json: string): string {
+/** Stored ids, as a JSON array, by label in the app's order, separated by semicolons; an id this version does not know as it is. */
+function labelsCell(json: string, order: readonly string[], labels: Record<string, string>): string {
   let ids: unknown = [];
   try {
     ids = JSON.parse(json);
@@ -33,9 +34,12 @@ function servicesCell(json: string): string {
     ids = [];
   }
   const list = Array.isArray(ids) ? ids.map(String) : [];
-  const known = CASE_SERVICES.filter((service) => list.includes(service)).map((service) => CASE_SERVICE_LABELS[service]);
-  return [...known, ...list.filter((id) => !(CASE_SERVICES as readonly string[]).includes(id))].join('; ');
+  const known = order.filter((id) => list.includes(id)).map((id) => labels[id]);
+  return [...known, ...list.filter((id) => !order.includes(id))].join('; ');
 }
+
+const servicesCell = (json: string) => labelsCell(json, CASE_SERVICES, CASE_SERVICE_LABELS);
+const categoriesCell = (json: string) => labelsCell(json, CONTACT_CATEGORIES, CONTACT_CATEGORY_LABELS);
 const CONTACT_KIND: Record<string, string> = { person: 'Person', organisation: 'Organization' };
 const RELATIONSHIP: Record<string, string> = {
   client: 'Client', attorney: 'Attorney', paralegal: 'Paralegal', subject: 'Subject', witness: 'Witness',
@@ -94,12 +98,13 @@ const contactsKind: ExportKind = {
   description: 'The people and organizations in your contacts. For one case, only those the case refers to.',
   headings: [
     'Contact ID', 'Name', 'Kind', 'Organization', 'Organization ID', 'Role', 'Email', 'Phone', 'Address',
-    'Client', 'Notes', 'Created (UTC)',
+    'Website', 'Client', 'Categories', 'Notes', 'Created (UTC)',
   ],
   async read(scope) {
     return (await repo.fetchContacts(scope)).map((r) => [
       int(r.id), r.name, label(CONTACT_KIND, r.kind), r.organisationName ?? '', int(r.organisationId), r.role,
-      r.email, r.phone, r.address, yesNo(r.isClient), r.notes, utcStamp(r.createdAt),
+      r.email, r.phone, r.address, r.website, yesNo(r.isClient), categoriesCell(r.categoriesJson), r.notes,
+      utcStamp(r.createdAt),
     ]);
   },
 };

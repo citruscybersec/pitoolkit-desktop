@@ -9,6 +9,7 @@ import {
   CONTACT_KINDS,
   createContact,
   getContact,
+  contactLabels,
   listContacts,
   type Contact,
   type ContactKind,
@@ -43,7 +44,8 @@ export interface ContactPickerProps {
 }
 
 function describe(contact: Contact): string {
-  return [contact.organisationName, contact.role, contact.email].filter(Boolean).join(' · ');
+  // The labels first: two contacts of the same name are often a subject and a records office.
+  return [contactLabels(contact).join(', '), contact.organisationName, contact.role, contact.email].filter(Boolean).join(' · ');
 }
 
 export function ContactPicker({
