@@ -81,7 +81,8 @@ function screens(practice: Practice): [string, string][] {
     ['Contacts of one category', '#/contacts?category=records_provider'],
     ['The most-linked contact', `#/contacts/${practice.facts.busyContactId}`],
     ['Service', '#/service'],
-    ['Calendar', '#/calendar?date=2026-11-15'],
+    ['Calendar', '#/calendar?date=2026-11-15&view=month'],
+    ['Calendar by week', '#/calendar?date=2026-11-15&view=week'],
     ['Billing', '#/billing'],
     ['Export', '#/export'],
     ['An invoice of the busiest case', `#/billing/invoices/${invoice}`],
@@ -130,6 +131,32 @@ describe('with more records', () => {
   }, 60_000);
 });
 
+describe('the calendar', () => {
+  it('reads only the days on screen: six weeks at most for a month, seven days for a week', async () => {
+    const practice = await createPracticeDb(60, { busyScale: 0.12 });
+    await openApp();
+    const spans = async (hash: string) => {
+      await go('#/settings/none');
+      practice.take();
+      await go(hash);
+      return practice
+        .take()
+        // Each calendar source reads one range, from and to as its first two values.
+        .filter((statement) => /^\d{4}-\d{2}-\d{2}$/.test(String(statement.params?.[0])) && /^\d{4}-\d{2}-\d{2}$/.test(String(statement.params?.[1])))
+        .map((statement) => {
+          const [from, to] = statement.params as string[];
+          return (Date.parse(`${to}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / 86_400_000 + 1;
+        });
+    };
+    const month = await spans('#/calendar?date=2026-11-15&view=month');
+    const week = await spans('#/calendar?date=2026-11-15&view=week');
+    expect(month.length).toBeGreaterThan(0);
+    expect(week.length).toBe(month.length);
+    expect(Math.max(...month)).toBeLessThanOrEqual(42);
+    expect(week.every((days) => days === 7)).toBe(true);
+  }, 60_000);
+});
+
 // ---------------------------------------------------------------------------
 // Query plans
 
@@ -168,6 +195,8 @@ const PLAN_RULES: [string, PlanRule][] = [
   ['WITH items (case_id, time_cents', { scans: ['service_jobs'], sort: 'grouping and title order' }],
   // Today and the calendar: dates in a range, by the date indexes.
   ['FROM calendar_events WHERE event_date >= $1', { sort: 'time of day within a date' }],
+  // The selected day's places, for its rundown: calendar_events_date.
+  ["FROM calendar_events WHERE event_date = $1 AND location <> ''", {}],
   ["FROM cases\n     WHERE status <> 'closed' AND due_date IS NOT NULL", {}],
   ['FROM tasks t LEFT JOIN cases c ON c.id = t.case_id', {}],
   // Court dates in a range: service_jobs_court_date. (Before the rule below, which would match it too.)

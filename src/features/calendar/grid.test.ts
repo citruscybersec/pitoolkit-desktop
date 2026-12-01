@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CalendarEvent } from '../../shared/feature';
-import { addDays, daysInMonth, fitInDay, gridRange, groupByDate, monthGrid, parseIso, shiftIsoByMonths, shiftMonth, uniqueById, weekday } from './grid';
+import { addDays, daysInMonth, fitInDay, gridRange, groupByDate, monthGrid, parseIso, shiftIsoByMonths, shiftMonth, uniqueById, weekDates, weekday, weekRange } from './grid';
 
 const ev = (id: string, date: string, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({ id, date, title: id, kind: 'event', ...extra });
 
@@ -103,12 +103,22 @@ describe('grouping events for the grid', () => {
     expect(groupByDate([ev('bad', 'soon'), ev('ok', '2026-11-02')]).size).toBe(1);
   });
 
-  it('shows what fits in a day and counts the rest', () => {
+  it('shows what fits in a day, with the "+N more" line taking the last place', () => {
     const list = [ev('a', 'x'), ev('b', 'x'), ev('c', 'x'), ev('d', 'x')];
-    expect(fitInDay(list, 2)).toMatchObject({ more: 2 });
-    expect(fitInDay(list, 2).shown.map((e) => e.id)).toEqual(['a', 'b']);
-    expect(fitInDay(list.slice(0, 2), 2).more).toBe(0);
-    expect(fitInDay([], 2)).toEqual({ shown: [], more: 0 });
+    expect(fitInDay(list, 3)).toMatchObject({ more: 2 });
+    expect(fitInDay(list, 3).shown.map((e) => e.id)).toEqual(['a', 'b']);
+    // Exactly as many as fit: all of them, and no "more" line.
+    expect(fitInDay(list.slice(0, 3), 3)).toMatchObject({ more: 0 });
+    expect(fitInDay(list.slice(0, 3), 3).shown).toHaveLength(3);
+    expect(fitInDay(list, 1)).toMatchObject({ shown: [], more: 4 });
+    expect(fitInDay([], 3)).toEqual({ shown: [], more: 0 });
+  });
+
+  it('finds the week of a day, Sunday to Saturday, across month and year ends', () => {
+    expect(weekDates('2026-11-18')).toEqual(['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21']);
+    expect(weekRange('2026-11-15')).toEqual({ from: '2026-11-15', to: '2026-11-21' });
+    expect(weekRange('2026-11-21')).toEqual({ from: '2026-11-15', to: '2026-11-21' });
+    expect(weekRange('2027-01-01')).toEqual({ from: '2026-12-27', to: '2027-01-02' });
   });
 
   it('keeps one copy of a repeated id', () => {
