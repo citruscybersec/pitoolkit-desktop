@@ -36,7 +36,7 @@ One investigator, on purpose. Sharing cases between several investigators is not
 1. **Case files, protected and off-site.** Encryption for the files in your case folders, and optional storage for them.
 2. **An iPhone app.** The whole of PIToolkit on a phone, built on the two steps above.
 
-Later, in no fixed order: starting a case from an email in the new Outlook, court dates in your phone's calendar, invoices into bookkeeping software, templates shared between investigators in the same state, hardware security keys, and perhaps a Mac version.
+Later, in no fixed order: starting a case from an email in the new Outlook, court dates in your phone's calendar, invoices into bookkeeping software, templates shared between investigators in the same state, hardware security keys, a search box for choosing a case in Export once there are thousands of them, and perhaps a Mac version.
 
 ## How it pays for itself
 

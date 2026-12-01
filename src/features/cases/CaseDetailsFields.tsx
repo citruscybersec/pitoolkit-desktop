@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
 
-import { CASE_TYPE_LABELS, CASE_TYPES, type CaseType } from '../../shared/cases';
+import { CaseServicesField, CaseTypeField } from '../../shared/CaseKindFields';
+import type { CaseService, CaseType } from '../../shared/cases';
 import { ContactPicker } from '../../shared/ContactPicker';
-import { DateInput, Field, FieldRow, Select, TextArea, TextInput } from '../../ui';
+import { DateInput, Field, FieldRow, TextArea, TextInput } from '../../ui';
 
 /** The details of a case that the PI can type, as the forms hold them. */
 export interface CaseDetailsValues {
   caseType: CaseType;
+  services: CaseService[];
   clientContactId: number | null;
   clientReference: string;
   jurisState: string;
@@ -18,7 +20,8 @@ export interface CaseDetailsValues {
 }
 
 export const emptyCaseDetails: CaseDetailsValues = {
-  caseType: 'general',
+  caseType: 'not_set',
+  services: [],
   clientContactId: null,
   clientReference: '',
   jurisState: '',
@@ -27,8 +30,6 @@ export const emptyCaseDetails: CaseDetailsValues = {
   courtCaseNumber: '',
   dueDate: '',
 };
-
-const CASE_TYPE_OPTIONS = CASE_TYPES.map((value) => ({ value, label: CASE_TYPE_LABELS[value] }));
 
 interface Props {
   values: CaseDetailsValues;
@@ -49,11 +50,10 @@ export function CaseDetailsFields({ values, onChange, disabled, legacyClient = '
   return (
     <>
       <FieldRow>
-        <Field label="Case type">
-          <Select value={values.caseType} onChange={(value) => set('caseType', value as CaseType)} options={CASE_TYPE_OPTIONS} disabled={disabled} />
-        </Field>
+        <CaseTypeField value={values.caseType} onChange={(value) => set('caseType', value)} disabled={disabled} />
         {children}
       </FieldRow>
+      <CaseServicesField value={values.services} onChange={(value) => set('services', value)} disabled={disabled} />
 
       <ContactPicker
         label="Client"

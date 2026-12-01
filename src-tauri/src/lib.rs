@@ -14,6 +14,7 @@
 
 mod records;
 mod report;
+mod web;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -104,6 +105,18 @@ fn migrations() -> Vec<Migration> {
             version: 10,
             description: "invoice issue",
             sql: include_str!("../../migrations/0010_invoice_issue.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 11,
+            description: "indexes",
+            sql: include_str!("../../migrations/0011_indexes.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 12,
+            description: "pi fields",
+            sql: include_str!("../../migrations/0012_pi_fields.sql"),
             kind: MigrationKind::Up,
         },
     ]
@@ -640,6 +653,33 @@ fn launch_address(address: &str) -> std::io::Result<()> {
     return std::process::Command::new("xdg-open").arg(address).spawn().map(|_| ());
 }
 
+// ---------------------------------------------------------------------------
+// Web addresses.
+
+/// Opens a web address, such as a contact's website, in the PI's browser.
+/// Only a plain http or https address is accepted (`web.rs`); anything else
+/// is refused, so the screens cannot open a file or a program this way.
+/// Windows gets the address with its commas encoded, in quotation marks,
+/// as `explorer`'s one argument (`web::windows_argument`).
+#[tauri::command(async)]
+fn open_web_address(address: String) -> Result<(), String> {
+    let Some(argument) = web::windows_argument(&address) else {
+        return Err("This is not a web address, so it was not opened.".into());
+    };
+    #[cfg(target_os = "windows")]
+    let opened = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer").raw_arg(&argument).spawn().map(|_| ())
+    };
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("open").arg(argument.trim_matches('"')).spawn().map(|_| ());
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opened = std::process::Command::new("xdg-open").arg(argument.trim_matches('"')).spawn().map(|_| ());
+    opened.map_err(|e| format!("Your browser could not be opened ({:?}).", e.kind()))?;
+    log::info!("Web address handed to the browser.");
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -700,6 +740,7 @@ pub fn run() {
             copy_files_into_case,
             list_case_files,
             open_folder,
+            open_web_address,
             read_file,
             open_file,
             startup_report,

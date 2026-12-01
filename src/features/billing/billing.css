@@ -222,3 +222,11 @@
 .main .card.billing-summary {
   max-width: none;
 }
+
+/* Under a service job's total on the Billing tab: its flat fee and extra fees. */
+.billing-extra-fees {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  white-space: normal;
+}

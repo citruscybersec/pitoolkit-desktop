@@ -7,6 +7,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { INVESTIGATOR_NAME, LICENSE_NUMBER, getSetting } from '../../lib/settings';
+import { arrivalKey, useArrivalNotice } from '../../shared/arrivalNotice';
 import { getCase, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { ProofOfServiceDocument } from '../documents';
@@ -68,6 +69,8 @@ export function JobScreen({ jobId }: { jobId: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Left by the form that added this job, when part of it was not saved.
+  const [arrivalWarning, dismissArrivalWarning] = useArrivalNotice(id === null ? null : arrivalKey.job(id));
 
   const [editingJob, setEditingJob] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -258,6 +261,7 @@ export function JobScreen({ jobId }: { jobId: string }) {
         <span className="muted">Not set</span>
       ),
     ],
+    ['Court date', job.courtDate ? formatDate(job.courtDate) : <span className="muted">Not set</span>],
     ...(billing
       ? ([
           [
@@ -267,6 +271,34 @@ export function JobScreen({ jobId }: { jobId: string }) {
               {job.invoiceId !== null && (
                 <Badge tone="success">{job.invoiceNumber ? `On invoice ${job.invoiceNumber}` : 'On an invoice'}</Badge>
               )}
+            </span>,
+          ],
+          [
+            'Extra fees',
+            job.extraFees.length === 0 ? (
+              <span key="x" className="muted">None</span>
+            ) : (
+              <span key="x">
+                {job.extraFees.map((fee) => (
+                  <span key={fee.id} className="service-extra-fee">
+                    {fee.name}: {formatMoney(fee.amountCents)}
+                  </span>
+                ))}
+                <span className="service-extra-fee service-extra-total">
+                  Fee and extra fees: {formatMoney(job.feeCents + job.extraFees.reduce((sum, fee) => sum + fee.amountCents, 0))}
+                </span>
+              </span>
+            ),
+          ],
+          [
+            'Costs',
+            <span key="c">
+              <Link to={`/cases/${job.caseId}/billing?cost-for=${encodeURIComponent(job.recipientName)}`} className="link">
+                Record a cost for this case
+              </Link>
+              <span className="service-extra-fee muted">
+                Such as ordering documents or paying for records. It is saved as an expense on the case.
+              </span>
             </span>,
           ],
         ] as [string, ReactNode][])
@@ -308,6 +340,11 @@ export function JobScreen({ jobId }: { jobId: string }) {
         }
       />
 
+      {arrivalWarning !== null && (
+        <Callout tone="warning" action={<Button variant="ghost" onClick={dismissArrivalWarning}>Dismiss</Button>}>
+          <p>{arrivalWarning}</p>
+        </Callout>
+      )}
       {notice !== null && (
         <Callout tone="info" action={<Button variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>}>
           <p>{notice}</p>

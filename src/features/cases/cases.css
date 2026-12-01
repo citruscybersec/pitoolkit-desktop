@@ -94,6 +94,13 @@
   flex: 1 1 280px;
 }
 
+/* The services under a case's type in the list. */
+.cases-services {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
 /* A file's name on the Files tab opens it; a folder's goes into it. */
 .cases-file-open {
   font: inherit;

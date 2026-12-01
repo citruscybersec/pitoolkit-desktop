@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { errorMessage } from '../../lib/errors';
-import { listCases } from '../../shared/cases';
+import { listCaseChoices } from '../../shared/cases';
 import { Button, Callout, DateInput, Dialog, Field, FieldRow, Select, TextArea, TextInput } from '../../ui';
 import {
   eventProblems,
@@ -50,7 +50,7 @@ export function EventDialog({
 
   useEffect(() => {
     let cancelled = false;
-    listCases()
+    listCaseChoices()
       .then((all) => {
         if (!cancelled) setCases(all.filter((c) => c.status !== 'closed').map((c) => ({ value: String(c.id), label: c.title })));
       })

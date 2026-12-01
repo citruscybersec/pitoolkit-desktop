@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 
 import { navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
+import { arrivalKey, leaveArrivalNotice, type Created } from '../../shared/arrivalNotice';
 import { createCase, type CaseRecord } from '../../shared/cases';
 import {
   CaseFolderChooser,
@@ -40,7 +41,7 @@ export function NewCaseForm() {
     setSaving(true);
     try {
       const { folderPath, created: folderCreated } = await resolveCaseFolder(folder, cleanTitle);
-      let created: CaseRecord;
+      let created: Created<CaseRecord>;
       try {
         created = await createCase({ title: cleanTitle, ...details, summary, folderPath }, 'new_case');
       } catch (caught) {
@@ -51,6 +52,7 @@ export function NewCaseForm() {
             : `The case could not be saved: ${detail}`,
         );
       }
+      if (created.warning !== undefined) leaveArrivalNotice(arrivalKey.case(created.id), created.warning);
       // Straight to the drop area: dragging in the request is the next step.
       navigate(`/cases/${created.id}/files`, { replace: true });
     } catch (caught) {

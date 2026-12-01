@@ -57,12 +57,15 @@ type Confirming = 'send' | 'void' | 'delete' | 'release' | null;
 /** One line of the invoice, whatever it came from. */
 interface ItemRow {
   key: string;
-  kind: ItemKind | 'line';
+  /** `extra`: an extra fee of the service job just above; it comes off the invoice with its job. */
+  kind: ItemKind | 'line' | 'extra';
   id: number;
   date: string;
   description: string;
   detail: ReactNode;
   amountCents: number;
+  /** Shown instead of the amount: a job charged only by its extra fees. */
+  amountText?: string;
 }
 
 export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
@@ -214,20 +217,33 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
       detail: 'Expense',
       amountCents: expense.amountCents,
     })),
-    ...detail.serviceFees.map((fee) => ({
-      key: `service-${fee.id}`,
-      kind: 'service' as const,
-      id: fee.id,
-      date: '',
-      description: `Service on ${fee.recipientName}`,
-      detail:
-        fee.status === 'cancelled' ? (
-          <span className="problem">Cancelled: remove this fee before sending</span>
-        ) : (
-          `Service fee · ${SERVICE_STATUS_LABELS[fee.status] ?? fee.status}`
-        ),
-      amountCents: fee.feeCents,
-    })),
+    ...detail.serviceFees.flatMap((fee): ItemRow[] => [
+      {
+        key: `service-${fee.id}`,
+        kind: 'service' as const,
+        id: fee.id,
+        date: '',
+        description: `Service on ${fee.recipientName}`,
+        detail:
+          fee.status === 'cancelled' ? (
+            <span className="problem">Cancelled: remove this fee before sending</span>
+          ) : (
+            `Service fee · ${SERVICE_STATUS_LABELS[fee.status] ?? fee.status}`
+          ),
+        amountCents: fee.feeCents,
+        // Kept, so the job can be taken off the invoice here, but with no "$0.00" when only its extra fees are charged.
+        ...(fee.feeCents === 0 && fee.extraFees.length > 0 ? { amountText: 'No flat fee' } : {}),
+      },
+      ...fee.extraFees.map((extra) => ({
+        key: `extra-${extra.id}`,
+        kind: 'extra' as const,
+        id: extra.id,
+        date: '',
+        description: extra.name,
+        detail: `Extra fee · service on ${fee.recipientName}`,
+        amountCents: extra.amountCents,
+      })),
+    ]),
     ...detail.lines.map((line) => ({
       key: `line-${line.id}`,
       kind: 'line' as const,
@@ -240,10 +256,12 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
   ];
 
   async function remove(row: ItemRow) {
+    const kind = row.kind;
+    if (kind === 'extra') return;
     setRemoving(row.key);
     await act(
-      () => (row.kind === 'line' ? removeInvoiceLine(invoice.id, row.id) : removeItemFromDraft(invoice.id, row.kind, row.id)),
-      row.kind === 'line' ? null : `“${row.description}” was taken off the invoice. It is “Not invoiced yet” again and can go on another invoice.`,
+      () => (kind === 'line' ? removeInvoiceLine(invoice.id, row.id) : removeItemFromDraft(invoice.id, kind, row.id)),
+      kind === 'line' ? null : `“${row.description}” was taken off the invoice. It is “Not invoiced yet” again and can go on another invoice.`,
     );
     setRemoving(null);
   }
@@ -403,14 +421,17 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
                 { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (row) => row.date },
                 { key: 'what', header: 'Description', className: 'billing-wrap', render: (row) => row.description },
                 { key: 'detail', header: 'Detail', render: (row) => row.detail },
-                { key: 'amount', header: 'Amount', numeric: true, render: (row) => formatMoney(row.amountCents) },
+                { key: 'amount', header: 'Amount', numeric: true, render: (row) => row.amountText ?? formatMoney(row.amountCents) },
                 ...(draft
                   ? [
                       {
                         key: 'remove',
                         className: 'col-fit',
                         header: <span className="visually-hidden">Actions</span>,
-                        render: (row: ItemRow) => (
+                        render: (row: ItemRow) =>
+                          row.kind === 'extra' ? (
+                            <span className="muted">With its job</span>
+                          ) : (
                           <button
                             type="button"
                             className="link"
@@ -420,7 +441,7 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
                           >
                             {removing === row.key ? 'Removing…' : 'Remove'}
                           </button>
-                        ),
+                          ),
                       },
                     ]
                   : []),

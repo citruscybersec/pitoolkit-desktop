@@ -6,15 +6,15 @@ import { Link, navigate, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMoney, todayIso } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
-import { Badge, Button, Callout, Card, EmptyState, Field, PageHeader, Select, Table } from '../../ui';
+import { Badge, Button, Callout, Card, EmptyState, Field, PageHeader, Select, ShowMore, Table, useShowMore } from '../../ui';
 import { InvoiceStatusBadge, Stat, invoicePath } from './parts';
 import {
   INVOICE_STATUSES,
   INVOICE_STATUS_LABELS,
   getOutstandingTotal,
-  listInvoices,
+  listInvoicePage,
   listUnbilledByCase,
-  type Invoice,
+  type InvoiceListRow,
   type InvoiceStatus,
   type OutstandingTotal,
   type UnbilledCase,
@@ -37,7 +37,9 @@ const EMPTY_TEXT: Record<Filter, string> = {
 
 interface Data {
   unbilled: UnbilledCase[];
-  invoices: Invoice[];
+  invoices: InvoiceListRow[];
+  /** How many invoices there are with this filter, shown or not. */
+  invoiceTotal: number;
   outstanding: OutstandingTotal;
 }
 
@@ -49,20 +51,26 @@ export function BillingOverview() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // With Service off, the service fees column shows only while there are fees in it.
   const service = useSectionOn('service');
+  // Long lists show 100 rows, then 100 more at a time.
+  const invoicesShown = useShowMore(filter);
+  const unbilledShown = useShowMore();
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [unbilled, invoices, outstanding] = await Promise.all([
         listUnbilledByCase(),
-        listInvoices({ status: filter }),
+        listInvoicePage(filter, invoicesShown.limit),
         getOutstandingTotal(),
       ]);
-      setData({ unbilled, invoices, outstanding });
+      setData({ unbilled, invoices: invoices.rows, invoiceTotal: invoices.total, outstanding });
       setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error));
+    } finally {
+      setLoadingMore(false);
     }
-  }, [filter]);
+  }, [filter, invoicesShown.limit]);
 
   useEffect(() => {
     void load();
@@ -111,7 +119,7 @@ export function BillingOverview() {
             ) : (
               <Table
                 caption="Work not invoiced yet, by case"
-                rows={data.unbilled}
+                rows={data.unbilled.slice(0, unbilledShown.limit)}
                 rowKey={(row) => row.caseId}
                 columns={[
                   {
@@ -133,6 +141,12 @@ export function BillingOverview() {
                 ]}
               />
             )}
+            <ShowMore
+              shown={Math.min(unbilledShown.limit, data.unbilled.length)}
+              total={data.unbilled.length}
+              noun="cases"
+              onMore={unbilledShown.more}
+            />
           </div>
 
           <div className="section-header">
@@ -193,6 +207,18 @@ export function BillingOverview() {
                   { key: 'status', className: 'col-fit', header: 'Status', render: (invoice) => <InvoiceStatusBadge status={invoice.status} /> },
                   { key: 'total', header: 'Total', numeric: true, render: (invoice) => formatMoney(invoice.totalCents) },
                 ]}
+              />
+            )}
+            {data.invoices.length > 0 && (
+              <ShowMore
+                shown={data.invoices.length}
+                total={data.invoiceTotal}
+                noun="invoices"
+                busy={loadingMore}
+                onMore={() => {
+                  setLoadingMore(true);
+                  invoicesShown.more();
+                }}
               />
             )}
           </div>

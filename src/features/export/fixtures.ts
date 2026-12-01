@@ -23,21 +23,25 @@ export async function seedRealisticData(db: Db): Promise<Seeded> {
     `INSERT INTO contacts (kind, name, organisation_id, role, email, phone, is_client) VALUES ('person', $1, $2, 'Attorney', $3, $4, 1)`,
     ['Dana Whitfield', firm, 'dwhitfield@marlowpierce.example', '(916) 555-0178'],
   );
+  await db.execute(`UPDATE contacts SET website = 'https://www.marlowpierce.example.com' WHERE id = $1`, [firm]);
+  await db.execute(`INSERT INTO contact_categories (contact_id, category) VALUES ($1, 'court'), ($1, 'vendor')`, [firm]);
   const witness = await id(`INSERT INTO contacts (kind, name, phone) VALUES ('person', $1, $2)`, ['Zoë Müller', '+1 916 555 0100']);
   const gone = await id(`INSERT INTO contacts (kind, name) VALUES ('person', $1)`, ['Pat Deleted']);
 
   const openCase = await id(
     `INSERT INTO cases (title, folder_path, case_type, client_contact_id, client_reference, juris_state, juris_county,
        juris_court, court_case_number, due_date, summary)
-     VALUES ('Harlow v. Brennan Logistics', 'Z:\\Cases\\Harlow', 'subpoena_service', $1, 'MP-2026-118', 'California',
+     VALUES ('Harlow v. Brennan Logistics', 'Z:\\Cases\\Harlow', 'civil', $1, 'MP-2026-118', 'California',
        'Sacramento', 'Superior Court', '00123-26CV', '2026-04-15', 'Serve a deposition subpoena, then watch the yard.')`,
     [firm],
   );
   const closedCase = await id(
     `INSERT INTO cases (title, folder_path, case_type, status, closed_at, client_contact_id)
-     VALUES ('Reyes asset search', 'Z:\\Cases\\Reyes', 'background', 'closed', '2026-02-20T16:30', $1)`,
+     VALUES ('Reyes asset search', 'Z:\\Cases\\Reyes', 'not_set', 'closed', '2026-02-20T16:30', $1)`,
     [dana],
   );
+  await id(`INSERT INTO case_services (case_id, service) VALUES ($1, 'surveillance'), ($1, 'service_of_process'), ($1, 'later_kind')`, [openCase]);
+  await id(`INSERT INTO case_services (case_id, service) VALUES ($1, 'background_check')`, [closedCase]);
   const oldCase = await id(
     `INSERT INTO cases (title, client, jurisdiction, folder_path) VALUES ('Okafor background check', 'Dana Whitfield, Marlow & Pierce', 'Placer County', 'Z:\\Cases\\Okafor')`,
     [],
@@ -61,6 +65,11 @@ export async function seedRealisticData(db: Db): Promise<Seeded> {
      VALUES ($1, 'Zoë Müller', $2, 'Deposition subpoena', '14 Elm St', '2026-03-10', 'served', '2026-03-05T18:20',
        'Zoë Müller', 'Self', 'personal', '14 Elm St', 'Female, about 40, red coat', 'Accepted at the door.', 12500)`,
     [openCase, witness],
+  );
+  await db.execute(`UPDATE service_jobs SET court_date = '2026-04-02' WHERE id = $1`, [servedJob]);
+  await db.execute(
+    `INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order) VALUES ($1, 'Out of county', 2500, 1), ($1, 'Rush', 4000, 2)`,
+    [servedJob],
   );
   const notServed = await id(
     `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address, deadline, status, outcome_notes, fee_cents)

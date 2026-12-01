@@ -18,14 +18,14 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { setDbForTests, type Db } from '../lib/db';
 import { seedDemoData } from '../lib/demo';
 import { createMemoryDb, migrations } from '../lib/memoryDb';
-import { BUSINESS_EMAIL, BUSINESS_NAME, DEFAULT_HOURLY_RATE_CENTS, INVESTIGATOR_NAME, setSetting } from '../lib/settings';
+import { BUSINESS_EMAIL, BUSINESS_NAME, DEFAULT_HOURLY_RATE_CENTS, INVESTIGATOR_NAME, SERVICE_EXTRA_FEES, setSetting } from '../lib/settings';
 import { desktopMigrations, sqlxChecksum } from './desktopMigrations';
 
 let engine: Promise<SqlJsStatic> | null = null;
 const sqlJs = () => (engine ??= initSqlJs());
 
 /** The table sqlx keeps its record of applied migrations in, exactly as sqlx 0.8 creates it. */
-const SQLX_MIGRATIONS_TABLE = `
+export const SQLX_MIGRATIONS_TABLE = `
 CREATE TABLE IF NOT EXISTS _sqlx_migrations (
     version BIGINT PRIMARY KEY,
     description TEXT NOT NULL,
@@ -163,7 +163,7 @@ export async function describeRecords(db: Db, appVersion: string): Promise<Recor
 /**
  * Rows for every table the demo data leaves empty, written with plain SQL
  * the way the app's screens would leave them. Ids follow on from the demo
- * data: contacts 1 (a firm) and 2 (its attorney), cases 1 and 2.
+ * data: contacts 1 (a firm), 2 (its attorney) and 3 (a records office), cases 1 and 2.
  */
 async function seedEveryOtherTable(db: Db): Promise<void> {
   const run = (sql: string, params: unknown[] = []) => db.execute(sql, params);
@@ -173,7 +173,7 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
   await setSetting(BUSINESS_EMAIL, 'robin@fernhill.example.com');
   await setSetting(DEFAULT_HOURLY_RATE_CENTS, '9000');
 
-  // Contacts 3 and 4.
+  // Contacts 4 and 5 (the demo data has 1 to 3).
   await run(
     "INSERT INTO contacts (kind, name, address, notes) VALUES ('person', $1, $2, $3)",
     ['Marcus Delaney', '48 Orchard Lane, Elk Grove, CA 95624', 'Former warehouse manager.'],
@@ -182,16 +182,19 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
     "INSERT INTO contacts (kind, name, email, phone) VALUES ('person', $1, $2, $3)",
     ['Priya Natarajan', 'priya.natarajan@example.com', '(916) 555-0193'],
   );
-  await run("INSERT INTO case_contacts (case_id, contact_id, relationship) VALUES (1, 3, 'subject')");
-  await run("INSERT INTO case_contacts (case_id, contact_id, relationship, notes) VALUES (1, 4, 'witness', $1)", ['Saw the delivery.']);
+  await run("INSERT INTO case_contacts (case_id, contact_id, relationship) VALUES (1, 4, 'subject')");
+  await run("INSERT INTO case_contacts (case_id, contact_id, relationship, notes) VALUES (1, 5, 'witness', $1)", ['Saw the delivery.']);
 
   // Case 3: closed, with a due date and a closing time.
   await run(
     `INSERT INTO cases (title, folder_path, case_type, status, client_contact_id, client_reference, juris_state,
        juris_county, due_date, summary, closed_at)
-     VALUES ($1, $2, 'surveillance', 'closed', 1, $3, 'California', 'Sacramento', '2026-02-13', $4, '2026-02-20T16:45')`,
+     VALUES ($1, $2, 'insurance_defense', 'closed', 1, $3, 'California', 'Sacramento', '2026-02-13', $4, '2026-02-20T16:45')`,
     ['Lindqvist injury claim', 'C:\\Cases\\Lindqvist injury claim', 'MP-2026-044', 'Two days of activity checks on the claimant.'],
   );
+  await run("INSERT INTO case_services (case_id, service) VALUES (3, 'surveillance')");
+  await run("INSERT INTO contact_categories (contact_id, category) VALUES (4, 'subject')");
+  await run("UPDATE contacts SET website = 'https://www.marlowpierce.example.com' WHERE id = 1");
 
   await run("INSERT INTO tasks (case_id, title, due_date) VALUES (1, $1, '2026-03-12')", ['Confirm the service address']);
   await run(
@@ -247,13 +250,16 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
   await run(
     `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address, deadline, status,
        served_at, served_to, served_method, served_address, served_description, fee_cents)
-     VALUES (1, 'Marcus Delaney', 3, $1, $2, '2026-03-14', 'served', '2026-03-06T18:20', 'Marcus Delaney', 'personal', $2, $3, 7500)`,
+     VALUES (1, 'Marcus Delaney', 4, $1, $2, '2026-03-14', 'served', '2026-03-06T18:20', 'Marcus Delaney', 'personal', $2, $3, 7500)`,
     ['Deposition subpoena', '48 Orchard Lane, Elk Grove, CA 95624', 'Man, about 50, grey beard'],
   );
   await run(
     "INSERT INTO service_jobs (case_id, recipient_name, documents, service_address, deadline) VALUES (1, $1, $2, $3, '2026-03-20')",
     ['Records custodian, Brennan Logistics', 'Subpoena for records', '900 Industrial Way, Sacramento, CA 95815'],
   );
+  await run("UPDATE service_jobs SET court_date = '2026-04-02' WHERE id = 2");
+  await run("INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order) VALUES (2, 'Out of county', 2500, 1)");
+  await setSetting(SERVICE_EXTRA_FEES, JSON.stringify([{ name: 'Out of county', amountCents: 2500 }]));
   for (const [at, outcome] of [
     ['2026-03-04T08:10', 'no_answer'],
     ['2026-03-05T19:45', 'not_at_address'],
@@ -320,4 +326,5 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
     'Insurance renewal',
     'Call the broker.',
   ]);
+  await run("INSERT INTO calendar_events (title, kind, event_date) VALUES ($1, 'license_renewal', '2027-03-31')", ['PI license renewal']);
 }

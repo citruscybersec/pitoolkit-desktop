@@ -42,7 +42,8 @@ export interface FeatureModule {
   routes?: { path: string; render: (params: Record<string, string>) => ReactNode }[];
   caseTabs?: { id: string; label: string; order: number; render: (props: { record: CaseRecord }) => ReactNode }[];
   caseListActions?: { label: string; path: string; order: number }[];
-  calendarEvents?: (from: string, to: string) => Promise<CalendarEvent[]>; // inclusive YYYY-MM-DD
+  // inclusive YYYY-MM-DD; with options.openOnlyBefore a source may leave out dates before that day that are done or cannot be overdue
+  calendarEvents?: (from: string, to: string, options?: { openOnlyBefore?: string }) => Promise<CalendarEvent[]>;
   // folderPath is the case folder; file.name is from the case folder and may start with subfolders (`Court documents\Complaint.pdf`)
   onCaseFileSaved?: (ctx: { caseId: number; folderPath: string; file: SavedFile; bytes: Uint8Array }) => Promise<void>;
   onAppStart?: () => Promise<void>;
@@ -53,7 +54,7 @@ export interface CalendarEvent {
   date: string;          // YYYY-MM-DD
   time?: string;         // HH:MM
   title: string;
-  kind: 'task' | 'deadline' | 'court_date' | 'event' | 'reminder' | 'update_due';
+  kind: 'task' | 'deadline' | 'court_date' | 'event' | 'reminder' | 'update_due' | 'meeting' | 'training' | 'license_renewal';
   caseId?: number;
   link?: string;         // route to open
   done?: boolean;

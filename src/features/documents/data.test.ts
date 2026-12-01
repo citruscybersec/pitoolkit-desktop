@@ -168,6 +168,7 @@ describe('prepareProofOfService', () => {
       documents: 'Deposition subpoena for personal appearance\nNotice of deposition',
       recipient_name: 'Martin Okafor',
       service_address: '88 Elm Court, Elk Grove, CA 95624',
+      court_date: 'December 18, 2026',
       served: true,
       status: 'Served',
       served_date: 'November 22, 2026',
@@ -210,6 +211,7 @@ describe('prepareProofOfService', () => {
     expect(prepared.fileName).toBe('Record of service attempts - Dana Ruiz.docx');
     expect(prepared.data).toMatchObject({
       document_title: 'Record of service attempts',
+      court_date: '',
       served: false,
       status: 'Not served',
       served_date: '',
@@ -261,7 +263,8 @@ describe('prepareInvestigationReport', () => {
       case_title: 'Harlow v. Brennan Logistics',
       client_name: 'Marlow & Pierce LLP',
       client_reference: 'MP-2026-118',
-      case_type: 'Surveillance',
+      case_type: 'Insurance defense',
+      services: 'Surveillance, Background check',
       case_status: 'Open',
       court: 'Superior Court of California',
       prepared_by: 'Jane Q. Smith, License no. PI 28841',

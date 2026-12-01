@@ -17,7 +17,8 @@
     "set-version": "node scripts/set-version.mjs",
     "templates": "node templates/build-templates.mjs",
     "fixture:records": "node scripts/make-records-fixture.mjs",
-    "fixture:encrypted-records": "node scripts/make-encrypted-records-fixture.mjs"
+    "fixture:encrypted-records": "node scripts/make-encrypted-records-fixture.mjs",
+    "records:large": "node scripts/make-large-records.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

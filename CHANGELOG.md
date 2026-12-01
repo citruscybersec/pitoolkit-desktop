@@ -9,16 +9,22 @@ PIToolkit fits itself to how you work.
 - A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
 - Sections you can switch off. In Settings, under Sections, turn off Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
 - A password for your records, if you want one. It is optional: without it, PIToolkit works exactly as before. Set it in Settings, under Password, or in the set-up guide. PIToolkit then asks for it each time it opens. It protects the records PIToolkit keeps on this PC and the backups made while it is on (backups made before you set it are not protected); it does not protect the files in case folders, the Word documents and spreadsheets PIToolkit makes, or anything while PIToolkit is open. When you set it you get a recovery key to print: it opens your records if you forget the password. If you lose both, nobody can open them. A backup made with the password restores on another PC with that password, or with the recovery key if its key file is missing; PIToolkit there is then protected by the same password.
+- The calendar by month or by week. Each kind of date has its own color and a small picture, explained under the calendar. A busy day shows what fits and "+3 more"; the week shows everything. A day's rundown now shows the place of each date too, and you can add an event to that day from it.
+- Services provided on a case: tick all that apply (Service of process, Locate, Surveillance, Background check, Interviews and statements, Records retrieval, Other), for example locating and serving a subpoena. Filter the Cases list by service or by case type.
+- Categories for contacts: Subject, Vendor, Subcontractor, Database provider, Records provider, Law enforcement and Court, as many as apply. Filter the Contacts list by category. A contact can have a website, which opens in your browser.
+- A court date on a service job, the date the matter is to be heard. It shows on Today and the calendar.
+- Extra fees on a service job, such as out of county. Each goes on the invoice as its own line, under the job's fee. Save the fee names you use often, with their usual amount, in Settings, under Defaults. From a job, "Record a cost for this case" adds an expense, such as a records fee.
+- Three more kinds of calendar event: Meeting, Training and License renewal. A license renewal can be ticked done, like a deadline.
 - A Licences page in Settings, under About.
 
 ### Changed
 
-- The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
-- The Backup section in Settings links to the steps for moving to a new computer.
-- Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
+- Case type now says what kind of matter a case is: Civil, Insurance defense, Criminal defense, Domestic, Juvenile, Probate, Missing person or Other. The old types (subpoena service, surveillance, background) moved to the new "Services provided", and each case's type is "Not set" until you choose one.
+- Long lists show 100 rows at a time, with "Show more": cases, contacts, invoices and a busy case's tabs.
 
 ### Fixed
-- The screens PIToolkit shows when it cannot open your records now scroll in a small window, so their buttons can always be reached.
+
+- PIToolkit stays quick with thousands of cases: lists, Today, the calendar, Billing and Export read only what they show.
 
 ## 0.3.1 (27 November 2026)
 

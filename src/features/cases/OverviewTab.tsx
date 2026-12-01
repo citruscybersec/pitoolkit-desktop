@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import { navigate, useRoute } from '../../app/router';
 import { formatDate } from '../../lib/format';
-import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, type CaseRecord } from '../../shared/cases';
+import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, servicesText, type CaseRecord } from '../../shared/cases';
 import { getContact, type Contact } from '../../shared/contacts';
 import { Button, Card } from '../../ui';
 import { CaseFolderCard } from './CaseFolderCard';
@@ -53,7 +53,8 @@ export function OverviewTab({ record }: { record: CaseRecord }) {
 
   const rows: [string, ReactNode][] = [
     ['Status', CASE_STATUS_LABELS[record.status]],
-    ['Type', CASE_TYPE_LABELS[record.caseType]],
+    ['Case type', record.caseType === 'not_set' ? notSet : CASE_TYPE_LABELS[record.caseType]],
+    ['Services provided', record.services.length > 0 ? servicesText(record.services) : <span className="muted">None ticked</span>],
     ['Client', clientText ?? notSet],
     ['Client reference', record.clientReference || notSet],
     ...(structuredJurisdiction

@@ -8,13 +8,17 @@ import type { CalendarEvent } from '../../shared/feature';
 
 export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
-export const EVENT_KIND_LABELS: Record<CalendarEvent['kind'], string> = {
+// A kind not listed here gets a name made from its id (see kindLabel in kinds.tsx).
+export const EVENT_KIND_LABELS: Partial<Record<string, string>> = {
   task: 'Task',
   deadline: 'Deadline',
   court_date: 'Court date',
   event: 'Event',
   reminder: 'Reminder',
   update_due: 'Update due',
+  meeting: 'Meeting',
+  training: 'Training',
+  license_renewal: 'License renewal',
 };
 
 export interface YearMonthDay {
@@ -104,6 +108,18 @@ export function gridRange(year: number, month: number): { from: string; to: stri
   return { from: weeks[0][0].date, to: weeks[weeks.length - 1][6].date };
 }
 
+/** The seven days, Sunday to Saturday, of the week that holds `iso`. */
+export function weekDates(iso: string): string[] {
+  const start = addDays(iso, -weekday(iso));
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+/** First and last date of the week that holds `iso`, both inclusive. */
+export function weekRange(iso: string): { from: string; to: string } {
+  const days = weekDates(iso);
+  return { from: days[0], to: days[6] };
+}
+
 /** Untimed first, then by time, then by title. */
 export function compareEvents(a: CalendarEvent, b: CalendarEvent): number {
   if (a.date !== b.date) return a.date < b.date ? -1 : 1;
@@ -128,7 +144,10 @@ export function groupByDate(events: readonly CalendarEvent[]): Map<string, Calen
 
 /** What fits in a day's box and how many are left over. */
 export function fitInDay(events: readonly CalendarEvent[], max: number): { shown: CalendarEvent[]; more: number } {
-  return { shown: events.slice(0, max), more: Math.max(0, events.length - max) };
+  // A "+N more" line takes the place of an entry, so a day never shows more than `max` lines.
+  if (events.length <= max) return { shown: events.slice(), more: 0 };
+  const shown = events.slice(0, Math.max(0, max - 1));
+  return { shown, more: events.length - shown.length };
 }
 
 /** Keeps one copy of each event id, so a source that repeats itself does not double a date. */

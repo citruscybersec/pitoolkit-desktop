@@ -13,7 +13,7 @@ Rules that apply to all of them:
 - Everything works by keyboard. The components handle this; do not add mouse-only behaviour around them.
 - Feature styles go in `src/features/<id>/<id>.css` with class names that start with the feature id. Use the CSS variables in `src/styles.css`. No new colours or fonts.
 
-Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [Switch](#switch) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
+Contents: [Button and ButtonLink](#button-and-buttonlink) · [PageHeader](#pageheader) · [Card](#card) · [Callout](#callout) · [More](#more) · [Badge](#badge) · [EmptyState](#emptystate) · [Table](#table) · [ShowMore](#showmore) · [Tabs](#tabs) · [Dialog](#dialog) · [ConfirmDialog](#confirmdialog) · [Field and the inputs](#field-and-the-inputs) · [Switch](#switch) · [DropZone](#dropzone) · [Shared components outside this folder](#shared-components-outside-this-folder) · [Layout classes](#layout-classes) · [Other shared code](#other-shared-code) · [Preview mode](#preview-mode)
 
 ---
 
@@ -179,6 +179,26 @@ A table inside a card. Show an `EmptyState` instead when there are no rows.
 ```
 
 To link from a row, put a `Link` (from `src/app/router.ts`) with `className="link"` in a cell.
+
+## ShowMore
+
+Under a list that can grow to thousands of rows (cases, contacts, invoices, a busy case's time entries): it shows the first `LIST_PAGE` (100) rows and a button for 100 more, so the screen never draws every row at once. Nothing shows while every row is on screen.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `shown` | `number` | Required. Rows on the screen now. |
+| `total` | `number` | Required. Rows in all. |
+| `noun` | `string` | Required. What the rows are, plural: `"cases"`. |
+| `onMore` | `() => void` | Required. |
+| `busy` | `boolean` | While more rows are being read. |
+
+`useShowMore(resetKey)` keeps the count: `limit` starts at 100 and goes back to 100 when `resetKey` changes (a new search, another case); `more()` adds 100. For a list the database pages, ask for `limit` rows and count the rest with a `COUNT(*)` query; for rows already loaded, show `rows.slice(0, limit)`.
+
+```tsx
+const { limit, more } = useShowMore(record.id);
+<Table rows={entries.slice(0, limit)} … />
+<ShowMore shown={Math.min(limit, entries.length)} total={entries.length} noun="time entries" onMore={more} />
+```
 
 ## Tabs
 
@@ -380,6 +400,22 @@ Choose an existing contact by typing to search, or create one in place (name, ki
 <ContactPicker label="Client" value={clientId} onChange={(contact) => setClientId(contact?.id ?? null)} clientsOnly allowCreate />
 ```
 
+The picker shows each contact's labels (Client and its categories) before its organization, role and email, which tells two contacts of the same name apart.
+
+### ChoiceList (`src/shared/ChoiceList.tsx`)
+
+Tick boxes for choosing several labels from a short list, such as a case's services or a contact's categories, in as many columns as fit.
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `legend` | `string` | Required. Names the set. |
+| `options` | `{ value: T; label: string }[]` | Required. In the order shown. |
+| `value` | `readonly T[]` | Required. The chosen values. |
+| `onChange` | `(value: T[]) => void` | Required. The chosen values afterwards, in the order of `options`. |
+| `hint`, `disabled` | | |
+
+`CaseTypeField` and `CaseServicesField` (`src/shared/CaseKindFields.tsx`) are the case type and services provided as every form that makes or edits a case offers them.
+
 ### CaseFolderChooser (`src/shared/CaseFolderChooser.tsx`)
 
 The "Create a new folder / Link an existing folder" control from the new-case form. It starts from the location used last time. Nothing is created until you call `resolveCaseFolder`.
@@ -473,8 +509,10 @@ From `src/styles.css`, for the few things that are not components:
 | `src/lib/settings.ts` | `getSetting(key)`, `setSetting(key, value)`, `getIntegerSetting(key, fallback)`, and the key constants (`INVESTIGATOR_NAME`, `DEFAULT_HOURLY_RATE_CENTS`, …). |
 | `src/lib/format.ts` | `formatMoney`, `parseMoney`, `formatMinutes`, `formatDate`, `formatDateTime`, `formatTime`, `formatDatabaseDate`, `formatBytes`, `formatTimestamp`, `todayIso`, `nowLocalIso`. |
 | `src/lib/errors.ts` | `errorMessage(error)`: whatever was thrown, as text to show. |
-| `src/shared/cases.ts` | `CaseRecord`, `listCases`, `getCase`, `createCase`, `updateCase`, `subscribeToCaseChanges`, `CASE_TYPE_LABELS`, `CASE_STATUS_LABELS`, `likePattern`. |
-| `src/shared/contacts.ts` | `Contact`, `listContacts`, `getContact`, `createContact`, `updateContact`, `deleteContact`, `CONTACT_KIND_LABELS`. |
+| `src/shared/cases.ts` | `CaseRecord`, `listCases`, `getCase`, `createCase`, `updateCase`, `subscribeToCaseChanges`, `CASE_TYPES` and `CASE_TYPE_LABELS` (the kind of matter, `not_set` when none), `CASE_SERVICES`, `CASE_SERVICE_LABELS` and `servicesText(services)` (services provided), `CASE_STATUS_LABELS`, `likePattern`. |
+| `src/shared/contacts.ts` | `Contact`, `listContacts`, `getContact`, `createContact`, `updateContact`, `deleteContact`, `CONTACT_KIND_LABELS`, `CONTACT_CATEGORIES`, `CONTACT_CATEGORY_LABELS`, `contactLabels(contact)` (Client first, then the categories). |
+| `src/shared/savedFees.ts` | The extra fee names offered on a service job's form: `loadSavedFees()` (`null` until first saved), `saveSavedFees(fees)`, `SUGGESTED_FEES`. |
+| `src/lib/web.ts` | `webAddressFor(typed)` (the http or https address to open, or `null`) and `openWebAddress(typed)`, which asks the shell to open it in the PI's browser. Only http and https addresses are opened. |
 | `src/test/db.ts` | `createTestDb()`: a fresh in-memory database with every migration, used by `getDb()` in that test. |
 
 ### Database notes
@@ -486,4 +524,4 @@ From `src/styles.css`, for the few things that are not components:
 
 ## Preview mode
 
-`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: two contacts (Marlow & Pierce LLP, a client, and Dana Whitfield, an attorney there) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. `?simulate=storage-offline` makes `Z:\Cases` (the folder the picker returns, so the one new case folders go in once chosen) unreachable for the sidebar's "Case files" row; the case folders inside it still work. The folder picker always returns `Z:\Cases`, and the file picker one made-up file.
+`npm run dev -- --port <n>` serves the app in a browser with an in-memory database that starts empty on every page load. Add `?demo=1` before the `#` (`http://localhost:<n>/?demo=1#/cases`) for sample data: three contacts (Marlow & Pierce LLP, a client; Dana Whitfield, an attorney there; and a county records office with categories and a website) and two cases. The first case's folder holds two files. The second case's folder is on a network drive that preview treats as offline, so you can check your "folder cannot be reached" messages. `?simulate=storage-offline` makes `Z:\Cases` (the folder the picker returns, so the one new case folders go in once chosen) unreachable for the sidebar's "Case files" row; the case folders inside it still work. The folder picker always returns `Z:\Cases`, and the file picker one made-up file.

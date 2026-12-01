@@ -2,22 +2,36 @@
 
 import { parseIso } from './grid';
 
-export const OWN_EVENT_KINDS = ['event', 'court_date', 'deadline', 'reminder'] as const;
+// The kinds live here, not in the schema, so a new kind needs no migration.
+// A stored kind this version does not know is read as `event`.
+export const OWN_EVENT_KINDS = ['event', 'meeting', 'court_date', 'deadline', 'reminder', 'training', 'license_renewal'] as const;
 export type OwnEventKind = (typeof OWN_EVENT_KINDS)[number];
 
 export const OWN_EVENT_KIND_LABELS: Record<OwnEventKind, string> = {
   event: 'Event',
+  meeting: 'Meeting',
   court_date: 'Court date',
   deadline: 'Deadline',
   reminder: 'Reminder',
+  training: 'Training',
+  license_renewal: 'License renewal',
 };
+
+/** The kinds that are something to finish: they can be ticked done, and are overdue once past and not done. */
+export const DONE_KINDS: readonly OwnEventKind[] = ['reminder', 'deadline', 'license_renewal'];
+
+/** `DONE_KINDS` as a list for SQL: fixed ids, never input. */
+export const DONE_KINDS_SQL = DONE_KINDS.map((kind) => `'${kind}'`).join(', ');
+
+/** A stored kind as this version knows it. */
+export const ownEventKind = (kind: string): OwnEventKind => (OWN_EVENT_KINDS as readonly string[]).includes(kind) ? (kind as OwnEventKind) : 'event';
 
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_LOCATION_LENGTH = 200;
 export const MAX_NOTES_LENGTH = 5000;
 
 /** Only these can be ticked done. */
-export const canBeDone = (kind: string): boolean => kind === 'reminder' || kind === 'deadline';
+export const canBeDone = (kind: string): boolean => (DONE_KINDS as readonly string[]).includes(kind);
 
 export interface OwnEvent {
   id: number;

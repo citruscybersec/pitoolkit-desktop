@@ -21,6 +21,7 @@ const job: JobInput = {
   documents: 'Deposition subpoena',
   serviceAddress: '18 Elm St',
   deadline: '2026-12-10',
+  courtDate: null,
   instructions: '',
   feeCents: 7500,
 };

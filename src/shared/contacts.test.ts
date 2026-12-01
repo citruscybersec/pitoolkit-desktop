@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../lib/db';
 import { createTestDb } from '../test/db';
 import { createCase, getCase } from './cases';
-import { ContactSavedButNotReadError, createContact, deleteContact, getContact, listContacts, updateContact } from './contacts';
+import { ContactSavedButNotReadError, contactLabels, createContact, deleteContact, getContact, listContactPage, listContacts, updateContact } from './contacts';
 
 let db: Db;
 
@@ -122,5 +122,54 @@ describe('deleteContact', () => {
     expect(await db.select('SELECT * FROM case_contacts')).toEqual([]);
     // Deleting again is harmless.
     await expect(deleteContact(firm.id)).resolves.toBeUndefined();
+  });
+});
+
+describe('categories and website', () => {
+  it('stores categories each once, in the list’s order, with the website as typed', async () => {
+    const created = await createContact({
+      name: 'Sacramento County Records Office',
+      kind: 'organisation',
+      website: '  records.example.com ',
+      categories: ['court', 'records_provider', 'court'],
+    });
+    expect(created).toMatchObject({ website: 'records.example.com', categories: ['records_provider', 'court'] });
+    expect((await getContact(created.id))?.categories).toEqual(['records_provider', 'court']);
+  });
+
+  it('changes the categories alone, keeps one from a later version, and drops them with the contact', async () => {
+    const created = await createContact({ name: 'Brightwater Data', categories: ['vendor'] });
+    await db.execute("INSERT INTO contact_categories (contact_id, category) VALUES ($1, 'insurer')", [created.id]);
+    const updated = await updateContact(created.id, { categories: ['database_provider', 'subcontractor'] });
+    expect(updated.categories).toEqual(['subcontractor', 'database_provider']);
+    const stored = await db.select<{ category: string }>('SELECT category FROM contact_categories WHERE contact_id = $1 ORDER BY category', [created.id]);
+    expect(stored.map((row) => row.category)).toEqual(['database_provider', 'insurer', 'subcontractor']);
+    expect((await updateContact(created.id, { name: 'Brightwater Data LLC' })).categories).toEqual(['subcontractor', 'database_provider']);
+    await deleteContact(created.id);
+    const [{ n }] = await db.select<{ n: number }>('SELECT count(*) AS n FROM contact_categories');
+    expect(n).toBe(0);
+  });
+
+  it('refuses an unknown category', async () => {
+    await expect(createContact({ name: 'A', categories: ['psychic' as never] })).rejects.toThrow('Unknown contact category "psychic".');
+    await expect(listContacts({ category: 'psychic' as never })).rejects.toThrow('Unknown contact category "psychic".');
+  });
+
+  it('filters by category and by client, in the database, the list and its page alike', async () => {
+    const office = await createContact({ name: 'Records office', kind: 'organisation', categories: ['records_provider', 'court'] });
+    const subject = await createContact({ name: 'Marcus Delaney', categories: ['subject'] });
+    const client = await createContact({ name: 'Marlow & Pierce LLP', kind: 'organisation', isClient: true, categories: ['vendor'] });
+    const ids = async (filter: Parameters<typeof listContacts>[0]) => (await listContacts(filter)).map((contact) => contact.id);
+    expect(await ids({ category: 'court' })).toEqual([office.id]);
+    expect(await ids({ category: 'subject' })).toEqual([subject.id]);
+    expect(await ids({ category: 'vendor', clientsOnly: true })).toEqual([client.id]);
+    expect(await ids({ category: 'vendor', kind: 'person' })).toEqual([]);
+    const page = await listContactPage({ category: 'records_provider' }, 10);
+    expect(page).toMatchObject({ total: 1, rows: [{ id: office.id, categories: ['records_provider', 'court'] }] });
+  });
+
+  it('shows Client first among a contact’s labels', () => {
+    expect(contactLabels({ isClient: true, categories: ['court', 'vendor'] })).toEqual(['Client', 'Vendor', 'Court']);
+    expect(contactLabels({ isClient: false, categories: [] })).toEqual([]);
   });
 });

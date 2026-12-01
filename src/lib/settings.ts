@@ -42,6 +42,13 @@ export const SECTIONS_OFF = 'sections_off';
  * not decided yet; the guide decides the next time the records open.
  */
 export const FIRST_START = 'first_start';
+/**
+ * The extra fees a service job's form offers in one click, as JSON:
+ * `[{ "name": "Out of county", "amountCents": 2500 }]`, `amountCents` whole
+ * cents or null for none usual. Unset: the PI has not yet been offered the
+ * suggested names; `[]` once they have been and said no.
+ */
+export const SERVICE_EXTRA_FEES = 'service_extra_fees';
 /** The value of `FIRST_START` that makes the guide show. */
 export const FIRST_START_OPEN = 'open';
 
@@ -63,6 +70,7 @@ export const SETTING_KEYS = [
   CHECK_UPDATES_AT_START,
   SECTIONS_OFF,
   FIRST_START,
+  SERVICE_EXTRA_FEES,
 ] as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[number];

@@ -9,7 +9,8 @@
 import { runCaseFileSavedHooks } from '../../app/registry';
 import { errorMessage } from '../../lib/errors';
 import { saveDroppedFile, type SavedFile } from '../../lib/files';
-import { CaseSavedButNotReadError, createCase, updateCase, type CaseType } from '../../shared/cases';
+import { arrivalKey, leaveArrivalNotice } from '../../shared/arrivalNotice';
+import { CaseSavedButNotReadError, createCase, updateCase, type CaseService, type CaseType } from '../../shared/cases';
 import { resolveCaseFolder, type CaseFolderChoice } from '../../shared/CaseFolderChooser';
 import { ContactSavedButNotReadError, createContact, listContacts, type Contact } from '../../shared/contacts';
 import { markIntakeFile } from './hook';
@@ -42,6 +43,7 @@ export interface IntakePlan {
   title: string;
   folder: CaseFolderChoice;
   caseType: CaseType;
+  services: CaseService[];
   /** `YYYY-MM-DD` or `''`. */
   dueDate: string;
   client: IntakeClient;
@@ -172,11 +174,14 @@ export async function runIntake(plan: IntakePlan, progress: IntakeProgress, io: 
           title,
           folderPath,
           caseType: plan.caseType,
+          services: plan.services,
           dueDate: plan.dueDate === '' ? null : plan.dueDate,
           clientContactId: progress.clientContactId ?? null,
         }, 'intake');
         progress.caseId = created.id;
         progress.caseHasClient = progress.clientContactId !== undefined;
+        // Shown on the case's page when the PI opens it.
+        if (created.warning !== undefined) leaveArrivalNotice(arrivalKey.case(created.id), created.warning);
       } catch (error) {
         if (!(error instanceof CaseSavedButNotReadError)) {
           errors.set('case', errorMessage(error));

@@ -9,6 +9,7 @@ import {
   CONTACT_KINDS,
   createContact,
   getContact,
+  contactLabels,
   listContacts,
   type Contact,
   type ContactKind,
@@ -43,7 +44,8 @@ export interface ContactPickerProps {
 }
 
 function describe(contact: Contact): string {
-  return [contact.organisationName, contact.role, contact.email].filter(Boolean).join(' · ');
+  // The labels first: two contacts of the same name are often a subject and a records office.
+  return [contactLabels(contact).join(', '), contact.organisationName, contact.role, contact.email].filter(Boolean).join(' · ');
 }
 
 export function ContactPicker({
@@ -109,10 +111,11 @@ export function ContactPicker({
     if (!open) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      listContacts({ search: query, kind, clientsOnly })
+      const skip = new Set(excluded === '' ? [] : excluded.split(',').map(Number));
+      // Enough to fill the list after the excluded ones are taken out, not the whole table.
+      listContacts({ search: query, kind, clientsOnly }, MAX_RESULTS + skip.size)
         .then((contacts) => {
           if (cancelled) return;
-          const skip = new Set(excluded === '' ? [] : excluded.split(',').map(Number));
           setFound({ query, contacts: contacts.filter((contact) => !skip.has(contact.id)).slice(0, MAX_RESULTS) });
           setSearchError(null);
         })

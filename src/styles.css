@@ -493,6 +493,19 @@ a.tab {
   overflow: hidden;
 }
 
+/* "Showing 100 of 2,840 cases. Show 100 more" under a long list */
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.show-more p {
+  margin: 0;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -766,6 +779,13 @@ textarea::placeholder {
 
 .choice-detail {
   margin: 0 0 8px 24px;
+}
+
+/* ChoiceList (src/shared/ChoiceList.tsx): tick boxes in as many columns as fit. */
+.choice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  column-gap: 16px;
 }
 
 /* Switch (src/ui/Switch.tsx): a real checkbox drawn as an on/off switch. */

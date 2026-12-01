@@ -99,6 +99,7 @@ The built-in template states the recorded facts and has a signature block. It co
 | `{documents}` | The documents to be served, as typed. | Deposition subpoena<br>Notice of deposition |
 | `{recipient_name}` | Who is to be served. | Martin Okafor |
 | `{service_address}` | The address given for service. | 88 Elm Court, Elk Grove, CA 95624 |
+| `{court_date}` | The date the matter is to be heard in court, from the job; empty when none is set. The built-in template does not print it. | December 18, 2026 |
 | `{served}` | Set when the papers were served. Use as `{#served}` … `{/served}` for the service details, and `{^served}` … `{/served}` for the outcome of a job not served. | |
 | `{status}` | Served, Not yet served, Not served or Cancelled. | Served |
 | `{served_date}` | The date served; empty if not served. | November 22, 2026 |
@@ -131,7 +132,8 @@ Made for one case, from the case's Documents tab, where you choose which section
 | `{case_title}` | The case. | Harlow v. Brennan Logistics |
 | `{client_name}` | The client. | Marlow & Pierce LLP |
 | `{client_reference}` | The client's reference. | MP-2026-118 |
-| `{case_type}` | The kind of case. | Surveillance |
+| `{case_type}` | The kind of matter: Civil, Insurance defense, Criminal defense, Domestic, Juvenile, Probate, Missing person or Other. Empty when not set. | Insurance defense |
+| `{services}` | The services provided on the case, in one line. Empty when none is ticked. | Surveillance, Background check |
 | `{case_status}` | Open, On hold or Closed. | Open |
 | `{court}`, `{county}`, `{state}`, `{court_case_number}`, `{jurisdiction}` | As on the proof of service. | |
 | `{report_date}` | The date the report was made. | November 27, 2026 |

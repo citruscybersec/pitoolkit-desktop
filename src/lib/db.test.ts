@@ -44,7 +44,7 @@ describe('the in-memory database', () => {
     const rows = await db.select<{ id: number; folderPath: string; caseType: string }>(
       'SELECT id, folder_path AS folderPath, case_type AS caseType FROM cases',
     );
-    expect(rows).toEqual([{ id: 1, folderPath: 'C:\\A', caseType: 'general' }]);
+    expect(rows).toEqual([{ id: 1, folderPath: 'C:\\A', caseType: 'general' }]); // the schema's own default
   });
 
   it('reports rows affected and the last inserted id', async () => {

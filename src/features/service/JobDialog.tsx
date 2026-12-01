@@ -2,16 +2,19 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { errorMessage } from '../../lib/errors';
+import { errorMessage, saveFailureMessage } from '../../lib/errors';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_SERVICE_FEE_CENTS, getIntegerSetting } from '../../lib/settings';
+import type { Created } from '../../shared/arrivalNotice';
 import { getCase } from '../../shared/cases';
 import { ContactPicker } from '../../shared/ContactPicker';
 import { getContact, type Contact } from '../../shared/contacts';
 import { listCaseContacts } from '../contacts/repo';
 import { casePeople, type CasePerson } from './people';
 import { Button, Callout, DateInput, Dialog, Field, FieldRow, MoneyInput, More, TextArea, TextInput } from '../../ui';
+import { loadSavedFees, type SavedFee } from '../../shared/savedFees';
+import { ExtraFeesField, newRowKey, type ExtraFeeRow } from './ExtraFeesField';
 import { ServiceJobMissingError, createJob, updateJob, type ServiceJob } from './repo';
 import { jobProblems, type JobInput, type Problems } from './rules';
 
@@ -22,7 +25,8 @@ export interface JobDialogProps {
   /** The job being edited; omit to add a new one. */
   job?: ServiceJob;
   onClose: () => void;
-  onSaved: (job: ServiceJob) => void;
+  /** A new job carries a `warning` when its extra fees could not be saved. */
+  onSaved: (job: Created<ServiceJob>) => void;
   /** Called when the job being edited turns out to have been deleted. */
   onMissing?: () => void;
 }
@@ -35,9 +39,12 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
   const [documents, setDocuments] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [courtDate, setCourtDate] = useState('');
   const [instructions, setInstructions] = useState('');
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [feeHint, setFeeHint] = useState<string | null>(null);
+  const [extraFees, setExtraFees] = useState<ExtraFeeRow[]>([]);
+  const [savedFees, setSavedFees] = useState<SavedFee[]>([]);
   // The fee is for billing: with Billing off it is not asked for. A new job then has none, and a job keeps its own.
   const billing = useSectionOn('billing');
   const [problems, setProblems] = useState<Problems<JobInput>>({});
@@ -63,15 +70,28 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
     setDocuments(job?.documents ?? '');
     setServiceAddress(job?.serviceAddress ?? '');
     setDeadline(job?.deadline ?? '');
+    setCourtDate(job?.courtDate ?? '');
     setInstructions(job?.instructions ?? '');
     setFeeCents(job ? job.feeCents : null);
     setFeeHint(null);
+    setExtraFees((job?.extraFees ?? []).map((fee) => ({ key: newRowKey(), id: fee.id, name: fee.name, amountCents: fee.amountCents })));
+    setSavedFees([]);
     setPeople([]);
     setCaseDueDate(null);
     setFillProblem(null);
     filledAddress.current = null;
-    if (job) return;
     let cancelled = false;
+    // The fee names saved in Settings, offered in one click. Without them the fees can still be typed.
+    loadSavedFees()
+      .then((fees) => {
+        if (!cancelled) setSavedFees(fees ?? []);
+      })
+      .catch((error: unknown) => console.error('The saved extra fee names could not be read.', error));
+    if (job) {
+      return () => {
+        cancelled = true;
+      };
+    }
     // Defaults the PI can change: the case's due date, and the people already on the case.
     getCase(caseId)
       .then((record) => {
@@ -150,8 +170,13 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       documents,
       serviceAddress,
       deadline: deadline === '' ? null : deadline,
+      courtDate: courtDate === '' ? null : courtDate,
       instructions,
       feeCents: billing ? (feeCents ?? Number.NaN) : (job?.feeCents ?? 0),
+      // With Billing off the fees are not shown, so they are left as they are.
+      ...(billing
+        ? { extraFees: extraFees.map((row) => ({ ...(row.id !== undefined ? { id: row.id } : {}), name: row.name, amountCents: row.amountCents ?? Number.NaN })) }
+        : {}),
     };
     const found = jobProblems(input);
     setProblems(found);
@@ -168,7 +193,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
         onMissing();
         return;
       }
-      setSaveError(errorMessage(error));
+      setSaveError(saveFailureMessage('The job was not saved.', error));
     }
   }
 
@@ -192,7 +217,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       <form id={FORM_ID} className="service-form" onSubmit={(event) => void save(event)} noValidate>
         {saveError !== null && (
           <Callout tone="warning">
-            <p>The job was not saved. {saveError}</p>
+            <p>{saveError}</p>
           </Callout>
         )}
         <Field
@@ -265,6 +290,11 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
           >
             <DateInput value={deadline} onChange={setDeadline} disabled={saving} />
           </Field>
+          <Field label="Court date" error={problems.courtDate} hint="Optional. When the matter is to be heard. Shown on the calendar.">
+            <DateInput value={courtDate} onChange={setCourtDate} disabled={saving} />
+          </Field>
+        </FieldRow>
+        <FieldRow>
           {billing && (
             <Field
               label="Flat fee"
@@ -285,6 +315,18 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
             </Field>
           )}
         </FieldRow>
+        {billing && (
+          <ExtraFeesField
+            rows={extraFees}
+            onChange={setExtraFees}
+            saved={savedFees}
+            feeCents={feeCents}
+            locked={billed}
+            lockedHint={`On invoice${job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the extra fees cannot be changed here. While the invoice is a draft, take the job off it first.`}
+            disabled={saving}
+            problem={problems.extraFees}
+          />
+        )}
         <Field label="Instructions from the client" error={problems.instructions}>
           <TextArea value={instructions} onChange={setInstructions} rows={3} disabled={saving} />
         </Field>
