@@ -441,6 +441,8 @@ export function fillPractice(db, { cases: caseCount, seed = 42, today = '2026-11
     if (newer && n % 10 === 0) addEvent(null, 'Continuing education class', 'training', isoDay(day), '18:00', '21:00', '', '', null, stamp(Math.min(day, todayDay)));
   }
   if (newer) {
+    // A meeting on the busiest case in the week before last, so a practice of any size has a case's date in that week, as one in use does.
+    addEvent(busyCaseId, 'Meet the client', 'meeting', isoDay(todayDay - 12), '10:00', '11:00', '', '', null, stamp(todayDay - 30));
     for (let year = Number(today.slice(0, 4)) - years + 1; year <= Number(today.slice(0, 4)) + 1; year += 1) {
       const day = `${year}-03-31`;
       addEvent(null, 'PI license renewal', 'license_renewal', day, null, null, '', '', day < today ? `${year}-03-20T10:00` : null, stamp(Math.min(dayOf(day), todayDay)));
