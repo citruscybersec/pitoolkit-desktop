@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { Link } from '../../app/router';
+import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import {
   CONTACT_CATEGORIES,
@@ -53,7 +53,11 @@ export function ContactList() {
   // Typing searches after a short pause, so each keystroke is not a query.
   const [appliedSearch, setAppliedSearch] = useState('');
   const [show, setShow] = useState('all');
-  const [category, setCategory] = useState('all');
+  // `/contacts?category=records_provider` opens the list already filtered.
+  const { query } = useRoute();
+  const askedCategory = CATEGORY_OPTIONS.find((option) => option.value === query.get('category'))?.value ?? 'all';
+  const [category, setCategory] = useState(askedCategory);
+  useEffect(() => setCategory(askedCategory), [askedCategory]);
   const [contacts, setContacts] = useState<ContactListRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getCaseListActions } from '../../app/registry';
-import { Link } from '../../app/router';
+import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate } from '../../lib/format';
 import {
@@ -57,8 +57,16 @@ export function CaseList() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusView>('open');
-  const [caseType, setCaseType] = useState<CaseType | 'all'>('all');
-  const [service, setService] = useState<CaseService | 'all'>('all');
+  // `/cases?type=probate&service=locate` opens the list already filtered.
+  const { query } = useRoute();
+  const askedType = CASE_TYPES.find((type) => type === query.get('type')) ?? 'all';
+  const askedService = CASE_SERVICES.find((one) => one === query.get('service')) ?? 'all';
+  const [caseType, setCaseType] = useState<CaseType | 'all'>(askedType);
+  const [service, setService] = useState<CaseService | 'all'>(askedService);
+  useEffect(() => {
+    setCaseType(askedType);
+    setService(askedService);
+  }, [askedType, askedService]);
   const [search, setSearch] = useState('');
   // Typing searches after a short pause, so each keystroke is not a query.
   const [appliedSearch, setAppliedSearch] = useState('');
