@@ -96,6 +96,20 @@ export async function listOwnEventDates(from: string, to: string, options: Calen
   }));
 }
 
+/**
+ * Where each of the PI's own events on one day takes place, by calendar date
+ * id (`calendar-12`). Only for the day's rundown: the grid and Today do not
+ * show places, so the range reads leave them out.
+ */
+export async function listOwnEventPlaces(date: string): Promise<Map<string, string>> {
+  const db = await getDb();
+  const rows = await db.select<{ id: number; location: string }>(
+    "SELECT id, location FROM calendar_events WHERE event_date = $1 AND location <> ''",
+    [date],
+  );
+  return new Map(rows.map((row) => [`calendar-${row.id}`, row.location]));
+}
+
 /** The due date of each case that is not closed (open or on hold), from `from` to `to` inclusive, as deadlines. */
 export async function listCaseDueDates(from: string, to: string): Promise<CalendarEvent[]> {
   const db = await getDb();
