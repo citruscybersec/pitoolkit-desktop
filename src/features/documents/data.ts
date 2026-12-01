@@ -19,7 +19,7 @@ import {
   LICENSE_NUMBER,
   getSetting,
 } from '../../lib/settings';
-import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, getCase, type CaseRecord } from '../../shared/cases';
+import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, getCase, servicesText, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { getInvoiceDetail, getInvoiceDetailsForCase, INVOICE_STATUS_LABELS } from '../billing/repo';
 import { EVIDENCE_KIND_LABELS, listEvidence, listLinkedFilesForCase, type EvidenceSummary } from '../evidence/repo';
@@ -566,7 +566,8 @@ export async function prepareInvestigationReport(caseId: number, sections: Repor
     case_title: text(record.title),
     client_name: client,
     client_reference: text(record.clientReference),
-    case_type: CASE_TYPE_LABELS[record.caseType],
+    case_type: record.caseType === 'not_set' ? '' : CASE_TYPE_LABELS[record.caseType],
+    services: servicesText(record.services),
     case_status: CASE_STATUS_LABELS[record.status],
     ...courtTags(record),
     report_date: longDate(todayIso()),

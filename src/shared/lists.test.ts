@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestDb } from '../test/db';
-import { caseTitlesFor, createCase, listCaseChoices, listCasePage, listCases } from './cases';
+import { caseTitlesFor, createCase, listCaseChoices, listCasePage, listCases, updateCase } from './cases';
 import { createContact, listContactPage, listContacts } from './contacts';
 
 beforeEach(async () => {
@@ -59,6 +59,21 @@ describe('listCasePage', () => {
 
   it('refuses a page of no rows', async () => {
     await expect(listCasePage({}, 0)).rejects.toThrow('Ask for at least one case.');
+  });
+
+  it('filters by case type and service as the full list does, and gives each row its services', async () => {
+    const { ids } = await someCases();
+    await updateCase(ids[0], { caseType: 'civil', services: ['locate', 'service_of_process'] });
+    await updateCase(ids[1], { caseType: 'civil', services: ['surveillance'] });
+    await updateCase(ids[2], { services: ['locate'] });
+    for (const filter of [{ status: 'all' as const, caseType: 'civil' as const }, { status: 'all' as const, service: 'locate' as const }, { status: 'all' as const, caseType: 'not_set' as const, service: 'locate' as const }]) {
+      const all = await listCases(filter);
+      const page = await listCasePage(filter, 100);
+      expect(page.total).toBe(all.length);
+      expect(page.rows.map((row) => row.id)).toEqual(all.map((record) => record.id));
+      expect(page.rows.map((row) => row.services)).toEqual(all.map((record) => record.services));
+    }
+    expect((await listCasePage({ status: 'all', service: 'locate' }, 100)).total).toBe(2);
   });
 });
 

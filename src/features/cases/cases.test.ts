@@ -81,7 +81,7 @@ describe('cases from the earlier test build', () => {
       title: 'Old renamed',
       status: 'open',
       summary: 's',
-      caseType: 'general',
+      caseType: 'civil',
       clientContactId: null,
       clientReference: '',
       jurisState: '',

@@ -28,6 +28,8 @@ export interface CaseRow {
   clientName: Maybe; clientOrganisation: Maybe; clientReference: Text; jurisState: Text; jurisCounty: Text;
   jurisCourt: Text; jurisdiction: Text; courtCaseNumber: Text; dueDate: Maybe; summary: Text;
   closedAt: Maybe; createdAt: Text; folderPath: Text;
+  /** The ids of the services provided, as a JSON array. */
+  servicesJson: Text;
 }
 
 export interface ContactRow {
@@ -149,7 +151,8 @@ export async function fetchCases(scope: Scope): Promise<CaseRow[]> {
        k.name AS clientName, o.name AS clientOrganisation, c.client_reference AS clientReference,
        c.juris_state AS jurisState, c.juris_county AS jurisCounty, c.juris_court AS jurisCourt,
        c.jurisdiction, c.court_case_number AS courtCaseNumber, c.due_date AS dueDate, c.summary,
-       c.closed_at AS closedAt, c.created_at AS createdAt, c.folder_path AS folderPath
+       c.closed_at AS closedAt, c.created_at AS createdAt, c.folder_path AS folderPath,
+       (SELECT json_group_array(s.service) FROM case_services s WHERE s.case_id = c.id) AS servicesJson
      FROM cases c
      LEFT JOIN contacts k ON k.id = c.client_contact_id
      LEFT JOIN contacts o ON o.id = k.organisation_id${where.sql}

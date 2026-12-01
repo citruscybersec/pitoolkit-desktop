@@ -11,6 +11,7 @@ const STATUS_OPTIONS = CASE_STATUSES.map((value) => ({ value, label: CASE_STATUS
 function valuesOf(record: CaseRecord): CaseDetailsValues {
   return {
     caseType: record.caseType,
+    services: record.services,
     clientContactId: record.clientContactId,
     clientReference: record.clientReference,
     jurisState: record.jurisState,

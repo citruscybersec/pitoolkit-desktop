@@ -74,7 +74,8 @@ export async function seedCase(options: { entriesPerSession?: number } = {}): Pr
   const record = await createCase({
     title: 'Harlow v. Brennan Logistics',
     folderPath,
-    caseType: 'surveillance',
+    caseType: 'insurance_defense',
+    services: ['surveillance', 'background_check'],
     clientContactId: firm.id,
     clientReference: 'MP-2026-118',
     jurisState: 'California',

@@ -1,6 +1,7 @@
 // The files an export can hold: each one's name, its plain-English headings,
 // and how a record becomes a row. The rows are built from `repo.ts` reads.
 
+import { CASE_SERVICE_LABELS, CASE_SERVICES, CASE_TYPE_LABELS } from '../../shared/cases';
 import { timeAmountCents } from '../billing/amounts';
 import { date, dateTime, hours, int, money, utcStamp, yesNo, type Cell } from './csv';
 import * as repo from './repo';
@@ -21,10 +22,20 @@ const label = (labels: Record<string, string>, code: string | null | undefined):
   code ? (labels[code] ?? code) : '';
 
 const CASE_STATUS: Record<string, string> = { open: 'Open', on_hold: 'On hold', closed: 'Closed' };
-const CASE_TYPE: Record<string, string> = {
-  general: 'General', subpoena_service: 'Subpoena service', surveillance: 'Surveillance',
-  background: 'Background', other: 'Other',
-};
+const CASE_TYPE: Record<string, string> = CASE_TYPE_LABELS;
+
+/** A case's services, by label, in the app's order; an id this version does not know as it is. */
+function servicesCell(json: string): string {
+  let ids: unknown = [];
+  try {
+    ids = JSON.parse(json);
+  } catch {
+    ids = [];
+  }
+  const list = Array.isArray(ids) ? ids.map(String) : [];
+  const known = CASE_SERVICES.filter((service) => list.includes(service)).map((service) => CASE_SERVICE_LABELS[service]);
+  return [...known, ...list.filter((id) => !(CASE_SERVICES as readonly string[]).includes(id))].join('; ');
+}
 const CONTACT_KIND: Record<string, string> = { person: 'Person', organisation: 'Organization' };
 const RELATIONSHIP: Record<string, string> = {
   client: 'Client', attorney: 'Attorney', paralegal: 'Paralegal', subject: 'Subject', witness: 'Witness',
@@ -63,13 +74,13 @@ const casesKind: ExportKind = {
   fileName: 'Cases.csv',
   description: 'Every case, with its client, court and status. Closed cases are included and marked.',
   headings: [
-    'Case ID', 'Case title', 'Status', 'Type', 'Client', 'Client contact ID', 'Client (typed in older versions)',
+    'Case ID', 'Case title', 'Status', 'Case type', 'Services provided', 'Client', 'Client contact ID', 'Client (typed in older versions)',
     'Client reference', 'State', 'County', 'Court', 'Jurisdiction (typed in older versions)', 'Court case number',
     'Due date', 'Closed', 'Summary', 'Case folder', 'Created (UTC)',
   ],
   async read(scope) {
     return (await repo.fetchCases(scope)).map((r) => [
-      int(r.id), r.title, label(CASE_STATUS, r.status), label(CASE_TYPE, r.caseType), clientName(r),
+      int(r.id), r.title, label(CASE_STATUS, r.status), label(CASE_TYPE, r.caseType), servicesCell(r.servicesJson), clientName(r),
       int(r.clientContactId), r.client, r.clientReference, r.jurisState, r.jurisCounty, r.jurisCourt,
       r.jurisdiction, r.courtCaseNumber, date(r.dueDate), dateTime(r.closedAt), r.summary, r.folderPath,
       utcStamp(r.createdAt),

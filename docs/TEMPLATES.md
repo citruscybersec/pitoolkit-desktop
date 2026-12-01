@@ -131,7 +131,8 @@ Made for one case, from the case's Documents tab, where you choose which section
 | `{case_title}` | The case. | Harlow v. Brennan Logistics |
 | `{client_name}` | The client. | Marlow & Pierce LLP |
 | `{client_reference}` | The client's reference. | MP-2026-118 |
-| `{case_type}` | The kind of case. | Surveillance |
+| `{case_type}` | The kind of matter: Civil, Insurance defense, Criminal defense, Domestic, Juvenile, Probate, Missing person or Other. Empty when not set. | Insurance defense |
+| `{services}` | The services provided on the case, in one line. Empty when none is ticked. | Surveillance, Background check |
 | `{case_status}` | Open, On hold or Closed. | Open |
 | `{court}`, `{county}`, `{state}`, `{court_case_number}`, `{jurisdiction}` | As on the proof of service. | |
 | `{report_date}` | The date the report was made. | November 27, 2026 |

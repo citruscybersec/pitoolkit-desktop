@@ -29,15 +29,17 @@ export async function seedRealisticData(db: Db): Promise<Seeded> {
   const openCase = await id(
     `INSERT INTO cases (title, folder_path, case_type, client_contact_id, client_reference, juris_state, juris_county,
        juris_court, court_case_number, due_date, summary)
-     VALUES ('Harlow v. Brennan Logistics', 'Z:\\Cases\\Harlow', 'subpoena_service', $1, 'MP-2026-118', 'California',
+     VALUES ('Harlow v. Brennan Logistics', 'Z:\\Cases\\Harlow', 'civil', $1, 'MP-2026-118', 'California',
        'Sacramento', 'Superior Court', '00123-26CV', '2026-04-15', 'Serve a deposition subpoena, then watch the yard.')`,
     [firm],
   );
   const closedCase = await id(
     `INSERT INTO cases (title, folder_path, case_type, status, closed_at, client_contact_id)
-     VALUES ('Reyes asset search', 'Z:\\Cases\\Reyes', 'background', 'closed', '2026-02-20T16:30', $1)`,
+     VALUES ('Reyes asset search', 'Z:\\Cases\\Reyes', 'not_set', 'closed', '2026-02-20T16:30', $1)`,
     [dana],
   );
+  await id(`INSERT INTO case_services (case_id, service) VALUES ($1, 'surveillance'), ($1, 'service_of_process'), ($1, 'later_kind')`, [openCase]);
+  await id(`INSERT INTO case_services (case_id, service) VALUES ($1, 'background_check')`, [closedCase]);
   const oldCase = await id(
     `INSERT INTO cases (title, client, jurisdiction, folder_path) VALUES ('Okafor background check', 'Dana Whitfield, Marlow & Pierce', 'Placer County', 'Z:\\Cases\\Okafor')`,
     [],

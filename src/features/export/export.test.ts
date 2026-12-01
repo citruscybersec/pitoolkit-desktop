@@ -72,11 +72,12 @@ describe('the files and their columns', () => {
     const [open, closed, old] = await records('cases');
     expect(open).toMatchObject({
       'Case ID': String(seeded.openCase), 'Case title': 'Harlow v. Brennan Logistics', Status: 'Open',
-      Type: 'Subpoena service', Client: 'Marlow & Pierce LLP', 'Client reference': 'MP-2026-118',
+      'Case type': 'Civil', 'Services provided': 'Service of process; Surveillance; later_kind',
+      Client: 'Marlow & Pierce LLP', 'Client reference': 'MP-2026-118',
       State: 'California', County: 'Sacramento', Court: 'Superior Court', 'Court case number': '00123-26CV',
       'Due date': '2026-04-15', Closed: '',
     });
-    expect(closed).toMatchObject({ Status: 'Closed', Closed: '2026-02-20 16:30', Client: 'Dana Whitfield, Marlow & Pierce LLP' });
+    expect(closed).toMatchObject({ 'Case type': 'Not set', 'Services provided': 'Background check', Status: 'Closed', Closed: '2026-02-20 16:30', Client: 'Dana Whitfield, Marlow & Pierce LLP' });
     // The older typed-text client and jurisdiction survive.
     expect(old).toMatchObject({
       Client: 'Dana Whitfield, Marlow & Pierce', 'Client (typed in older versions)': 'Dana Whitfield, Marlow & Pierce',

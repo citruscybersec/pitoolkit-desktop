@@ -781,6 +781,13 @@ textarea::placeholder {
   margin: 0 0 8px 24px;
 }
 
+/* ChoiceList (src/shared/ChoiceList.tsx): tick boxes in as many columns as fit. */
+.choice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  column-gap: 16px;
+}
+
 /* Switch (src/ui/Switch.tsx): a real checkbox drawn as an on/off switch. */
 .switch-label {
   display: flex;
