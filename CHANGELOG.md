@@ -8,9 +8,15 @@ PIToolkit fits itself to how you work.
 
 - A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
 - Sections you can switch off. In Settings, under Sections, turn off Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
+- Services provided on a case: tick all that apply (Service of process, Locate, Surveillance, Background check, Interviews and statements, Records retrieval, Other), for example locating and serving a subpoena. Filter the Cases list by service or by case type.
+- Categories for contacts: Subject, Vendor, Subcontractor, Database provider, Records provider, Law enforcement and Court, as many as apply. Filter the Contacts list by category. A contact can have a website, which opens in your browser.
+- A court date on a service job, the date the matter is to be heard. It shows on Today and the calendar.
+- Extra fees on a service job, such as out of county. Each goes on the invoice as its own line, under the job's fee. Save the fee names you use often, with their usual amount, in Settings, under Defaults. From a job, "Record a cost for this case" adds an expense, such as a records fee.
+- Three more kinds of calendar event: Meeting, Training and License renewal. A license renewal can be ticked done, like a deadline.
 
 ### Changed
 
+- Case type now says what kind of matter a case is: Civil, Insurance defense, Criminal defense, Domestic, Juvenile, Probate, Missing person or Other. The old types (subpoena service, surveillance, background) moved to the new "Services provided", and each case's type is "Not set" until you choose one.
 - The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
 - The Backup section in Settings links to the steps for moving to a new computer.
 - Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
