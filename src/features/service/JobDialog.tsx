@@ -12,6 +12,8 @@ import { getContact, type Contact } from '../../shared/contacts';
 import { listCaseContacts } from '../contacts/repo';
 import { casePeople, type CasePerson } from './people';
 import { Button, Callout, DateInput, Dialog, Field, FieldRow, MoneyInput, More, TextArea, TextInput } from '../../ui';
+import { loadSavedFees, type SavedFee } from '../../shared/savedFees';
+import { ExtraFeesField, newRowKey, type ExtraFeeRow } from './ExtraFeesField';
 import { ServiceJobMissingError, createJob, updateJob, type ServiceJob } from './repo';
 import { jobProblems, type JobInput, type Problems } from './rules';
 
@@ -39,6 +41,8 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
   const [instructions, setInstructions] = useState('');
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [feeHint, setFeeHint] = useState<string | null>(null);
+  const [extraFees, setExtraFees] = useState<ExtraFeeRow[]>([]);
+  const [savedFees, setSavedFees] = useState<SavedFee[]>([]);
   // The fee is for billing: with Billing off it is not asked for. A new job then has none, and a job keeps its own.
   const billing = useSectionOn('billing');
   const [problems, setProblems] = useState<Problems<JobInput>>({});
@@ -68,12 +72,24 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
     setInstructions(job?.instructions ?? '');
     setFeeCents(job ? job.feeCents : null);
     setFeeHint(null);
+    setExtraFees((job?.extraFees ?? []).map((fee) => ({ key: newRowKey(), id: fee.id, name: fee.name, amountCents: fee.amountCents })));
+    setSavedFees([]);
     setPeople([]);
     setCaseDueDate(null);
     setFillProblem(null);
     filledAddress.current = null;
-    if (job) return;
     let cancelled = false;
+    // The fee names saved in Settings, offered in one click. Without them the fees can still be typed.
+    loadSavedFees()
+      .then((fees) => {
+        if (!cancelled) setSavedFees(fees ?? []);
+      })
+      .catch((error: unknown) => console.error('The saved extra fee names could not be read.', error));
+    if (job) {
+      return () => {
+        cancelled = true;
+      };
+    }
     // Defaults the PI can change: the case's due date, and the people already on the case.
     getCase(caseId)
       .then((record) => {
@@ -155,6 +171,10 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       courtDate: courtDate === '' ? null : courtDate,
       instructions,
       feeCents: billing ? (feeCents ?? Number.NaN) : (job?.feeCents ?? 0),
+      // With Billing off the fees are not shown, so they are left as they are.
+      ...(billing
+        ? { extraFees: extraFees.map((row) => ({ ...(row.id !== undefined ? { id: row.id } : {}), name: row.name, amountCents: row.amountCents ?? Number.NaN })) }
+        : {}),
     };
     const found = jobProblems(input);
     setProblems(found);
@@ -293,6 +313,18 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
             </Field>
           )}
         </FieldRow>
+        {billing && (
+          <ExtraFeesField
+            rows={extraFees}
+            onChange={setExtraFees}
+            saved={savedFees}
+            feeCents={feeCents}
+            locked={billed}
+            lockedHint={`On invoice${job?.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so the extra fees cannot be changed here. While the invoice is a draft, take the job off it first.`}
+            disabled={saving}
+            problem={problems.extraFees}
+          />
+        )}
         <Field label="Instructions from the client" error={problems.instructions}>
           <TextArea value={instructions} onChange={setInstructions} rows={3} disabled={saving} />
         </Field>

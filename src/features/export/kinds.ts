@@ -3,7 +3,8 @@
 
 import { CASE_SERVICE_LABELS, CASE_SERVICES, CASE_TYPE_LABELS } from '../../shared/cases';
 import { CONTACT_CATEGORIES, CONTACT_CATEGORY_LABELS } from '../../shared/contacts';
-import { timeAmountCents } from '../billing/amounts';
+import { sumCents, timeAmountCents } from '../billing/amounts';
+import { extraFeesFrom } from '../billing/repo';
 import { date, dateTime, hours, int, money, utcStamp, yesNo, type Cell } from './csv';
 import * as repo from './repo';
 import type { Scope } from './repo';
@@ -36,6 +37,15 @@ function labelsCell(json: string, order: readonly string[], labels: Record<strin
   const list = Array.isArray(ids) ? ids.map(String) : [];
   const known = order.filter((id) => list.includes(id)).map((id) => labels[id]);
   return [...known, ...list.filter((id) => !order.includes(id))].join('; ');
+}
+
+/** A job's extra fees in one cell, "Out of county 25.00; Rush 40.00", and the fee with them. */
+function extraFeeCells(feeCents: number, json: string): [string, Cell] {
+  const extras = extraFeesFrom(json);
+  return [
+    extras.map((fee) => `${fee.name} ${(money(fee.amountCents) as { numeric: string }).numeric}`).join('; '),
+    money(sumCents([feeCents, ...extras.map((fee) => fee.amountCents)])),
+  ];
 }
 
 const servicesCell = (json: string) => labelsCell(json, CASE_SERVICES, CASE_SERVICE_LABELS);
@@ -155,19 +165,20 @@ const emailsKind: ExportKind = {
 const jobsKind: ExportKind = {
   id: 'service-jobs',
   fileName: 'Service jobs.csv',
-  description: 'Papers to be served: who, where, the outcome and the flat fee. Jobs not served are included.',
+  description: 'Papers to be served: who, where, the court date, the outcome, the flat fee and any extra fees. Jobs not served are included.',
   headings: [
     'Job ID', 'Case ID', 'Case title', 'Recipient', 'Recipient contact ID', 'Recipient contact name', 'Documents',
     'Service address', 'Serve by', 'Court date', 'Instructions', 'Status', 'Served', 'Served to', 'Relationship to recipient',
-    'Method', 'Address where served', 'Description of person served', 'Outcome notes', 'Fee', 'Invoice ID',
-    'Invoice number',
+    'Method', 'Address where served', 'Description of person served', 'Outcome notes', 'Fee', 'Extra fees',
+    'Fee with extra fees', 'Invoice ID', 'Invoice number',
   ],
   async read(scope) {
     return (await repo.fetchServiceJobs(scope)).map((r) => [
       int(r.id), int(r.caseId), r.caseTitle, r.recipientName, int(r.recipientContactId), r.recipientContactName ?? '',
       r.documents, r.serviceAddress, date(r.deadline), date(r.courtDate), r.instructions, label(SERVICE_STATUS, r.status),
       dateTime(r.servedAt), r.servedTo, r.servedRelationship, label(SERVICE_METHOD, r.servedMethod),
-      r.servedAddress, r.servedDescription, r.outcomeNotes, money(r.feeCents), int(r.invoiceId),
+      r.servedAddress, r.servedDescription, r.outcomeNotes, money(r.feeCents), ...extraFeeCells(r.feeCents, r.extrasJson),
+      int(r.invoiceId),
       r.invoiceNumber ?? '',
     ]);
   },
@@ -304,15 +315,15 @@ const serviceFeesKind: ExportKind = {
   id: 'service-fees',
   fileName: 'Service fees.csv',
   description:
-    'Flat fees for serving papers, with the invoice each is on, if any. The date is the day the papers were served, or the day the job was added if they have not been served. A cancelled job\'s fee is listed but cannot be charged.',
+    'Flat fees for serving papers, with any extra fees, and the invoice each is on, if any. The date is the day the papers were served, or the day the job was added if they have not been served. A cancelled job\'s fee is listed but cannot be charged.',
   headings: [
-    'Job ID', 'Case ID', 'Case title', 'Recipient', 'Date', 'Job status', 'Fee', 'Can be charged', 'Invoice ID',
-    'Invoice number', 'Invoice status',
+    'Job ID', 'Case ID', 'Case title', 'Recipient', 'Date', 'Job status', 'Fee', 'Extra fees', 'Fee with extra fees',
+    'Can be charged', 'Invoice ID', 'Invoice number', 'Invoice status',
   ],
   async read(scope) {
     return (await repo.fetchServiceFees(scope)).map((r) => [
       int(r.id), int(r.caseId), r.caseTitle, r.recipientName, date(r.feeDate), label(SERVICE_STATUS, r.status),
-      money(r.feeCents), yesNo(r.status !== 'cancelled'), int(r.invoiceId), r.invoiceNumber ?? '',
+      money(r.feeCents), ...extraFeeCells(r.feeCents, r.extrasJson), yesNo(r.status !== 'cancelled'), int(r.invoiceId), r.invoiceNumber ?? '',
       label(INVOICE_STATUS, r.invoiceStatus),
     ]);
   },

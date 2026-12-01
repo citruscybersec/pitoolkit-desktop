@@ -228,13 +228,23 @@ export async function prepareInvoice(invoiceId: number, options: { caseId?: numb
       rate: '',
       amount: formatMoney(expense.amountCents),
     })),
-    ...detail.serviceFees.map((fee) => ({
-      date: '',
-      description: `Service of papers on ${text(fee.recipientName)}`,
-      quantity: '',
-      rate: 'Flat fee',
-      amount: formatMoney(fee.feeCents),
-    })),
+    ...detail.serviceFees.flatMap((fee) => [
+      {
+        date: '',
+        description: `Service of papers on ${text(fee.recipientName)}`,
+        quantity: '',
+        rate: 'Flat fee',
+        amount: formatMoney(fee.feeCents),
+      },
+      // Each extra fee is its own line, under the job's fee.
+      ...fee.extraFees.map((extra) => ({
+        date: '',
+        description: `${text(extra.name)} (service on ${text(fee.recipientName)})`,
+        quantity: '',
+        rate: 'Extra fee',
+        amount: formatMoney(extra.amountCents),
+      })),
+    ]),
     ...detail.lines.map((line) => ({
       date: '',
       description: text(line.description),

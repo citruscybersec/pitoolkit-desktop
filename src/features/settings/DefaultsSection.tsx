@@ -4,12 +4,15 @@ import { errorMessage } from '../../lib/errors';
 import { useSectionOn } from '../../lib/sections';
 import { Button, Callout, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
 import { CaseFolderLocationRow } from './FolderRows';
+import { SavedFeesCard } from './SavedFeesCard';
 import { loadDefaults, saveDefaults, ValidationError, type LoadedDefaults } from './repo';
 import type { DefaultsValues, Problems } from './values';
 
 /** Settings › Defaults. The rates, fee and invoice numbers are Billing's, and hidden while it is off; the folder for new cases is not. */
 export function DefaultsSection() {
   const billing = useSectionOn('billing');
+  // Extra fees are charged on service jobs: offered while both sections are on.
+  const service = useSectionOn('service');
   const [loaded, setLoaded] = useState<LoadedDefaults | null>(null);
   const [values, setValues] = useState<DefaultsValues | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -138,6 +141,7 @@ export function DefaultsSection() {
           </Button>
         </div>
       </form>
+      {billing && service && <SavedFeesCard />}
     </section>
   );
 }

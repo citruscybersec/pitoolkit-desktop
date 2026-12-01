@@ -13,9 +13,11 @@ interface Props {
   expense: Expense | null;
   onClose: () => void;
   onSaved: () => void;
+  /** For a new expense: the description to start with, such as who a cost was for. */
+  initialDescription?: string;
 }
 
-export function ExpenseDialog({ open, caseId, expense, onClose, onSaved }: Props) {
+export function ExpenseDialog({ open, caseId, expense, onClose, onSaved, initialDescription = '' }: Props) {
   const [expenseDate, setExpenseDate] = useState('');
   const [description, setDescription] = useState('');
   const [amountCents, setAmountCents] = useState<number | null>(null);
@@ -27,11 +29,13 @@ export function ExpenseDialog({ open, caseId, expense, onClose, onSaved }: Props
   useEffect(() => {
     if (!open) return;
     setExpenseDate(expense?.expenseDate ?? todayIso());
-    setDescription(expense?.description ?? '');
+    setDescription(expense?.description ?? initialDescription);
     setAmountCents(expense?.amountCents ?? null);
     setBillable(expense?.billable ?? true);
     setChecked(false);
     setSaveError(null);
+    // Only when it opens: the starting text must not replace what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, expense]);
 
   const amountProblem =

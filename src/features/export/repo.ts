@@ -7,7 +7,7 @@
 // missing row.
 
 import { getDb } from '../../lib/db';
-import { listInvoices, type Invoice } from '../billing/repo';
+import { extraFeesSql, jobTotalSql, listInvoices, type Invoice } from '../billing/repo';
 
 /** Narrows what is read. Dates are inclusive `YYYY-MM-DD`. */
 export interface Scope {
@@ -59,6 +59,8 @@ export interface ServiceJobRow {
   status: Text; servedAt: Maybe; servedTo: Text; servedRelationship: Text; servedMethod: Text;
   servedAddress: Text; servedDescription: Text; outcomeNotes: Text; feeCents: number; invoiceId: Id | null;
   invoiceNumber: Maybe;
+  /** The job's extra fees, as `extraFeesSql` gives them. */
+  extrasJson: Text;
 }
 
 export interface ServiceAttemptRow {
@@ -99,6 +101,8 @@ export interface ExpenseRow {
 export interface ServiceFeeRow {
   id: Id; caseId: Id; caseTitle: Text; recipientName: Text; status: Text; feeDate: Maybe; feeCents: number;
   invoiceId: Id | null; invoiceNumber: Maybe; invoiceStatus: Maybe;
+  /** The job's extra fees, as `extraFeesSql` gives them. */
+  extrasJson: Text;
 }
 
 export interface InvoiceLineRow {
@@ -235,7 +239,7 @@ export async function fetchServiceJobs(scope: Scope): Promise<ServiceJobRow[]> {
        s.served_to AS servedTo, s.served_relationship AS servedRelationship, s.served_method AS servedMethod,
        s.served_address AS servedAddress, s.served_description AS servedDescription,
        s.outcome_notes AS outcomeNotes, s.fee_cents AS feeCents, s.invoice_id AS invoiceId,
-       i.number AS invoiceNumber
+       i.number AS invoiceNumber, ${extraFeesSql('s')} AS extrasJson
      FROM service_jobs s JOIN cases c ON c.id = s.case_id
        LEFT JOIN contacts k ON k.id = s.recipient_contact_id
        LEFT JOIN invoices i ON i.id = s.invoice_id${where.sql}
@@ -349,15 +353,15 @@ export async function fetchInvoices(scope: Scope): Promise<Invoice[]> {
 // job not served, the day it was added (the local day, as the PI saw it).
 const SERVICE_FEE_DATE = `COALESCE(substr(s.served_at, 1, 10), date(s.created_at, 'localtime'))`;
 
-/** Service jobs that carry a fee, for the billing export. A job with no fee is left out. */
+/** Service jobs that carry a fee or extra fees, for the billing export. A job with neither is left out. */
 export async function fetchServiceFees(scope: Scope): Promise<ServiceFeeRow[]> {
   const where = dateRange(caseWhere(scope, 's.case_id'), scope, SERVICE_FEE_DATE);
-  where.add('s.fee_cents > {}', 0);
+  where.add(`${jobTotalSql('s')} > {}`, 0);
   const db = await getDb();
   return db.select<ServiceFeeRow>(
     `SELECT s.id, s.case_id AS caseId, c.title AS caseTitle, s.recipient_name AS recipientName, s.status,
        ${SERVICE_FEE_DATE} AS feeDate, s.fee_cents AS feeCents, s.invoice_id AS invoiceId,
-       i.number AS invoiceNumber, i.status AS invoiceStatus
+       i.number AS invoiceNumber, i.status AS invoiceStatus, ${extraFeesSql('s')} AS extrasJson
      FROM service_jobs s JOIN cases c ON c.id = s.case_id
        LEFT JOIN invoices i ON i.id = s.invoice_id${where.sql}
      ORDER BY feeDate, s.id`,

@@ -24,6 +24,7 @@ const newJob: ServiceJob = {
   servedDescription: '',
   outcomeNotes: '',
   feeCents: 7500,
+  extraFees: [],
   invoiceId: null,
   invoiceNumber: null,
   createdAt: '2026-11-27 10:00:00',

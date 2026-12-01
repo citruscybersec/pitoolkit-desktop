@@ -9,9 +9,12 @@
 // writes it.
 
 import { getDb, isForeignKeyViolation } from '../../lib/db';
+import { describeError, log } from '../../lib/log';
+import { extraFeesFrom, extraFeesSql, type ExtraFee } from '../billing/repo';
 import type { CalendarEvent } from '../../shared/feature';
 import {
   ATTEMPT_OUTCOMES,
+  extraFeesProblem,
   SERVICE_METHODS,
   SERVICE_STATUSES,
   attemptProblems,
@@ -24,6 +27,7 @@ import {
   serviceRecordProblems,
   type AttemptInput,
   type AttemptOutcome,
+  type ExtraFeeInput,
   type JobInput,
   type ServiceMethod,
   type ServiceRecordInput,
@@ -54,7 +58,9 @@ export interface ServiceJob {
   servedDescription: string;
   outcomeNotes: string;
   feeCents: number;
-  /** Set by billing only. A billed job's fee cannot change. */
+  /** Extra fees, in order. Each is its own line on the invoice, under the fee; they go on and off it with the job. */
+  extraFees: ExtraFee[];
+  /** Set by billing only. A billed job's fee and extra fees cannot change. */
   invoiceId: number | null;
   /** The invoice's number, read alongside the job. */
   invoiceNumber: string | null;
@@ -99,7 +105,7 @@ const SELECT_JOB = `SELECT j.id, j.case_id AS caseId, c.title AS caseTitle, j.re
   j.court_date AS courtDate, j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
   j.served_relationship AS servedRelationship, j.served_method AS servedMethod, j.served_address AS servedAddress,
   j.served_description AS servedDescription, j.outcome_notes AS outcomeNotes, j.fee_cents AS feeCents,
-  j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt,
+  j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt, ${extraFeesSql('j')} AS extrasJson,
   (SELECT COUNT(*) FROM service_attempts a WHERE a.job_id = j.id) AS attemptCount,
   (SELECT MIN(a.attempted_at) FROM service_attempts a WHERE a.job_id = j.id) AS firstAttemptAt
 FROM service_jobs j
@@ -110,10 +116,13 @@ const SELECT_ATTEMPT = `SELECT id, job_id AS jobId, attempted_at AS attemptedAt,
   created_at AS createdAt
 FROM service_attempts`;
 
+type JobRow = Omit<ServiceJob, 'extraFees'> & { extrasJson: string | null };
+
 /** Guards against values the schema allows but the types do not (a row written by hand). */
-function normaliseJob(row: ServiceJob): ServiceJob {
+function normaliseJob({ extrasJson, ...row }: JobRow): ServiceJob {
   return {
     ...row,
+    extraFees: extraFeesFrom(extrasJson),
     status: SERVICE_STATUSES.includes(row.status) ? row.status : 'open',
     servedMethod: row.servedMethod === '' || SERVICE_METHODS.includes(row.servedMethod) ? row.servedMethod : 'other',
     attemptCount: Number(row.attemptCount),
@@ -134,7 +143,7 @@ function requireValid(problem: string | null) {
 export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
   checkId(caseId, 'case');
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(
+  const rows = await db.select<JobRow>(
     `${SELECT_JOB} WHERE j.case_id = $1
      ORDER BY CASE j.status WHEN 'open' THEN 0 ELSE 1 END,
        CASE WHEN j.status = 'open' THEN j.deadline IS NULL END, CASE WHEN j.status = 'open' THEN j.deadline END,
@@ -152,7 +161,7 @@ export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
  */
 export async function listOpenJobs(): Promise<ServiceJob[]> {
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(
+  const rows = await db.select<JobRow>(
     `${SELECT_JOB} WHERE j.status = 'open' AND c.status <> 'closed' ORDER BY j.deadline IS NULL, j.deadline, j.id`,
   );
   return rows.map(normaliseJob);
@@ -161,7 +170,7 @@ export async function listOpenJobs(): Promise<ServiceJob[]> {
 export async function getJob(id: number): Promise<ServiceJob | null> {
   checkId(id, 'job');
   const db = await getDb();
-  const rows = await db.select<ServiceJob>(`${SELECT_JOB} WHERE j.id = $1`, [id]);
+  const rows = await db.select<JobRow>(`${SELECT_JOB} WHERE j.id = $1`, [id]);
   return rows.length > 0 ? normaliseJob(rows[0]) : null;
 }
 
@@ -199,9 +208,79 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
     }
     throw error;
   }
-  const created = await getJob(result.lastInsertId);
+  const id = result.lastInsertId;
+  if (input.extraFees !== undefined && input.extraFees.length > 0) {
+    try {
+      await writeExtraFees(id, input.extraFees);
+    } catch (error) {
+      // The job itself is saved, and a form that saw an error would add it
+      // again. The job's page, where the PI lands next, lists the extra fees
+      // it has, so a missing one is seen there and can be added with Edit job.
+      log.warn('Extra fees not saved with the new service job', { jobId: id, error: describeError(error) });
+    }
+  }
+  const created = await getJob(id);
   if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service tab to find it.');
   return created;
+}
+
+const sameFees = (saved: readonly ExtraFee[], wanted: readonly ExtraFeeInput[]) =>
+  saved.length === wanted.length &&
+  saved.every((fee, n) => fee.name === wanted[n].name.trim() && fee.amountCents === wanted[n].amountCents && (wanted[n].id === undefined || wanted[n].id === fee.id));
+
+/**
+ * Makes a job's extra fees exactly `wanted`, in that order. Three statements,
+ * each whole on its own and each refused in SQL once the job is on an
+ * invoice: change the ones kept, add the new ones, then take away the rest.
+ * A failure part-way leaves a fee too many rather than one missing, and says
+ * so. Nothing is written when the fees are unchanged.
+ */
+async function writeExtraFees(jobId: number, wanted: readonly ExtraFeeInput[]): Promise<void> {
+  requireValid(extraFeesProblem(wanted));
+  const before = await mustGetJob(jobId);
+  if (sameFees(before.extraFees, wanted)) return;
+  if (before.invoiceId !== null) throw new Error(billedFeesMessage(before));
+  const list = JSON.stringify(
+    wanted.map((fee, n) => ({ id: fee.id ?? null, name: fee.name.trim(), amountCents: fee.amountCents, sortOrder: n + 1 })),
+  );
+  const unbilled = 'EXISTS (SELECT 1 FROM service_jobs WHERE id = $1 AND invoice_id IS NULL)';
+  const field = (name: string) =>
+    `(SELECT json_extract(w.value, '$.${name}') FROM json_each($2) w WHERE json_extract(w.value, '$.id') = service_job_fees.id)`;
+  const db = await getDb();
+  try {
+    await db.execute(
+      `UPDATE service_job_fees SET name = ${field('name')}, amount_cents = ${field('amountCents')}, sort_order = ${field('sortOrder')}
+       WHERE job_id = $1 AND id IN (SELECT json_extract(value, '$.id') FROM json_each($2)) AND ${unbilled}`,
+      [jobId, list],
+    );
+    await db.execute(
+      `INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order)
+       SELECT $1, json_extract(value, '$.name'), json_extract(value, '$.amountCents'), json_extract(value, '$.sortOrder')
+       FROM json_each($2) WHERE json_extract(value, '$.id') IS NULL AND ${unbilled}`,
+      [jobId, list],
+    );
+    // Only the fees the job had before that are no longer wanted: never one just added.
+    const kept = new Set(wanted.map((fee) => fee.id).filter((id) => id !== undefined));
+    const gone = before.extraFees.map((fee) => fee.id).filter((id) => !kept.has(id));
+    if (gone.length > 0) {
+      await db.execute(
+        `DELETE FROM service_job_fees WHERE job_id = $1 AND ${unbilled} AND id IN (SELECT value FROM json_each($2))`,
+        [jobId, JSON.stringify(gone)],
+      );
+    }
+  } catch (error) {
+    throw new Error(
+      `The extra fees may not all have been saved: ${error instanceof Error ? error.message : String(error)} Open the job and check its extra fees.`,
+      { cause: error },
+    );
+  }
+  const after = await mustGetJob(jobId);
+  // Put on an invoice in the moment between the check and the writes.
+  if (!sameFees(after.extraFees, wanted) && after.invoiceId !== null) throw new Error(billedFeesMessage(after));
+}
+
+function billedFeesMessage(job: ServiceJob): string {
+  return `This job is on invoice${job.invoiceNumber ? ` ${job.invoiceNumber}` : ''}, so its extra fees cannot be changed: they are printed on the invoice. While the invoice is a draft, you can take the job off it and then change them.`;
 }
 
 /**
@@ -212,6 +291,13 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
 export async function updateJob(id: number, input: JobInput): Promise<ServiceJob> {
   checkId(id, 'job');
   requireValid(firstProblem(jobProblems(input)));
+  if (input.extraFees !== undefined) {
+    // A billed job's extra fees are printed on the invoice: refuse before anything is written.
+    const before = await mustGetJob(id);
+    if (before.invoiceId !== null && !sameFees(before.extraFees, input.extraFees)) {
+      throw new Error(`${billedFeesMessage(before)} None of your changes were saved.`);
+    }
+  }
   const db = await getDb();
   let result;
   try {
@@ -251,6 +337,13 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
       );
     }
     throw new Error('The changes could not be saved. Please try again.');
+  }
+  if (input.extraFees !== undefined) {
+    try {
+      await writeExtraFees(id, input.extraFees);
+    } catch (error) {
+      throw new Error(`The other changes were saved. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
   }
   return mustGetJob(id);
 }

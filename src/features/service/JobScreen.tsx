@@ -270,6 +270,34 @@ export function JobScreen({ jobId }: { jobId: string }) {
               )}
             </span>,
           ],
+          [
+            'Extra fees',
+            job.extraFees.length === 0 ? (
+              <span key="x" className="muted">None</span>
+            ) : (
+              <span key="x">
+                {job.extraFees.map((fee) => (
+                  <span key={fee.id} className="service-extra-fee">
+                    {fee.name}: {formatMoney(fee.amountCents)}
+                  </span>
+                ))}
+                <span className="service-extra-fee service-extra-total">
+                  Fee and extra fees: {formatMoney(job.feeCents + job.extraFees.reduce((sum, fee) => sum + fee.amountCents, 0))}
+                </span>
+              </span>
+            ),
+          ],
+          [
+            'Costs',
+            <span key="c">
+              <Link to={`/cases/${job.caseId}/billing?cost-for=${encodeURIComponent(job.recipientName)}`} className="link">
+                Record a cost for this case
+              </Link>
+              <span className="service-extra-fee muted">
+                Such as ordering documents or paying for records. It is saved as an expense on the case.
+              </span>
+            </span>,
+          ],
         ] as [string, ReactNode][])
       : []),
     ['Instructions from the client', <Typed key="i" value={job.instructions} empty="None" />],

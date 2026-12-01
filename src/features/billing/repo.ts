@@ -26,7 +26,9 @@
 //   offers to put them back, which runs the same statements again.
 //
 // Service jobs belong to the service feature. This file reads them and
-// writes only their `invoice_id`.
+// writes only their `invoice_id`. A job's extra fees (`service_job_fees`) go
+// on and off an invoice with their job: the job's billed amount is its flat
+// fee plus its extra fees, and each extra fee is its own line under the job.
 
 import { getDb, isCheckViolation, isForeignKeyViolation, isUniqueViolation } from '../../lib/db';
 import { formatDate, formatMoney, nowLocalIso, todayIso } from '../../lib/format';
@@ -87,13 +89,25 @@ export interface Expense extends InvoiceLink {
   billable: boolean;
 }
 
+/** An extra fee on a service job, such as out-of-county work. */
+export interface ExtraFee {
+  id: number;
+  name: string;
+  amountCents: number;
+}
+
 /** A service job's fee, as billing sees it. */
 export interface ServiceFee extends InvoiceLink {
   id: number;
   caseId: number;
   recipientName: string;
   status: string;
+  /** The job's flat fee alone. */
   feeCents: number;
+  /** The job's extra fees, in their order. Each is its own line on the invoice, under the flat fee. */
+  extraFees: ExtraFee[];
+  /** The flat fee and the extra fees together: what the job adds to an invoice. */
+  totalCents: number;
 }
 
 export interface Invoice {
@@ -218,16 +232,41 @@ const timeAmountSql = (alias: string) => `((${alias}.minutes * ${alias}.rate_cen
 function itemsTotalSql(ref: string): string {
   return `((SELECT COALESCE(SUM(${timeAmountSql('tt')}), 0) FROM time_entries tt WHERE tt.invoice_id = ${ref})
   + (SELECT COALESCE(SUM(ee.amount_cents), 0) FROM expenses ee WHERE ee.invoice_id = ${ref})
-  + (SELECT COALESCE(SUM(ss.fee_cents), 0) FROM service_jobs ss WHERE ss.invoice_id = ${ref})
+  + (SELECT COALESCE(SUM(${jobTotalSql('ss')}), 0) FROM service_jobs ss WHERE ss.invoice_id = ${ref})
   + (SELECT COALESCE(SUM(ll.amount_cents), 0) FROM invoice_lines ll WHERE ll.invoice_id = ${ref}))`;
 }
 
-/** How many items and typed lines are on invoice `ref`. */
+/** How many items, extra fees and typed lines are on invoice `ref`. */
 function itemsCountSql(ref: string): string {
   return `((SELECT COUNT(*) FROM time_entries tt WHERE tt.invoice_id = ${ref})
   + (SELECT COUNT(*) FROM expenses ee WHERE ee.invoice_id = ${ref})
   + (SELECT COUNT(*) FROM service_jobs ss WHERE ss.invoice_id = ${ref})
+  + (SELECT COUNT(*) FROM service_job_fees xx WHERE xx.job_id IN (SELECT sx.id FROM service_jobs sx WHERE sx.invoice_id = ${ref}))
   + (SELECT COUNT(*) FROM invoice_lines ll WHERE ll.invoice_id = ${ref}))`;
+}
+
+/** What service job `alias` adds to an invoice: its flat fee and its extra fees. Identical to `ServiceFee.totalCents`. */
+export const jobTotalSql = (alias: string) =>
+  `(${alias}.fee_cents + (SELECT COALESCE(SUM(xf.amount_cents), 0) FROM service_job_fees xf WHERE xf.job_id = ${alias}.id))`;
+
+/** Service job `alias`'s extra fees, as a JSON array of `{ id, name, amountCents, sortOrder }`. */
+export const extraFeesSql = (alias: string) =>
+  `(SELECT json_group_array(json_object('id', xg.id, 'name', xg.name, 'amountCents', xg.amount_cents, 'sortOrder', xg.sort_order))
+    FROM service_job_fees xg WHERE xg.job_id = ${alias}.id)`;
+
+/** The extra fees read with `extraFeesSql`, in their order. */
+export function extraFeesFrom(json: unknown): ExtraFee[] {
+  let parsed: unknown = [];
+  try {
+    parsed = typeof json === 'string' ? JSON.parse(json) : [];
+  } catch {
+    parsed = [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return (parsed as { id: number; name: string; amountCents: number; sortOrder: number }[])
+    .filter((fee) => fee !== null && typeof fee === 'object' && Number.isSafeInteger(fee.id))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+    .map((fee) => ({ id: fee.id, name: String(fee.name), amountCents: Number(fee.amountCents) }));
 }
 
 /**
@@ -251,7 +290,7 @@ const ITEM_TABLES: Record<ItemKind, string> = {
 const BILLABLE_SQL: Record<ItemKind, string> = {
   time: 'billable = 1',
   expense: 'billable = 1',
-  service: "status <> 'cancelled' AND fee_cents > 0",
+  service: `status <> 'cancelled' AND ${jobTotalSql('service_jobs')} > 0`,
 };
 
 // ---------------------------------------------------------------------------
@@ -378,11 +417,21 @@ function toExpense(row: Row<Expense, 'billable'>): Expense {
 }
 
 const SELECT_SERVICE = `SELECT s.id, s.case_id AS caseId, s.recipient_name AS recipientName, s.status,
-  s.fee_cents AS feeCents, s.invoice_id AS invoiceId, i.number AS invoiceNumber, i.status AS invoiceStatus
+  s.fee_cents AS feeCents, ${extraFeesSql('s')} AS extrasJson,
+  s.invoice_id AS invoiceId, i.number AS invoiceNumber, i.status AS invoiceStatus
 FROM service_jobs s LEFT JOIN invoices i ON i.id = s.invoice_id`;
 
-function toServiceFee(row: ServiceFee): ServiceFee {
-  return { ...row, invoiceStatus: asStatus(row.invoiceStatus) };
+type ServiceFeeRow = Omit<ServiceFee, 'extraFees' | 'totalCents'> & { extrasJson: string | null };
+
+function toServiceFee({ extrasJson, ...row }: ServiceFeeRow): ServiceFee {
+  // Fee and extra fees come from the same statement, so the total always agrees with the lines.
+  const extraFees = extraFeesFrom(extrasJson);
+  return {
+    ...row,
+    invoiceStatus: asStatus(row.invoiceStatus),
+    extraFees,
+    totalCents: sumCents([row.feeCents, ...extraFees.map((fee) => fee.amountCents)]),
+  };
 }
 
 const SELECT_INVOICE = `SELECT i.id, i.case_id AS caseId, c.title AS caseTitle, i.number, i.issue_date AS issueDate,
@@ -553,10 +602,10 @@ export async function deleteExpense(id: number): Promise<void> {
 // ---------------------------------------------------------------------------
 // Service fees (read only, apart from invoice_id)
 
-/** A case's service jobs that carry a fee, oldest first. Cancelled jobs are included but are never billable. */
+/** A case's service jobs that carry a fee or extra fees, oldest first. Cancelled jobs are included but are never billable. */
 export async function listServiceFees(caseId: number): Promise<ServiceFee[]> {
   const db = await getDb();
-  const rows = await db.select<ServiceFee>(`${SELECT_SERVICE} WHERE s.case_id = $1 AND s.fee_cents > 0 ORDER BY s.id`, [
+  const rows = await db.select<ServiceFeeRow>(`${SELECT_SERVICE} WHERE s.case_id = $1 AND ${jobTotalSql('s')} > 0 ORDER BY s.id`, [
     caseId,
   ]);
   return rows.map(toServiceFee);
@@ -564,7 +613,7 @@ export async function listServiceFees(caseId: number): Promise<ServiceFee[]> {
 
 /** Whether a service fee can be put on an invoice now. */
 export function isBillableServiceFee(fee: ServiceFee): boolean {
-  return fee.invoiceId === null && fee.status !== 'cancelled' && fee.feeCents > 0;
+  return fee.invoiceId === null && fee.status !== 'cancelled' && fee.totalCents > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -674,7 +723,7 @@ export async function getInvoiceDetail(id: number): Promise<InvoiceDetail | null
       [id],
     ),
     db.select<Row<Expense, 'billable'>>(`${SELECT_EXPENSE} WHERE e.invoice_id = $1 ORDER BY e.expense_date, e.id`, [id]),
-    db.select<ServiceFee>(`${SELECT_SERVICE} WHERE s.invoice_id = $1 ORDER BY s.id`, [id]),
+    db.select<ServiceFeeRow>(`${SELECT_SERVICE} WHERE s.invoice_id = $1 ORDER BY s.id`, [id]),
     db.select<InvoiceLine>(
       `SELECT id, invoice_id AS invoiceId, description, amount_cents AS amountCents
        FROM invoice_lines WHERE invoice_id = $1 ORDER BY sort_order, id`,
@@ -699,7 +748,7 @@ export async function getInvoiceDetailsForCase(caseId: number): Promise<Map<numb
       [caseId],
     ),
     db.select<Row<Expense, 'billable'>>(`${SELECT_EXPENSE} WHERE e.invoice_id ${onCase} ORDER BY e.expense_date, e.id`, [caseId]),
-    db.select<ServiceFee>(`${SELECT_SERVICE} WHERE s.invoice_id ${onCase} ORDER BY s.id`, [caseId]),
+    db.select<ServiceFeeRow>(`${SELECT_SERVICE} WHERE s.invoice_id ${onCase} ORDER BY s.id`, [caseId]),
     db.select<InvoiceLine>(
       `SELECT id, invoice_id AS invoiceId, description, amount_cents AS amountCents
        FROM invoice_lines WHERE invoice_id ${onCase} ORDER BY sort_order, id`,
@@ -719,7 +768,7 @@ function detailFrom(
   invoice: Invoice,
   timeRows: Row<Omit<TimeEntry, 'amountCents'>, 'billable'>[],
   expenseRows: Row<Expense, 'billable'>[],
-  serviceRows: ServiceFee[],
+  serviceRows: ServiceFeeRow[],
   lines: InvoiceLine[],
 ): InvoiceDetail {
   const time = timeRows.map(toTimeEntry);
@@ -728,7 +777,7 @@ function detailFrom(
   const itemsTotalCents = sumCents([
     ...time.map((entry) => entry.amountCents),
     ...expenses.map((expense) => expense.amountCents),
-    ...serviceFees.map((fee) => fee.feeCents),
+    ...serviceFees.map((fee) => fee.totalCents),
     ...lines.map((line) => line.amountCents),
   ]);
   // A draft's total is always its items: use the sum of the lines just read, so the two always agree on screen.
@@ -744,9 +793,10 @@ function detailFrom(
   };
 }
 
-/** The number of items and typed lines on an invoice. */
+/** The number of items, extra fees and typed lines on an invoice. */
 export function itemCount(detail: InvoiceDetail): number {
-  return detail.time.length + detail.expenses.length + detail.serviceFees.length + detail.lines.length;
+  const extras = detail.serviceFees.reduce((n, fee) => n + fee.extraFees.length, 0);
+  return detail.time.length + detail.expenses.length + detail.serviceFees.length + extras + detail.lines.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -956,10 +1006,10 @@ async function reasonsNotAdded(chosen: Record<ItemKind, number[]>, invoiceId: nu
     const list = placeholders(ids.length, 1);
     const found = new Map<number, { label: string; reason: string | null }>();
     if (kind === 'service') {
-      const rows = await db.select<ServiceFee>(`${SELECT_SERVICE} WHERE s.id IN (${list})`, ids);
+      const rows = (await db.select<ServiceFeeRow>(`${SELECT_SERVICE} WHERE s.id IN (${list})`, ids)).map(toServiceFee);
       for (const row of rows) {
         const label = `The service fee for ${row.recipientName}`;
-        found.set(row.id, { label, reason: itemReason(row, invoiceId, row.status === 'cancelled' ? 'the job was cancelled' : row.feeCents <= 0 ? 'the job has no fee' : null) });
+        found.set(row.id, { label, reason: itemReason(row, invoiceId, row.status === 'cancelled' ? 'the job was cancelled' : row.totalCents <= 0 ? 'the job has no fee' : null) });
       }
     } else if (kind === 'time') {
       const rows = (await db.select<Row<Omit<TimeEntry, 'amountCents'>, 'billable'>>(`${SELECT_TIME} WHERE t.id IN (${list})`, ids)).map(toTimeEntry);
@@ -1372,8 +1422,8 @@ export async function getCaseBillingTotals(caseId: number): Promise<CaseBillingT
          WHERE t.case_id = $1 AND t.billable = 1 AND t.invoice_id IS NULL) AS unbilledMinutes,
        (SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e
          WHERE e.case_id = $1 AND e.billable = 1 AND e.invoice_id IS NULL) AS unbilledExpenseCents,
-       (SELECT COALESCE(SUM(s.fee_cents), 0) FROM service_jobs s
-         WHERE s.case_id = $1 AND s.invoice_id IS NULL AND s.status <> 'cancelled' AND s.fee_cents > 0) AS unbilledServiceCents,
+       (SELECT COALESCE(SUM(${jobTotalSql('s')}), 0) FROM service_jobs s
+         WHERE s.case_id = $1 AND s.invoice_id IS NULL AND s.status <> 'cancelled') AS unbilledServiceCents,
        (SELECT COALESCE(SUM(${itemsTotalSql('i.id')}), 0) FROM invoices i
          WHERE i.case_id = $1 AND i.status = 'draft') AS draftCents,
        (SELECT COALESCE(SUM(i.total_cents), 0) FROM invoices i
@@ -1400,8 +1450,8 @@ export async function listUnbilledByCase(): Promise<UnbilledCase[]> {
        SELECT e.case_id, 0, SUM(e.amount_cents), 0, COUNT(*) FROM expenses e
          WHERE e.invoice_id IS NULL AND e.billable = 1 GROUP BY e.case_id
        UNION ALL
-       SELECT s.case_id, 0, 0, SUM(s.fee_cents), COUNT(*) FROM service_jobs s
-         WHERE s.invoice_id IS NULL AND s.status <> 'cancelled' AND s.fee_cents > 0 GROUP BY s.case_id
+       SELECT s.case_id, 0, 0, SUM(${jobTotalSql('s')}), COUNT(*) FROM service_jobs s
+         WHERE s.invoice_id IS NULL AND s.status <> 'cancelled' AND ${jobTotalSql('s')} > 0 GROUP BY s.case_id
      )
      SELECT c.id AS caseId, c.title AS caseTitle, SUM(i.time_cents) AS timeCents, SUM(i.expense_cents) AS expenseCents,
        SUM(i.service_cents) AS serviceCents, SUM(i.n) AS itemCount

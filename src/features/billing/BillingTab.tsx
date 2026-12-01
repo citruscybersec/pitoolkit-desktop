@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { Link, navigate } from '../../app/router';
+import { Link, navigate, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMinutes, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
@@ -57,6 +57,17 @@ export function BillingTab({ record }: { record: CaseRecord }) {
   const [picking, setPicking] = useState(false);
   const [report, setReport] = useState<CreateInvoiceResult | null>(null);
   const service = useSectionOn('service');
+  // "Record a cost for this case" on a service job opens the expense form here, noting who it was for.
+  const route = useRoute();
+  const costFor = route.query.get('cost-for');
+  const [expenseStart, setExpenseStart] = useState('');
+  useEffect(() => {
+    if (costFor === null) return;
+    setExpenseStart(costFor.trim() === '' ? '' : `For ${costFor.trim().slice(0, 200)}: `);
+    setEditingExpense('new');
+    // Once open, the address loses its request, so going back or reloading does not open the form again.
+    navigate(`/cases/${record.id}/billing`, { replace: true });
+  }, [costFor, record.id]);
 
   const load = useCallback(async () => {
     try {
@@ -249,7 +260,21 @@ export function BillingTab({ record }: { record: CaseRecord }) {
                 columns={[
                   { key: 'who', header: 'Recipient', className: 'billing-wrap', render: (fee) => fee.recipientName },
                   { key: 'status', className: 'col-fit', header: 'Status', render: (fee) => SERVICE_STATUS_LABELS[fee.status] ?? fee.status },
-                  { key: 'fee', header: 'Fee', numeric: true, render: (fee) => formatMoney(fee.feeCents) },
+                  {
+                    key: 'fee',
+                    header: 'Fee',
+                    numeric: true,
+                    render: (fee) => (
+                      <>
+                        {formatMoney(fee.totalCents)}
+                        {fee.extraFees.length > 0 && (
+                          <span className="billing-extra-fees">
+                            {[`Flat fee ${formatMoney(fee.feeCents)}`, ...fee.extraFees.map((extra) => `${extra.name} ${formatMoney(extra.amountCents)}`)].join(' + ')}
+                          </span>
+                        )}
+                      </>
+                    ),
+                  },
                   {
                     key: 'billed',
                     className: 'col-fit',
@@ -316,9 +341,14 @@ export function BillingTab({ record }: { record: CaseRecord }) {
         open={editingExpense !== null}
         caseId={record.id}
         expense={editingExpense === 'new' ? null : editingExpense}
-        onClose={() => setEditingExpense(null)}
+        initialDescription={expenseStart}
+        onClose={() => {
+          setEditingExpense(null);
+          setExpenseStart('');
+        }}
         onSaved={() => {
           setEditingExpense(null);
+          setExpenseStart('');
           void load();
         }}
       />
