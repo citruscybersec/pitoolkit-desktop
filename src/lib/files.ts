@@ -656,7 +656,7 @@ const preview = (() => {
     async createCaseFolder(parent: string, name: string) {
       const siblings = entriesOf(parent);
       if (previewSimulation() === 'folder-create-fails') {
-        throw new Error(`The folder could not be created in "${parent}" (simulated: access is denied).`);
+        throw new Error(`Windows would not allow writing to "${joinPath(parent, safeName(name))}" (simulated). Check the folder's permissions.`);
       }
       const folderName = safeName(name);
       const path = joinPath(parent, folderName);
