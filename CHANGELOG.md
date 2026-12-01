@@ -8,6 +8,7 @@ PIToolkit fits itself to how you work.
 
 - A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
 - Sections you can switch off. In Settings, under Sections, turn off Service, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
+- The calendar by month or by week. Each kind of date has its own color and a small picture, explained under the calendar. A busy day shows what fits and "+3 more"; the week shows everything. Click a day to see its rundown, with the time, kind, case and place of each date, and add an event to that day.
 
 ### Changed
 
