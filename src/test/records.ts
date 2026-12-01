@@ -25,7 +25,7 @@ let engine: Promise<SqlJsStatic> | null = null;
 const sqlJs = () => (engine ??= initSqlJs());
 
 /** The table sqlx keeps its record of applied migrations in, exactly as sqlx 0.8 creates it. */
-const SQLX_MIGRATIONS_TABLE = `
+export const SQLX_MIGRATIONS_TABLE = `
 CREATE TABLE IF NOT EXISTS _sqlx_migrations (
     version BIGINT PRIMARY KEY,
     description TEXT NOT NULL,

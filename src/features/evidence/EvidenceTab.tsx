@@ -4,13 +4,14 @@ import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDateTime } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
-import { Button, Callout, EmptyState, Field, Select, Table } from '../../ui';
+import { Button, Callout, EmptyState, Field, Select, ShowMore, Table, useShowMore } from '../../ui';
 import { EvidenceDialog } from './EvidenceDialog';
 import { EVIDENCE_KINDS, EVIDENCE_KIND_LABELS, listEvidence, type EvidenceKind, type EvidenceSummary } from './repo';
 
 /** The case's evidence items, with a filter by kind. */
 export function EvidenceTab({ record }: { record: CaseRecord }) {
   const [kind, setKind] = useState<EvidenceKind | 'all'>('all');
+  const itemsShown = useShowMore(`${record.id} ${kind}`);
   const [items, setItems] = useState<EvidenceSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -63,25 +64,28 @@ export function EvidenceTab({ record }: { record: CaseRecord }) {
         <p className="muted">No evidence of this kind on this case. Choose “All kinds” to see everything.</p>
       )}
       {items !== null && items.length > 0 && (
-        <Table
-          caption="Evidence"
-          rows={items}
-          rowKey={(item) => item.id}
-          columns={[
-            {
-              key: 'title',
-              header: 'Title',
-              render: (item) => (
-                <Link to={`/evidence/${item.id}`} className="link">
-                  {item.title}
-                </Link>
-              ),
-            },
-            { key: 'kind', className: 'col-fit', header: 'Kind', render: (item) => EVIDENCE_KIND_LABELS[item.kind] },
-            { key: 'collected', className: 'col-fit', header: 'Collected', render: (item) => formatDateTime(item.collectedAt) || 'Not recorded' },
-            { key: 'files', header: 'Files', numeric: true, render: (item) => item.fileCount },
-          ]}
-        />
+        <>
+          <Table
+            caption="Evidence"
+            rows={items.slice(0, itemsShown.limit)}
+            rowKey={(item) => item.id}
+            columns={[
+              {
+                key: 'title',
+                header: 'Title',
+                render: (item) => (
+                  <Link to={`/evidence/${item.id}`} className="link">
+                    {item.title}
+                  </Link>
+                ),
+              },
+              { key: 'kind', className: 'col-fit', header: 'Kind', render: (item) => EVIDENCE_KIND_LABELS[item.kind] },
+              { key: 'collected', className: 'col-fit', header: 'Collected', render: (item) => formatDateTime(item.collectedAt) || 'Not recorded' },
+              { key: 'files', header: 'Files', numeric: true, render: (item) => item.fileCount },
+            ]}
+          />
+          <ShowMore shown={Math.min(itemsShown.limit, items.length)} total={items.length} noun="evidence items" onMore={itemsShown.more} />
+        </>
       )}
 
       <EvidenceDialog

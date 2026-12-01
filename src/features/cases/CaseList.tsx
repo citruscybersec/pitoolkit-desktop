@@ -4,10 +4,22 @@ import { getCaseListActions } from '../../app/registry';
 import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate } from '../../lib/format';
-import { listCases, type CaseRecord, type CaseStatus } from '../../shared/cases';
+import { listCasePage, type CaseListRow, type CaseStatus } from '../../shared/cases';
 import { CASE_STATUS_LABELS, CASE_TYPE_LABELS } from '../../shared/cases';
-import { listContacts } from '../../shared/contacts';
-import { Badge, Button, ButtonLink, Callout, EmptyState, Field, PageHeader, Select, Table, TextInput } from '../../ui';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Callout,
+  EmptyState,
+  Field,
+  PageHeader,
+  Select,
+  ShowMore,
+  Table,
+  TextInput,
+  useShowMore,
+} from '../../ui';
 
 type StatusView = CaseStatus | 'all';
 
@@ -19,14 +31,17 @@ const STATUS_VIEWS: { value: StatusView; label: string }[] = [
 ];
 
 export function CaseList() {
-  const [cases, setCases] = useState<CaseRecord[] | null>(null);
-  const [clientNames, setClientNames] = useState<Map<number, string>>(new Map());
+  const [cases, setCases] = useState<CaseListRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusView>('open');
   const [search, setSearch] = useState('');
   // Typing searches after a short pause, so each keystroke is not a query.
   const [appliedSearch, setAppliedSearch] = useState('');
   const latest = useRef(0);
+  // The first 100 that match, then 100 more at a time: the list never draws thousands of rows.
+  const { limit, more } = useShowMore(`${status} ${appliedSearch}`);
 
   useEffect(() => {
     const timer = setTimeout(() => setAppliedSearch(search), 250);
@@ -36,16 +51,18 @@ export function CaseList() {
   const load = useCallback(async () => {
     const request = ++latest.current;
     try {
-      const [records, contacts] = await Promise.all([listCases({ status, search: appliedSearch }), listContacts()]);
+      const page = await listCasePage({ status, search: appliedSearch }, limit);
       if (request !== latest.current) return; // a newer search is already on its way
-      setClientNames(new Map(contacts.map((contact) => [contact.id, contact.name])));
-      setCases(records);
+      setCases(page.rows);
+      setTotal(page.total);
       setLoadError(null);
     } catch (error) {
       if (request !== latest.current) return;
       setLoadError(errorMessage(error));
+    } finally {
+      if (request === latest.current) setLoadingMore(false);
     }
-  }, [status, appliedSearch]);
+  }, [status, appliedSearch, limit]);
 
   useEffect(() => {
     void load();
@@ -134,9 +151,7 @@ export function CaseList() {
             {
               key: 'client',
               header: 'Client',
-              render: (record) =>
-                (record.clientContactId !== null && clientNames.get(record.clientContactId)) ||
-                record.client || <span className="muted">Not set</span>,
+              render: (record) => record.clientName || record.client || <span className="muted">Not set</span>,
             },
             { key: 'type', className: 'col-fit', header: 'Type', render: (record) => CASE_TYPE_LABELS[record.caseType] },
             {
@@ -154,6 +169,18 @@ export function CaseList() {
               ),
             },
           ]}
+        />
+      )}
+      {cases !== null && cases.length > 0 && (
+        <ShowMore
+          shown={cases.length}
+          total={total}
+          noun="cases"
+          busy={loadingMore}
+          onMore={() => {
+            setLoadingMore(true);
+            more();
+          }}
         />
       )}
     </section>

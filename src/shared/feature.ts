@@ -19,7 +19,10 @@ export interface FeatureModule {
   routes?: { path: string; render: (params: Record<string, string>) => ReactNode }[];
   caseTabs?: { id: string; label: string; order: number; render: (props: { record: CaseRecord }) => ReactNode }[];
   caseListActions?: { label: string; path: string; order: number }[];
-  calendarEvents?: (from: string, to: string) => Promise<CalendarEvent[]>; // inclusive YYYY-MM-DD
+  // Inclusive YYYY-MM-DD. With `options.openOnlyBefore`, dates before that
+  // day that are done, or can never be overdue (a court date, an event), may
+  // be left out: Today asks that way, so years of past dates are not read.
+  calendarEvents?: (from: string, to: string, options?: CalendarQueryOptions) => Promise<CalendarEvent[]>;
   // `folderPath` is the case folder. `file.name` is the file's name from the
   // case folder: for a file saved into a subfolder it has the subfolders in
   // front (`Court documents\\Complaint.pdf`), so `caseFilePath(folderPath,
@@ -44,3 +47,9 @@ export type FeatureRoute = NonNullable<FeatureModule['routes']>[number];
 export type CaseTab = NonNullable<FeatureModule['caseTabs']>[number];
 export type CaseListAction = NonNullable<FeatureModule['caseListActions']>[number];
 export type CaseFileSavedContext = Parameters<NonNullable<FeatureModule['onCaseFileSaved']>>[0];
+
+/** What a calendar source may leave out. Leaving out nothing is always correct. */
+export interface CalendarQueryOptions {
+  /** `YYYY-MM-DD`: before this day, only dates still to finish (not done, and a task, deadline, reminder or update due) are wanted. */
+  openOnlyBefore?: string;
+}

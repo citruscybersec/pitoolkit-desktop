@@ -14,6 +14,7 @@ import { createElement, Fragment, type ReactNode } from 'react';
 
 import type {
   CalendarEvent,
+  CalendarQueryOptions,
   CaseFileSavedContext,
   CaseListAction,
   CaseTab,
@@ -60,7 +61,7 @@ export interface Registry {
   /** Buttons beside "New case" of the sections that are on, by order. */
   readonly caseListActions: readonly CaseListAction[];
   collectCalendarEvents(from: string, to: string): Promise<CalendarEvent[]>;
-  loadCalendarEvents(from: string, to: string): Promise<CalendarLoadResult>;
+  loadCalendarEvents(from: string, to: string, options?: CalendarQueryOptions): Promise<CalendarLoadResult>;
   runCaseFileSavedHooks(ctx: CaseFileSavedContext): Promise<void>;
   runAppStartHooks(): Promise<void>;
 }
@@ -155,11 +156,11 @@ export function createRegistry(
 
   const actionEntries = features.flatMap((f) => inSection(f, f.caseListActions)).sort((a, b) => byOrder(a.item, b.item));
 
-  async function loadCalendarEvents(from: string, to: string): Promise<CalendarLoadResult> {
+  async function loadCalendarEvents(from: string, to: string, options?: CalendarQueryOptions): Promise<CalendarLoadResult> {
     const sources = features.filter((f) => f.calendarEvents && on(f));
     const results = await Promise.allSettled(
       // Wrapped so a source that throws before returning a promise is caught too.
-      sources.map(async (f) => f.calendarEvents!(from, to)),
+      sources.map(async (f) => (options ? f.calendarEvents!(from, to, options) : f.calendarEvents!(from, to))),
     );
     const events: CalendarEvent[] = [];
     const failed: string[] = [];
@@ -258,8 +259,8 @@ export function collectCalendarEvents(from: string, to: string): Promise<Calenda
 }
 
 /** Like `collectCalendarEvents`, and also says which features failed, so a screen can mention it. */
-export function loadCalendarEvents(from: string, to: string): Promise<CalendarLoadResult> {
-  return registry().loadCalendarEvents(from, to);
+export function loadCalendarEvents(from: string, to: string, options?: CalendarQueryOptions): Promise<CalendarLoadResult> {
+  return registry().loadCalendarEvents(from, to, options);
 }
 
 /** Runs `onCaseFileSaved` of every feature whose section is on. Never rejects; failures are logged. */

@@ -4,9 +4,9 @@ import { loadCalendarEvents } from '../../app/registry';
 import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, formatTime, todayIso } from '../../lib/format';
-import { listCases } from '../../shared/cases';
+import { caseTitlesFor } from '../../shared/cases';
 import type { CalendarEvent } from '../../shared/feature';
-import { Badge, Button, Callout, EmptyState, PageHeader } from '../../ui';
+import { Badge, Button, Callout, EmptyState, PageHeader, ShowMore, useShowMore } from '../../ui';
 import { addDays, groupForToday, KIND_LABELS, UPCOMING_DAYS, type TodayGroups } from './groups';
 
 const EARLIEST = '1970-01-01';
@@ -38,18 +38,22 @@ export function TodayScreen() {
     setToday(day);
     const mine = ++requestId.current;
     try {
-      const [result, cases] = await Promise.all([
-        loadCalendarEvents(EARLIEST, addDays(day, UPCOMING_DAYS)),
-        // Case names are a nicety; without them the rows still show.
-        listCases().catch((error: unknown) => {
-          console.error('Case names could not be loaded for Today.', error);
-          return [];
-        }),
-      ]);
+      // Before today only what is still to finish: past court dates and done items are not read.
+      const result = await loadCalendarEvents(EARLIEST, addDays(day, UPCOMING_DAYS), { openOnlyBefore: day });
       if (mine !== requestId.current) return;
-      setCaseTitles(new Map(cases.map((c) => [c.id, c.title])));
+      const grouped = groupForToday(result.events, day);
+      // Case names are a nicety; without them the rows still show. Only the cases on the screen are read.
+      const caseIds = [...grouped.overdue, ...grouped.today, ...grouped.upcoming].flatMap((event) =>
+        event.caseId !== undefined ? [event.caseId] : [],
+      );
+      const titles = await caseTitlesFor(caseIds).catch((error: unknown) => {
+        console.error('Case names could not be loaded for Today.', error);
+        return new Map<number, string>();
+      });
+      if (mine !== requestId.current) return;
+      setCaseTitles(titles);
       setFailed(result.failed);
-      setGroups(groupForToday(result.events, day));
+      setGroups(grouped);
       setLoadError(null);
     } catch (error) {
       if (mine === requestId.current) setLoadError(errorMessage(error));
@@ -131,6 +135,8 @@ function Group({
   caseTitles: Map<number, string>;
   overdue?: boolean;
 }) {
+  // Years of overdue dates would make a very long page: 100 at a time.
+  const { limit, more } = useShowMore();
   return (
     <section className="today-group" aria-label={title}>
       <h2>
@@ -140,7 +146,7 @@ function Group({
         <p className="muted">{emptyText}</p>
       ) : (
         <ul className="today-list">
-          {events.map((event) => {
+          {events.slice(0, limit).map((event) => {
             const caseTitle = event.caseId !== undefined ? caseTitles.get(event.caseId) : undefined;
             return (
               <li key={event.id} className="today-row">
@@ -162,6 +168,7 @@ function Group({
           })}
         </ul>
       )}
+      <ShowMore shown={Math.min(limit, events.length)} total={events.length} noun="dates" onMore={more} />
     </section>
   );
 }

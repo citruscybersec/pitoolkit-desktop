@@ -493,6 +493,19 @@ a.tab {
   overflow: hidden;
 }
 
+/* "Showing 100 of 2,840 cases. Show 100 more" under a long list */
+.show-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.show-more p {
+  margin: 0;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;

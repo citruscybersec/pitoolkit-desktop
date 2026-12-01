@@ -21,14 +21,14 @@ import {
 } from '../../lib/settings';
 import { CASE_STATUS_LABELS, CASE_TYPE_LABELS, getCase, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
-import { getInvoiceDetail, INVOICE_STATUS_LABELS } from '../billing/repo';
-import { EVIDENCE_KIND_LABELS, listEvidence, listLinkedFiles, type EvidenceSummary } from '../evidence/repo';
-import { getJob, listAttempts, listJobsForCase, type ServiceAttempt, type ServiceJob } from '../service/repo';
+import { getInvoiceDetail, getInvoiceDetailsForCase, INVOICE_STATUS_LABELS } from '../billing/repo';
+import { EVIDENCE_KIND_LABELS, listEvidence, listLinkedFilesForCase, type EvidenceSummary } from '../evidence/repo';
+import { getJob, listAttempts, listAttemptsForCase, listJobsForCase, type ServiceAttempt, type ServiceJob } from '../service/repo';
 import { ATTEMPT_OUTCOME_LABELS, SERVICE_METHOD_LABELS } from '../service/rules';
 import { BUSINESS_SETTINGS_PATH, caseDetailsPath } from '../service/checklist';
 import { buildProofSummary } from '../service/summary';
 import { sessionMinutes, totalSessionMinutes } from '../surveillance/logic';
-import { listEntries, listSessions, type SessionEntry, type SurveillanceSession } from '../surveillance/repo';
+import { listEntries, listEntriesForCase, listSessions, type SessionEntry, type SurveillanceSession } from '../surveillance/repo';
 import type { TemplateData, TemplateRow } from './engine';
 import {
   dateTimeParts,
@@ -72,6 +72,29 @@ const SETTINGS_LINK = { to: BUSINESS_SETTINGS_PATH, label: 'Open Settings' };
 const caseLink = (caseId: number) => ({ to: caseDetailsPath(caseId), label: 'Edit the case' });
 
 // ---------------------------------------------------------------------------
+// Reads shared while in flight
+//
+// A case's Documents tab checks every document it offers at once (the report,
+// the surveillance log, one card per invoice), and each check reads the
+// business details, the case and its client. Identical reads that are under
+// way at the same moment are sent once and shared; once one finishes, the
+// next read asks the database again, so a document always holds the record
+// as it is when it is made.
+
+const inFlight = new Map<string, Promise<unknown>>();
+
+function shared<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const running = inFlight.get(key) as Promise<T> | undefined;
+  if (running) return running;
+  const started = read().finally(() => inFlight.delete(key));
+  inFlight.set(key, started);
+  return started;
+}
+
+const sharedCase = (id: number) => shared(`case ${id}`, () => getCase(id));
+const sharedContact = (id: number) => shared(`contact ${id}`, () => getContact(id));
+
+// ---------------------------------------------------------------------------
 // Business details, on every document
 
 export interface BusinessDetails {
@@ -83,7 +106,11 @@ export interface BusinessDetails {
   email: string;
 }
 
-export async function loadBusinessDetails(): Promise<BusinessDetails> {
+export function loadBusinessDetails(): Promise<BusinessDetails> {
+  return shared('business details', readBusinessDetails);
+}
+
+async function readBusinessDetails(): Promise<BusinessDetails> {
   const [businessName, investigatorName, licenseNumber, address, phone, email] = await Promise.all(
     ([BUSINESS_NAME, INVESTIGATOR_NAME, LICENSE_NUMBER, BUSINESS_ADDRESS, BUSINESS_PHONE, BUSINESS_EMAIL] as const).map((key) => getSetting(key)),
   );
@@ -144,7 +171,7 @@ export function businessMissing(business: BusinessDetails, needs: { license: boo
 /** The client's name: the linked contact, or the client typed on cases from test build 0.1.0. */
 async function clientName(record: CaseRecord): Promise<string> {
   if (record.clientContactId !== null) {
-    const contact = await getContact(record.clientContactId).catch(() => null);
+    const contact = await sharedContact(record.clientContactId).catch(() => null);
     if (contact) return text(contact.name);
   }
   return text(record.client);
@@ -168,15 +195,21 @@ function courtTags(record: CaseRecord): TemplateRow {
 // Invoice
 
 /** The invoice document for one invoice. For an invoice that is not a draft, the total is the one stored when it was sent. */
-export async function prepareInvoice(invoiceId: number): Promise<PreparedDocument> {
-  const detail = await getInvoiceDetail(invoiceId);
+export async function prepareInvoice(invoiceId: number, options: { caseId?: number } = {}): Promise<PreparedDocument> {
+  // A case's Documents tab checks all its invoices at once: given the case,
+  // they share one read of every invoice on it instead of one read each.
+  const ofCase =
+    options.caseId !== undefined
+      ? (await shared(`invoices of case ${options.caseId}`, () => getInvoiceDetailsForCase(options.caseId!))).get(invoiceId)
+      : undefined;
+  const detail = ofCase ?? (await getInvoiceDetail(invoiceId));
   if (!detail) throw new Error('This invoice no longer exists. It may have been deleted.');
   const { invoice } = detail;
-  const record = await getCase(invoice.caseId);
+  const record = await sharedCase(invoice.caseId);
   if (!record) throw new Error('The case for this invoice no longer exists.');
   const [business, contact] = await Promise.all([
     loadBusinessDetails(),
-    invoice.billToContactId !== null ? getContact(invoice.billToContactId).catch(() => null) : Promise.resolve(null),
+    invoice.billToContactId !== null ? sharedContact(invoice.billToContactId).catch(() => null) : Promise.resolve(null),
   ]);
 
   // The same items, in the same order, as the invoice screen lists them.
@@ -473,7 +506,7 @@ function serviceResult(job: ServiceJob, attempts: ServiceAttempt[]): string {
 
 /** The investigation report for a case, with the chosen sections. */
 export async function prepareInvestigationReport(caseId: number, sections: ReportSections = ALL_REPORT_SECTIONS): Promise<PreparedDocument> {
-  const record = await getCase(caseId);
+  const record = await sharedCase(caseId);
   if (!record) throw new Error('This case no longer exists.');
   const [business, client] = await Promise.all([loadBusinessDetails(), clientName(record)]);
 
@@ -483,17 +516,17 @@ export async function prepareInvestigationReport(caseId: number, sections: Repor
 
   let sessionRows: TemplateRow[] = [];
   if (sections.surveillance) {
-    sessionRows = await Promise.all(
-      sessions.map(async (session, index) => sessionRow(session, index + 1, await listEntries(session.id))),
-    );
+    // One read for every session's entries, however many sessions there are.
+    const entries = await listEntriesForCase(caseId);
+    sessionRows = sessions.map((session, index) => sessionRow(session, index + 1, entries.get(session.id) ?? []));
   }
 
   let evidenceRows: TemplateRow[] = [];
   if (sections.evidence) {
-    const items = evidenceOrder(await listEvidence(caseId));
-    evidenceRows = await Promise.all(
-      items.map(async (item, index) => {
-        const files = item.fileCount > 0 ? await listLinkedFiles(item.id) : [];
+    const [listed, filesByItem] = await Promise.all([listEvidence(caseId), listLinkedFilesForCase(caseId)]);
+    const items = evidenceOrder(listed);
+    evidenceRows = items.map((item, index) => {
+        const files = filesByItem.get(item.id) ?? [];
         const sessionNumber = item.surveillanceSessionId !== null ? sessionNumbers.get(item.surveillanceSessionId) : undefined;
         const session = sessions.find((s) => s.id === item.surveillanceSessionId);
         return {
@@ -513,24 +546,19 @@ export async function prepareInvestigationReport(caseId: number, sections: Repor
           session: session && sessionNumber ? `Session ${sessionNumber}, ${longDate(session.sessionDate)}` : '',
           files: files.join('\n'),
         };
-      }),
-    );
+      });
   }
 
   let serviceRows: TemplateRow[] = [];
   if (sections.service) {
-    const jobs = [...(await listJobsForCase(caseId))].sort((a, b) => a.id - b.id);
-    serviceRows = await Promise.all(
-      jobs.map(async (job) => {
-        const attempts = await listAttempts(job.id);
-        return {
-          recipient: text(job.recipientName),
-          documents: text(job.documents),
-          status: SERVICE_STATUS_TEXT[job.status],
-          result: serviceResult(job, attempts),
-        };
-      }),
-    );
+    const [listed, attemptsByJob] = await Promise.all([listJobsForCase(caseId), listAttemptsForCase(caseId)]);
+    const jobs = [...listed].sort((a, b) => a.id - b.id);
+    serviceRows = jobs.map((job) => ({
+      recipient: text(job.recipientName),
+      documents: text(job.documents),
+      status: SERVICE_STATUS_TEXT[job.status],
+      result: serviceResult(job, attemptsByJob.get(job.id) ?? []),
+    }));
   }
 
   const data: TemplateData = {
@@ -581,7 +609,7 @@ export async function prepareInvestigationReport(caseId: number, sections: Repor
  * report, oldest first, so "Session 2" is the same session in both.
  */
 export async function prepareSurveillanceLog(caseId: number, sessionId: number | null): Promise<PreparedDocument> {
-  const record = await getCase(caseId);
+  const record = await sharedCase(caseId);
   if (!record) throw new Error('This case no longer exists.');
   const [business, client, all] = await Promise.all([loadBusinessDetails(), clientName(record), listSessions(caseId)]);
   const numbered = chronological(all).map((session, index) => ({ session, number: index + 1 }));
@@ -590,7 +618,11 @@ export async function prepareSurveillanceLog(caseId: number, sessionId: number |
     throw new Error('This surveillance session no longer exists. It may have been deleted.');
   }
 
-  const logs = await Promise.all(chosen.map(async (item) => ({ ...item, entries: await listEntries(item.session.id) })));
+  // One session: its own entries. Every session: one read for the whole case.
+  const byCase = sessionId === null ? await listEntriesForCase(caseId) : null;
+  const logs = await Promise.all(
+    chosen.map(async (item) => ({ ...item, entries: byCase ? (byCase.get(item.session.id) ?? []) : await listEntries(item.session.id) })),
+  );
   const rows: TemplateRow[] = logs.map(({ session, number, entries }) => {
     const minutes = sessionMinutes(session);
     return { ...sessionRow(session, number, entries), length: minutes === null ? '' : formatMinutes(minutes) };

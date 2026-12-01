@@ -5,7 +5,7 @@ import { openFolder, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { todayIso } from '../../lib/format';
 import { useSectionsOff } from '../../lib/sections';
-import { listCases, type CaseRecord } from '../../shared/cases';
+import { listCaseChoices, type CaseChoice } from '../../shared/cases';
 import { Badge, Button, Callout, Card, DateInput, EmptyState, Field, FieldRow, More, PageHeader, Select, Table } from '../../ui';
 import { runExport, type ExportPlan, type ExportResult, type FileResult, type Progress } from './engine';
 import { billingRangeProblem } from './rules';
@@ -19,7 +19,7 @@ function firstOfMonth(): string {
 export function ExportScreen() {
   // A section that is off is only hidden: its records are still the PI's, and still exported.
   const off = useSectionsOff();
-  const [cases, setCases] = useState<CaseRecord[] | null>(null);
+  const [cases, setCases] = useState<CaseChoice[] | null>(null);
   const [casesError, setCasesError] = useState<string | null>(null);
   const [caseId, setCaseId] = useState('');
   const [from, setFrom] = useState(firstOfMonth);
@@ -39,7 +39,7 @@ export function ExportScreen() {
 
   const loadCases = useCallback(async () => {
     try {
-      const list = await listCases({ status: 'all' });
+      const list = await listCaseChoices();
       if (!mounted.current) return;
       setCases(list);
       setCasesError(null);

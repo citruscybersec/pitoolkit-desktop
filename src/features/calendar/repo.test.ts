@@ -13,6 +13,7 @@ import {
   listCalendarEvents,
   listCaseDueDates,
   listOwnEventDates,
+  listOwnEventPlaces,
   setOwnEventDone,
   updateOwnEvent,
 } from './repo';
@@ -158,5 +159,19 @@ describe('what the feature supplies and how the calendar copes with failures', (
     const result = await registry.loadCalendarEvents('2026-11-01', '2026-11-30');
     expect(result.failed).toEqual(['service']);
     expect(result.events.map((e) => e.id).sort()).toEqual([expect.stringMatching(/^calendar-/), 'task-1']);
+  });
+});
+
+describe('the places of one day', () => {
+  it('reads the place of each own event on that day only, and leaves out events with none', async () => {
+    await createOwnEvent(input('2026-11-16', { title: 'Hearing', location: 'Courtroom 4, Example County Court' }));
+    await createOwnEvent(input('2026-11-16', { title: 'Call the client' }));
+    await createOwnEvent(input('2026-11-17', { title: 'Site visit', location: '12 Example Street' }));
+    const own = await listOwnEventDates('2026-11-16', '2026-11-16');
+    const places = await listOwnEventPlaces('2026-11-16');
+    expect(places.size).toBe(1);
+    const hearing = own.find((e) => e.title === 'Hearing')!;
+    expect(places.get(hearing.id)).toBe('Courtroom 4, Example County Court');
+    expect((await listOwnEventPlaces('2026-11-18')).size).toBe(0);
   });
 });

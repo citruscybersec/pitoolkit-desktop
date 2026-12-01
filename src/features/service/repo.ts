@@ -357,6 +357,23 @@ export async function listAttempts(jobId: number): Promise<ServiceAttempt[]> {
   }));
 }
 
+/** Every attempt on every job of a case, by job id, numbered and ordered as `listAttempts` gives them. One statement for the whole case. */
+export async function listAttemptsForCase(caseId: number): Promise<Map<number, ServiceAttempt[]>> {
+  checkId(caseId, 'case');
+  const db = await getDb();
+  const rows = await db.select<Omit<ServiceAttempt, 'number'>>(
+    `${SELECT_ATTEMPT} WHERE job_id IN (SELECT id FROM service_jobs WHERE case_id = $1) ORDER BY job_id, attempted_at, id`,
+    [caseId],
+  );
+  const byJob = new Map<number, ServiceAttempt[]>();
+  for (const row of rows) {
+    const list = byJob.get(row.jobId) ?? [];
+    list.push({ ...row, outcome: ATTEMPT_OUTCOMES.includes(row.outcome) ? row.outcome : 'other', number: list.length + 1 });
+    byJob.set(row.jobId, list);
+  }
+  return byJob;
+}
+
 /**
  * On a served job, the time of service must stay no earlier than the first
  * attempt. Given the attempt times the job would have after a change, says

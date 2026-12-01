@@ -2,8 +2,21 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
-import { CONTACT_KIND_LABELS, listContacts, type Contact, type ContactFilter } from '../../shared/contacts';
-import { Badge, Button, ButtonLink, Callout, EmptyState, Field, PageHeader, Select, Table, TextInput } from '../../ui';
+import { CONTACT_KIND_LABELS, listContactPage, type ContactFilter, type ContactListRow } from '../../shared/contacts';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Callout,
+  EmptyState,
+  Field,
+  PageHeader,
+  Select,
+  ShowMore,
+  Table,
+  TextInput,
+  useShowMore,
+} from '../../ui';
 
 const SHOW_OPTIONS = [
   { value: 'all', label: 'Everyone' },
@@ -21,28 +34,43 @@ function filterFor(show: string, search: string): ContactFilter {
 
 export function ContactList() {
   const [search, setSearch] = useState('');
+  // Typing searches after a short pause, so each keystroke is not a query.
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [show, setShow] = useState('all');
-  const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [contacts, setContacts] = useState<ContactListRow[] | null>(null);
+  const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // The first 100 that match, then 100 more at a time.
+  const { limit, more } = useShowMore(`${show} ${appliedSearch}`);
 
-  const filtering = search.trim() !== '' || show !== 'all';
+  const filtering = appliedSearch.trim() !== '' || show !== 'all';
+
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     let current = true;
-    listContacts(filterFor(show, search))
-      .then((rows) => {
+    listContactPage(filterFor(show, appliedSearch), limit)
+      .then((page) => {
         if (!current) return;
-        setContacts(rows);
+        setContacts(page.rows);
+        setTotal(page.total);
         setLoadError(null);
       })
       .catch((error: unknown) => {
         if (current) setLoadError(errorMessage(error));
+      })
+      .finally(() => {
+        if (current) setLoadingMore(false);
       });
     return () => {
       current = false;
     };
-  }, [search, show, attempt]);
+  }, [appliedSearch, show, limit, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -117,6 +145,18 @@ export function ContactList() {
             { key: 'email', header: 'Email', render: (contact) => contact.email },
             { key: 'phone', className: 'col-fit', header: 'Phone', render: (contact) => contact.phone },
           ]}
+        />
+      )}
+      {contacts !== null && contacts.length > 0 && (
+        <ShowMore
+          shown={contacts.length}
+          total={total}
+          noun="contacts"
+          busy={loadingMore}
+          onMore={() => {
+            setLoadingMore(true);
+            more();
+          }}
         />
       )}
     </section>

@@ -4,7 +4,7 @@
 
 import { appFolderKind, getAppFolders, type AppFolders } from '../../lib/folders';
 import { BACKUP_FOLDER, DEFAULT_PARENT_FOLDER, getSetting } from '../../lib/settings';
-import { listCases } from '../../shared/cases';
+import { listCaseChoices } from '../../shared/cases';
 
 export interface InAppFolders {
   /** How many cases, open or closed, have their folder there. */
@@ -40,7 +40,7 @@ export function findInAppFolders(
 export async function checkInAppFolders(): Promise<{ found: InAppFolders; program: string | null } | null> {
   const folders = await getAppFolders();
   if (folders.program === null && folders.data.length === 0) return null;
-  const cases = await listCases({ status: 'all' });
+  const cases = await listCaseChoices();
   const found = findInAppFolders(folders, {
     caseFolders: cases.map((record) => record.folderPath),
     newCaseLocation: await getSetting(DEFAULT_PARENT_FOLDER),

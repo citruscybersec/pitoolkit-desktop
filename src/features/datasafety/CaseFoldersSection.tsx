@@ -9,7 +9,7 @@ import { folderExists, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { useSectionOn } from '../../lib/sections';
 import { BACKUP_FOLDER, DEFAULT_PARENT_FOLDER, TEMPLATES_FOLDER, getSetting } from '../../lib/settings';
-import { listCases, type CaseRecord } from '../../shared/cases';
+import { listCaseChoices, type CaseChoice } from '../../shared/cases';
 import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, More, Table, TextInput } from '../../ui';
 import { notifyLocationsChanged } from './appFolderState';
 import { applyLocationChange, locationProblem, parentFolder, previewLocationChange, type LocationChange } from './locations';
@@ -45,13 +45,13 @@ const STORED_LOCATIONS = [
 const goTo = scrollToHeading;
 
 interface Checked {
-  unreachableCases: CaseRecord[];
+  unreachableCases: CaseChoice[];
   caseCount: number;
   unreachableLocations: StoredLocation[];
 }
 
 async function checkEverything(): Promise<Checked> {
-  const cases = await listCases({ status: 'all' });
+  const cases = await listCaseChoices();
   // Each check of an offline network drive can take a few seconds, so they run together.
   const reachable = await Promise.all(cases.map((c) => folderExists(c.folderPath)));
   const locations: StoredLocation[] = [];

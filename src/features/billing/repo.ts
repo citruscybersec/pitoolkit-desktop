@@ -626,6 +626,37 @@ export async function listInvoices(filter: InvoiceFilter = {}): Promise<Invoice[
   return rows.map(toInvoice);
 }
 
+/** One row of the invoice list: an invoice without its stored text and notes. */
+export type InvoiceListRow = Omit<Invoice, 'issuedText' | 'notes'>;
+
+/**
+ * The newest `limit` invoices with this status (or every status), and how
+ * many there are in all. Two statements, however many invoices there are.
+ */
+export async function listInvoicePage(
+  status: InvoiceStatus | 'all',
+  limit: number,
+): Promise<{ rows: InvoiceListRow[]; total: number }> {
+  if (status !== 'all' && !INVOICE_STATUSES.includes(status)) throw new Error(`Unknown invoice status "${status}".`);
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Ask for at least one invoice.');
+  const where = status === 'all' ? '' : ' WHERE i.status = $1';
+  const params: unknown[] = status === 'all' ? [] : [status];
+  const db = await getDb();
+  const [rows, count] = await Promise.all([
+    db.select<InvoiceListRow>(
+      `SELECT i.id, i.case_id AS caseId, c.title AS caseTitle, i.number, i.issue_date AS issueDate,
+         i.due_date AS dueDate, i.status, i.bill_to_contact_id AS billToContactId, i.bill_to_name AS billToName,
+         CASE WHEN i.status = 'draft' THEN ${itemsTotalSql('i.id')} ELSE i.total_cents END AS totalCents,
+         i.paid_at AS paidAt, i.voided_at AS voidedAt
+       FROM invoices i JOIN cases c ON c.id = i.case_id${where}
+       ORDER BY i.issue_date DESC, i.id DESC LIMIT $${params.length + 1}`,
+      [...params, limit],
+    ),
+    db.select<{ n: number }>(`SELECT COUNT(*) AS n FROM invoices i${where}`, params),
+  ]);
+  return { rows: rows.map((row) => ({ ...row, status: asStatus(row.status) ?? 'draft' })), total: count[0]?.n ?? 0 };
+}
+
 export async function getInvoice(id: number): Promise<Invoice | null> {
   const db = await getDb();
   const rows = await db.select<Invoice>(`${SELECT_INVOICE} WHERE i.id = $1`, [id]);
@@ -650,6 +681,47 @@ export async function getInvoiceDetail(id: number): Promise<InvoiceDetail | null
       [id],
     ),
   ]);
+  return detailFrom(invoice, timeRows, expenseRows, serviceRows, lines);
+}
+
+/**
+ * Every invoice of a case with every item on it, by invoice id. Five
+ * statements for the whole case, however many invoices it has; each detail is
+ * the same as `getInvoiceDetail` gives for that invoice.
+ */
+export async function getInvoiceDetailsForCase(caseId: number): Promise<Map<number, InvoiceDetail>> {
+  const db = await getDb();
+  const onCase = 'IN (SELECT id FROM invoices WHERE case_id = $1)';
+  const [invoices, timeRows, expenseRows, serviceRows, lines] = await Promise.all([
+    db.select<Invoice>(`${SELECT_INVOICE} WHERE i.case_id = $1`, [caseId]),
+    db.select<Row<Omit<TimeEntry, 'amountCents'>, 'billable'>>(
+      `${SELECT_TIME} WHERE t.invoice_id ${onCase} ORDER BY t.work_date, t.id`,
+      [caseId],
+    ),
+    db.select<Row<Expense, 'billable'>>(`${SELECT_EXPENSE} WHERE e.invoice_id ${onCase} ORDER BY e.expense_date, e.id`, [caseId]),
+    db.select<ServiceFee>(`${SELECT_SERVICE} WHERE s.invoice_id ${onCase} ORDER BY s.id`, [caseId]),
+    db.select<InvoiceLine>(
+      `SELECT id, invoice_id AS invoiceId, description, amount_cents AS amountCents
+       FROM invoice_lines WHERE invoice_id ${onCase} ORDER BY sort_order, id`,
+      [caseId],
+    ),
+  ]);
+  const of = <T extends { invoiceId: number | null }>(rows: T[], id: number) => rows.filter((row) => row.invoiceId === id);
+  return new Map(
+    invoices.map((row) => {
+      const invoice = toInvoice(row);
+      return [invoice.id, detailFrom(invoice, of(timeRows, invoice.id), of(expenseRows, invoice.id), of(serviceRows, invoice.id), of(lines, invoice.id))];
+    }),
+  );
+}
+
+function detailFrom(
+  invoice: Invoice,
+  timeRows: Row<Omit<TimeEntry, 'amountCents'>, 'billable'>[],
+  expenseRows: Row<Expense, 'billable'>[],
+  serviceRows: ServiceFee[],
+  lines: InvoiceLine[],
+): InvoiceDetail {
   const time = timeRows.map(toTimeEntry);
   const expenses = expenseRows.map(toExpense);
   const serviceFees = serviceRows.map(toServiceFee);
@@ -1313,25 +1385,29 @@ export async function getCaseBillingTotals(caseId: number): Promise<CaseBillingT
   return rows[0];
 }
 
-/** Every case with unbilled, billable items, by title. */
+/**
+ * Every case with unbilled, billable items, by title. The unbilled items are
+ * added up table by table and then joined to their cases, so the work done
+ * grows with the items waiting to be invoiced, not with every case on file.
+ */
 export async function listUnbilledByCase(): Promise<UnbilledCase[]> {
   const db = await getDb();
   const rows = await db.select<Omit<UnbilledCase, 'totalCents'>>(
-    `SELECT * FROM (
-       SELECT c.id AS caseId, c.title AS caseTitle,
-         (SELECT COALESCE(SUM(${timeAmountSql('t')}), 0) FROM time_entries t
-           WHERE t.case_id = c.id AND t.billable = 1 AND t.invoice_id IS NULL) AS timeCents,
-         (SELECT COALESCE(SUM(e.amount_cents), 0) FROM expenses e
-           WHERE e.case_id = c.id AND e.billable = 1 AND e.invoice_id IS NULL) AS expenseCents,
-         (SELECT COALESCE(SUM(s.fee_cents), 0) FROM service_jobs s
-           WHERE s.case_id = c.id AND s.invoice_id IS NULL AND s.status <> 'cancelled' AND s.fee_cents > 0) AS serviceCents,
-         (SELECT COUNT(*) FROM time_entries t WHERE t.case_id = c.id AND t.billable = 1 AND t.invoice_id IS NULL)
-           + (SELECT COUNT(*) FROM expenses e WHERE e.case_id = c.id AND e.billable = 1 AND e.invoice_id IS NULL)
-           + (SELECT COUNT(*) FROM service_jobs s
-               WHERE s.case_id = c.id AND s.invoice_id IS NULL AND s.status <> 'cancelled' AND s.fee_cents > 0) AS itemCount
-       FROM cases c
-     ) WHERE itemCount > 0
-     ORDER BY caseTitle COLLATE NOCASE, caseId`,
+    `WITH items (case_id, time_cents, expense_cents, service_cents, n) AS (
+       SELECT t.case_id, SUM(${timeAmountSql('t')}), 0, 0, COUNT(*) FROM time_entries t
+         WHERE t.invoice_id IS NULL AND t.billable = 1 GROUP BY t.case_id
+       UNION ALL
+       SELECT e.case_id, 0, SUM(e.amount_cents), 0, COUNT(*) FROM expenses e
+         WHERE e.invoice_id IS NULL AND e.billable = 1 GROUP BY e.case_id
+       UNION ALL
+       SELECT s.case_id, 0, 0, SUM(s.fee_cents), COUNT(*) FROM service_jobs s
+         WHERE s.invoice_id IS NULL AND s.status <> 'cancelled' AND s.fee_cents > 0 GROUP BY s.case_id
+     )
+     SELECT c.id AS caseId, c.title AS caseTitle, SUM(i.time_cents) AS timeCents, SUM(i.expense_cents) AS expenseCents,
+       SUM(i.service_cents) AS serviceCents, SUM(i.n) AS itemCount
+     FROM items i JOIN cases c ON c.id = i.case_id
+     GROUP BY c.id
+     ORDER BY c.title COLLATE NOCASE, c.id`,
   );
   return rows.map((row) => ({ ...row, totalCents: sumCents([row.timeCents, row.expenseCents, row.serviceCents]) }));
 }

@@ -32,3 +32,4 @@ export { PageHeader, type PageHeaderProps } from './PageHeader';
 export { Switch, type SwitchProps } from './Switch';
 export { Table, type TableColumn, type TableProps } from './Table';
 export { Tabs, tabId, type TabItem, type TabsProps } from './Tabs';
+export { LIST_PAGE, ShowMore, useShowMore, type ShowMoreProps } from './ShowMore';

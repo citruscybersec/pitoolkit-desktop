@@ -33,6 +33,11 @@ function copyWith(levels: number[], extraMigration?: string): string {
   return root;
 }
 
+// The newest migration in this repository, and the one a later version would add.
+const NOW = newestMigration(ROOT);
+const NEXT = NOW + 1;
+const four = (n: number) => String(n).padStart(4, '0');
+
 describe('saved records file names', () => {
   it('are named for the schema level with four digits', () => {
     expect(recordsFileNames(10)).toEqual({ db: 'records-0010.db', json: 'records-0010.json' });
@@ -40,8 +45,8 @@ describe('saved records file names', () => {
   });
 
   it('follow the newest file in migrations/', () => {
-    expect(newestMigration(copyWith([]))).toBe(10);
-    expect(newestMigration(copyWith([], '0011_later_feature.sql'))).toBe(11);
+    expect(newestMigration(copyWith([]))).toBe(NOW);
+    expect(newestMigration(copyWith([], `${four(NEXT)}_later_feature.sql`))).toBe(NEXT);
   });
 });
 
@@ -51,36 +56,36 @@ describe('the release check for a saved records file', () => {
   });
 
   it('passes when the file for the newest migration is there', () => {
-    expect(savedRecordsProblem(copyWith([10]))).toBeNull();
+    expect(savedRecordsProblem(copyWith([NOW]))).toBeNull();
   });
 
   it('fails after a new migration, naming the files and the command to run', () => {
-    const root = copyWith([10], '0011_later_feature.sql');
-    expect(missingRecordsFiles(root, 11)).toEqual([join(RECORDS_FOLDER, 'records-0011.db'), join(RECORDS_FOLDER, 'records-0011.json')]);
+    const root = copyWith([NOW], `${four(NEXT)}_later_feature.sql`);
+    expect(missingRecordsFiles(root, NEXT)).toEqual([join(RECORDS_FOLDER, `records-${four(NEXT)}.db`), join(RECORDS_FOLDER, `records-${four(NEXT)}.json`)]);
     const problem = savedRecordsProblem(root);
-    expect(problem).toMatch(/no saved records file for schema level 11/);
+    expect(problem).toMatch(new RegExp(`no saved records file for schema level ${NEXT}`));
     expect(problem).toMatch(/npm run fixture:records/);
   });
 
   it('fails when only one of the two files is there', () => {
-    const root = copyWith([10]);
-    rmSync(join(root, RECORDS_FOLDER, 'records-0010.json'));
-    expect(savedRecordsProblem(root)).toMatch(/records-0010\.json/);
+    const root = copyWith([NOW]);
+    rmSync(join(root, RECORDS_FOLDER, `records-${four(NOW)}.json`));
+    expect(savedRecordsProblem(root)).toMatch(new RegExp(`records-${four(NOW)}\\.json`));
   });
 
   it('exits with 1 and an error line for GitHub', () => {
-    const result = spawnSync('node', [join(ROOT, 'scripts', 'check-saved-records.mjs'), '--root', copyWith([], '0011_x.sql')], { encoding: 'utf8' });
+    const result = spawnSync('node', [join(ROOT, 'scripts', 'check-saved-records.mjs'), '--root', copyWith([], `${four(NEXT)}_x.sql`)], { encoding: 'utf8' });
     expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/^::error::There is no saved records file for schema level 11/);
+    expect(result.stderr).toMatch(new RegExp(`^::error::There is no saved records file for schema level ${NEXT}`));
   });
 });
 
 describe('making a saved records file', () => {
   it('refuses to replace one that exists, and leaves it as it was', () => {
-    const root = copyWith([10]);
+    const root = copyWith([NOW]);
     const result = spawnSync('node', [join(ROOT, 'scripts', 'make-records-fixture.mjs'), '--root', root], { encoding: 'utf8' });
     expect(result.status).toBe(1);
-    expect(result.stderr).toMatch(/records-0010\.db already exists, and a saved records file is never replaced/);
-    expect(readFileSync(join(root, RECORDS_FOLDER, 'records-0010.db'), 'utf8')).toBe('saved');
+    expect(result.stderr).toMatch(new RegExp(`records-${four(NOW)}\\.db already exists, and a saved records file is never replaced`));
+    expect(readFileSync(join(root, RECORDS_FOLDER, `records-${four(NOW)}.db`), 'utf8')).toBe('saved');
   });
 });

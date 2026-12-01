@@ -9,7 +9,7 @@ import { formatBytes, formatTimestamp } from '../../lib/format';
 import { useCaseFileOpener } from '../../shared/CaseFileOpener';
 import type { CaseRecord } from '../../shared/cases';
 import { FolderOffline, saysUnreachable } from '../../shared/FolderOffline';
-import { Button, Callout, Dialog, DropZone, Field, More, Table, TextInput, type TableColumn } from '../../ui';
+import { Button, Callout, Dialog, DropZone, Field, More, ShowMore, Table, TextInput, useShowMore, type TableColumn } from '../../ui';
 import {
   crumbs,
   DEFAULT_SORT,
@@ -56,6 +56,8 @@ export function FilesTab({ record }: { record: CaseRecord }) {
   const opener = useCaseFileOpener();
 
   const current = folderAt(caseFolder, segments);
+  // A folder can hold thousands of files: 100 at a time, starting again in each folder.
+  const filesShown = useShowMore(current);
   const inSubfolder = segments.length > 0;
   const here = inSubfolder ? `“${segments[segments.length - 1]}”` : 'the case folder';
 
@@ -293,46 +295,49 @@ export function FilesTab({ record }: { record: CaseRecord }) {
       {sorted !== null && sorted.length === 0 && <p className="muted">This folder is empty.</p>}
 
       {sorted !== null && sorted.length > 0 && (
-        <Table
-          caption={`Files in ${inSubfolder ? segments.join(', ') : 'the case folder'}`}
-          rows={sorted}
-          rowKey={(entry) => `${entry.isDir ? 'd' : 'f'}:${entry.name}`}
-          columns={[
-            {
-              key: 'name',
-              header: heading('name', 'Name'),
-              sort: sortOf('name'),
-              className: 'file-name',
-              render: (entry) => (
-                <button
-                  type="button"
-                  className="link cases-file-open"
-                  onClick={() => (entry.isDir ? goTo([...segments, entry.name]) : void opener.openCaseFile(current, entry.name))}
-                >
-                  <EntryIcon isDir={entry.isDir} />
-                  {entry.name}
-                  {entry.isDir && <span className="visually-hidden"> (folder)</span>}
-                </button>
-              ),
-            },
-            {
-              key: 'modified',
-              className: 'col-fit',
-              header: heading('modified', 'Date modified'),
-              sort: sortOf('modified'),
-              render: (entry) => formatTimestamp(entry.modifiedMs),
-            },
-            { key: 'type', className: 'col-fit', header: heading('type', 'Type'), sort: sortOf('type'), render: (entry) => fileTypeLabel(entry) },
-            {
-              key: 'size',
-              className: 'col-fit',
-              header: heading('size', 'Size'),
-              sort: sortOf('size'),
-              numeric: true,
-              render: (entry) => (entry.isDir ? '' : formatBytes(entry.size)),
-            },
-          ]}
-        />
+        <>
+          <Table
+            caption={`Files in ${inSubfolder ? segments.join(', ') : 'the case folder'}`}
+            rows={sorted.slice(0, filesShown.limit)}
+            rowKey={(entry) => `${entry.isDir ? 'd' : 'f'}:${entry.name}`}
+            columns={[
+              {
+                key: 'name',
+                header: heading('name', 'Name'),
+                sort: sortOf('name'),
+                className: 'file-name',
+                render: (entry) => (
+                  <button
+                    type="button"
+                    className="link cases-file-open"
+                    onClick={() => (entry.isDir ? goTo([...segments, entry.name]) : void opener.openCaseFile(current, entry.name))}
+                  >
+                    <EntryIcon isDir={entry.isDir} />
+                    {entry.name}
+                    {entry.isDir && <span className="visually-hidden"> (folder)</span>}
+                  </button>
+                ),
+              },
+              {
+                key: 'modified',
+                className: 'col-fit',
+                header: heading('modified', 'Date modified'),
+                sort: sortOf('modified'),
+                render: (entry) => formatTimestamp(entry.modifiedMs),
+              },
+              { key: 'type', className: 'col-fit', header: heading('type', 'Type'), sort: sortOf('type'), render: (entry) => fileTypeLabel(entry) },
+              {
+                key: 'size',
+                className: 'col-fit',
+                header: heading('size', 'Size'),
+                sort: sortOf('size'),
+                numeric: true,
+                render: (entry) => (entry.isDir ? '' : formatBytes(entry.size)),
+              },
+            ]}
+          />
+          <ShowMore shown={Math.min(filesShown.limit, sorted.length)} total={sorted.length} noun="files and folders" onMore={filesShown.more} />
+        </>
       )}
 
       <NewFolderDialog
