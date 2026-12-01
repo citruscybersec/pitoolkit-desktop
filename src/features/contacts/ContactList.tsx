@@ -19,7 +19,7 @@ import {
 } from '../../ui';
 
 /** A person's organization, as a link to it; nothing for anyone else. */
-export function ContactOrganisation({ contact }: { contact: Pick<Contact, 'organisationId' | 'organisationName'> }) {
+export function ContactOrganisation({ contact }: { contact: Pick<ContactListRow, 'organisationId' | 'organisationName'> }) {
   if (contact.organisationId === null || contact.organisationName === null) return null;
   return (
     <Link to={`/contacts/${contact.organisationId}`} className="link">

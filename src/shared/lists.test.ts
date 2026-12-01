@@ -103,6 +103,16 @@ describe('listContactPage', () => {
     expect(page.total).toBe(2);
   });
 
+  it('gives each person the id of their organization, so the list can link to it', async () => {
+    const org = await createContact({ name: 'Linden Quill Insurance', kind: 'organisation' });
+    await createContact({ name: 'Henrik Faraday', organisationId: org.id });
+    const page = await listContactPage({ search: 'quill' }, 100);
+    expect(page.rows.map((row) => [row.name, row.organisationId, row.organisationName])).toEqual([
+      ['Henrik Faraday', org.id, 'Linden Quill Insurance'],
+      ['Linden Quill Insurance', null, null],
+    ]);
+  });
+
   it('listContacts with a limit gives the first of the full list', async () => {
     for (const name of ['Casey Dunmore', 'Avery Eskildsen', 'Blake Fairbrook']) await createContact({ name });
     expect((await listContacts({}, 2)).map((c) => c.name)).toEqual(['Avery Eskildsen', 'Blake Fairbrook']);

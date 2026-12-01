@@ -100,7 +100,10 @@ export async function listContacts(filter: ContactFilter = {}, limit?: number): 
 }
 
 /** One row of the contact list: no address or notes. */
-export type ContactListRow = Pick<Contact, 'id' | 'kind' | 'name' | 'organisationName' | 'role' | 'email' | 'phone' | 'isClient'>;
+export type ContactListRow = Pick<
+  Contact,
+  'id' | 'kind' | 'name' | 'organisationId' | 'organisationName' | 'role' | 'email' | 'phone' | 'isClient'
+>;
 
 /** The first `limit` contacts that match, in name order, and how many match in all. Two statements. */
 export async function listContactPage(filter: ContactFilter, limit: number): Promise<{ rows: ContactListRow[]; total: number }> {
@@ -109,7 +112,7 @@ export async function listContactPage(filter: ContactFilter, limit: number): Pro
   const db = await getDb();
   const [rows, count] = await Promise.all([
     db.select<Omit<ContactListRow, 'isClient'> & { isClient: number }>(
-      `SELECT c.id, c.kind, c.name, o.name AS organisationName, c.role, c.email, c.phone, c.is_client AS isClient
+      `SELECT c.id, c.kind, c.name, c.organisation_id AS organisationId, o.name AS organisationName, c.role, c.email, c.phone, c.is_client AS isClient
        FROM contacts c LEFT JOIN contacts o ON o.id = c.organisation_id${where}
        ORDER BY c.name COLLATE NOCASE, c.id LIMIT $${params.length + 1}`,
       [...params, limit],
