@@ -44,7 +44,10 @@ function useScrollToAskedPart() {
   useEffect(() => {
     if (asked === null || !(asked in STORAGE_PARTS)) return;
     const id = STORAGE_PARTS[asked as StoragePart];
+    // Once Settings is left, a late timer does nothing.
+    let left = false;
     const bring = () => {
+      if (left) return;
       const heading = document.getElementById(id);
       if (!heading) return;
       heading.scrollIntoView({ block: 'start' });
@@ -52,7 +55,10 @@ function useScrollToAskedPart() {
       heading.focus({ preventScroll: true });
     };
     const timers = [0, 200, 700].map((ms) => setTimeout(bring, ms));
-    return () => timers.forEach(clearTimeout);
+    return () => {
+      left = true;
+      timers.forEach(clearTimeout);
+    };
   }, [asked]);
 }
 
