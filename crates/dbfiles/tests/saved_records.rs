@@ -14,6 +14,11 @@
 //! `encrypted-records-NNNN.db` (SQLCipher 4.5.7) and
 //! `encrypted-records-NNNN-sqlcipher-X.Y.Z.db` (written by that release),
 //! made by `npm run fixture:encrypted-records`.
+//!
+//! Every update is also run both ways, on plain records as the SQL plugin
+//! runs it and on protected ones as the shell runs it, and the two results
+//! compared row by row: the saved files, the encrypted fixtures, files
+//! edited outside the app, and (by hand) a generated practice.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -419,4 +424,284 @@ fn the_sql_plugins_migrator_keeps_an_event_whose_case_was_deleted_outside_the_ap
     assert_eq!(kept, 1);
     assert_eq!(case_id, None);
     assert_eq!(broken, 0);
+}
+
+// ---------------------------------------------------------------------------
+// The update on protected records, row for row.
+//
+// The SQL plugin brings plain records up to date when the screens load them.
+// Protected records are opened by the shell, and its pool is brought up to
+// date by `bring_up_to_date` from the start-up check's update step. The two
+// must give the same records: the same tables, indexes and rows, the same id
+// counters and the same migration history. Each case below is updated both
+// ways from the same starting file and compared value by value.
+
+/// The shell's migrations, in the form `open_records_pool` takes.
+fn shell_steps() -> Vec<(i64, &'static str, &'static str)> {
+    desktop_migrations()
+        .into_iter()
+        .map(|(v, d, sql)| (v, &*Box::leak(d.into_boxed_str()), &*Box::leak(sql.into_boxed_str())))
+        .collect()
+}
+
+/// Everything in the records, as text that compares exactly: every schema
+/// entry, then every row of every table (each value through `quote()`, so
+/// 1, 1.0, '1' and NULL all differ), in a fixed order. `_sqlx_migrations`
+/// leaves out when and how fast each step ran.
+async fn everything(pool: &sqlx::SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    let mut lines = Vec::new();
+    for row in sqlx::query("SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY type, name")
+        .fetch_all(pool)
+        .await?
+    {
+        let (kind, name, table, sql): (String, String, String, String) = (row.get(0), row.get(1), row.get(2), row.get(3));
+        lines.push(format!("schema {kind} {name} on {table}: {sql}"));
+    }
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").fetch_all(pool).await?;
+    for table in tables {
+        let mut columns: Vec<String> =
+            sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}') ORDER BY cid")).fetch_all(pool).await?;
+        if table == "_sqlx_migrations" {
+            columns.retain(|c| c != "installed_on" && c != "execution_time");
+        }
+        let values = columns.iter().map(|c| format!("quote(\"{c}\")")).collect::<Vec<_>>().join(" || ' | ' || ");
+        let order = (1..=columns.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+        let select = columns.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+        let rows: Vec<String> = sqlx::query_scalar(&format!(
+            "SELECT {values} FROM (SELECT {select} FROM \"{table}\" ORDER BY {order})"
+        ))
+        .fetch_all(pool)
+        .await?;
+        lines.push(format!("table {table}: {} rows", rows.len()));
+        lines.extend(rows.into_iter().map(|r| format!("{table}: {r}")));
+    }
+    Ok(lines)
+}
+
+/// What an update left: everything in the records, the foreign keys setting
+/// the update ran with, the broken links and SQLite's own check.
+#[derive(Debug, PartialEq)]
+struct Updated {
+    everything: Vec<String>,
+    foreign_keys: i64,
+    broken_links: usize,
+    integrity: String,
+}
+
+async fn updated(pool: &sqlx::SqlitePool) -> Result<Updated, sqlx::Error> {
+    Ok(Updated {
+        everything: everything(pool).await?,
+        foreign_keys: sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(pool).await?,
+        broken_links: sqlx::query("PRAGMA foreign_key_check").fetch_all(pool).await?.len(),
+        integrity: sqlx::query_scalar("PRAGMA integrity_check").fetch_one(pool).await?,
+    })
+}
+
+/// Runs `work` on its own runtime, as the tests above do.
+fn on_runtime<T: Send + 'static>(work: impl std::future::Future<Output = T> + Send + 'static) -> T {
+    std::thread::spawn(move || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(work))
+        .join()
+        .unwrap()
+}
+
+/// Brings plain records at `path` up to date as the SQL plugin does: a pool
+/// on the file with sqlx's own settings, and sqlx's migrator run on it.
+fn update_plain(path: &Path) -> Updated {
+    let path = path.to_path_buf();
+    let migrations: Vec<Migration> = desktop_migrations()
+        .into_iter()
+        .map(|(v, description, sql)| Migration::new(v, description.into(), MigrationType::ReversibleUp, sql.into(), false))
+        .collect();
+    on_runtime(async move {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&path).disable_statement_logging())
+            .await
+            .unwrap();
+        Migrator::new(List(migrations)).await.unwrap().run(&pool).await.unwrap_or_else(|e| panic!("the plain update failed: {e}"));
+        let result = updated(&pool).await.unwrap();
+        pool.close().await;
+        result
+    })
+}
+
+/// Brings protected records at `path` up to date as the shell does: the pool
+/// opened with the key as the records are, then `bring_up_to_date`.
+fn update_protected(path: &Path, key: RecordsKey) -> Updated {
+    let path = path.to_path_buf();
+    on_runtime(async move {
+        let pool = dbfiles::open_records_pool_as_they_are(&path, &key).await.unwrap();
+        dbfiles::bring_up_to_date(&pool, shell_steps()).await.unwrap_or_else(|e| panic!("the protected update failed: {e}"));
+        let result = updated(&pool).await.unwrap();
+        pool.close().await;
+        result
+    })
+}
+
+/// Protects a copy of the plain records file `source` into `folder` the way
+/// turning the password on does, and returns the protected file.
+fn protected_copy(folder: &Path, source: &Path) -> PathBuf {
+    let schema = desktop_schema();
+    stage_restore_converted(folder, source, None, &schema, Some(&fixture_key())).unwrap();
+    let outcome = apply_pending_restore(folder, &schema, "20261201-120000", Some(&fixture_key())).unwrap();
+    assert!(matches!(outcome, RestoreOutcome::Applied { kept_as: None, .. }), "{outcome:?}");
+    let live = folder.join(DATABASE_FILE);
+    assert!(!fs::read(&live).unwrap().starts_with(b"SQLite format 3\0"));
+    live
+}
+
+/// Updates `source` (plain) both ways and says where they differ, if anywhere.
+fn both_ways(label: &str, source: &Path) -> Updated {
+    let plain = TempFolder::new(&format!("both-plain-{label}"));
+    fs::copy(source, plain.0.join(DATABASE_FILE)).unwrap();
+    let plain_result = update_plain(&plain.0.join(DATABASE_FILE));
+    let protected = TempFolder::new(&format!("both-protected-{label}"));
+    let live = protected_copy(&protected.0, source);
+    let protected_result = update_protected(&live, fixture_key());
+    compare(label, &plain_result, &protected_result);
+    // And what the update made is what the app's start-up check calls current.
+    let schema = desktop_schema();
+    assert_eq!(database_status(&plain.0, &schema, None), DatabaseStatus::Current { version: schema.latest() }, "{label}");
+    assert_eq!(
+        database_status(&protected.0, &schema, Some(&fixture_key())),
+        DatabaseStatus::Current { version: schema.latest() },
+        "{label}"
+    );
+    plain_result
+}
+
+fn compare(label: &str, plain: &Updated, protected: &Updated) {
+    assert_eq!(plain.foreign_keys, 1, "{label}: the plain update ran with foreign keys off");
+    assert_eq!(plain.broken_links, 0, "{label}: the plain update left a broken link");
+    assert_eq!(plain.integrity, "ok", "{label}");
+    if plain != protected {
+        let first = plain.everything.iter().zip(&protected.everything).find(|(a, b)| a != b);
+        panic!(
+            "{label}: the protected update differs from the plain one (foreign keys {} / {}, broken links {} / {}, \
+             integrity {:?} / {:?}, {} / {} lines; first difference {first:?})",
+            plain.foreign_keys,
+            protected.foreign_keys,
+            plain.broken_links,
+            protected.broken_links,
+            plain.integrity,
+            protected.integrity,
+            plain.everything.len(),
+            protected.everything.len()
+        );
+    }
+}
+
+fn rows_of<'a>(result: &'a Updated, table: &str) -> Vec<&'a str> {
+    let prefix = format!("{table}: ");
+    result.everything.iter().filter_map(|l| l.strip_prefix(prefix.as_str())).collect()
+}
+
+#[test]
+fn every_saved_file_is_updated_the_same_on_protected_records_as_on_plain_ones() {
+    let schema = desktop_schema();
+    for (level, file) in saved_files() {
+        let result = both_ways(&format!("saved-{level}"), &file);
+        let history = rows_of(&result, "_sqlx_migrations");
+        assert_eq!(history.len() as i64, schema.latest(), "saved-{level}");
+        assert_eq!(rows_of(&result, "cases").len() as i64, counts(&file, "cases"));
+    }
+}
+
+#[test]
+fn every_encrypted_fixture_is_updated_the_same_as_the_plain_file_it_was_made_from() {
+    for (level, fixture) in encrypted_fixtures() {
+        let name = fixture.file_stem().unwrap().to_string_lossy().into_owned();
+        let plain = TempFolder::new(&format!("fixture-plain-{name}"));
+        fs::copy(plain_source(level), plain.0.join(DATABASE_FILE)).unwrap();
+        let plain_result = update_plain(&plain.0.join(DATABASE_FILE));
+        let protected = TempFolder::new(&format!("fixture-protected-{name}"));
+        fs::copy(&fixture, protected.0.join(DATABASE_FILE)).unwrap();
+        let protected_result = update_protected(&protected.0.join(DATABASE_FILE), fixture_key());
+        compare(&name, &plain_result, &protected_result);
+    }
+}
+
+/// A copy of the level-11 saved file, changed with `sql` the way a database
+/// browser would (foreign keys off), for the cases the update must cope with.
+fn edited_level_11(folder: &Path, sql: &'static [&'static str]) -> PathBuf {
+    let (_, file) = saved_files().into_iter().find(|(level, _)| *level == 11).expect("a saved file at level 11");
+    let path = folder.join("edited.db");
+    fs::copy(&file, &path).unwrap();
+    let target = path.clone();
+    on_runtime(async move {
+        let mut outside =
+            SqliteConnectOptions::new().filename(&target).foreign_keys(false).disable_statement_logging().connect().await.unwrap();
+        for statement in sql {
+            sqlx::query(statement).execute(&mut outside).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
+        }
+        outside.close().await.unwrap();
+    });
+    path
+}
+
+#[test]
+fn the_update_copes_the_same_on_protected_records_with_files_edited_outside_the_app() {
+    let cases: &[(&str, &[&str], fn(&Updated))] = &[
+        (
+            "event-whose-case-is-gone",
+            &["INSERT INTO calendar_events (case_id, title, kind, event_date) VALUES (987654, 'Orphaned hearing', 'court_date', '2026-12-01')"],
+            |r| assert!(rows_of(r, "calendar_events").iter().any(|row| row.contains("NULL | 'Orphaned hearing'")), "{:?}", rows_of(r, "calendar_events")),
+        ),
+        (
+            "odd-old-case-types",
+            &[
+                "UPDATE cases SET case_type = '  Surveillance ' WHERE id = 1",
+                "UPDATE cases SET case_type = 'BACKGROUND' WHERE id = 2",
+                "UPDATE cases SET case_type = 'something else entirely' WHERE id = 3",
+                "INSERT INTO cases (title, folder_path, case_type) VALUES ('Subpoena in capitals', 'C:\\Cases\\Subpoena', 'Subpoena_Service')",
+                "INSERT INTO cases (title, folder_path, case_type) VALUES ('Empty type', 'C:\\Cases\\Empty', '')",
+            ],
+            |r| {
+                let services = rows_of(r, "case_services");
+                for wanted in ["1 | 'surveillance'", "2 | 'background_check'", "'service_of_process'"] {
+                    assert!(services.iter().any(|row| row.contains(wanted)), "{wanted} in {services:?}");
+                }
+                assert!(!services.iter().any(|row| row.starts_with("3 |")), "{services:?}");
+                assert!(rows_of(r, "cases").iter().all(|row| row.contains("'not_set'")));
+            },
+        ),
+        ("no-events", &["DELETE FROM calendar_events"], |r| assert!(rows_of(r, "calendar_events").is_empty())),
+        (
+            "no-counter-row",
+            &["DELETE FROM sqlite_sequence WHERE name = 'calendar_events'"],
+            |r| assert!(!rows_of(r, "sqlite_sequence").iter().any(|row| row.starts_with("'calendar_events'"))),
+        ),
+        (
+            "two-counter-rows",
+            &["INSERT INTO sqlite_sequence (name, seq) VALUES ('calendar_events', 500)"],
+            |r| {
+                let counters: Vec<&str> =
+                    rows_of(r, "sqlite_sequence").into_iter().filter(|row| row.starts_with("'calendar_events'")).collect();
+                assert_eq!(counters, ["'calendar_events' | 500"]);
+            },
+        ),
+    ];
+    for (label, sql, check) in cases {
+        let folder = TempFolder::new(&format!("edited-{label}"));
+        let source = edited_level_11(&folder.0, sql);
+        let result = both_ways(label, &source);
+        check(&result);
+    }
+}
+
+/// A generated practice (`npm run records:large -- --level 11 --cases 3000
+/// --out <file>`), updated both ways. Generated files are large and never
+/// committed, so this runs by hand: set `PITOOLKIT_LARGE_RECORDS` to the file.
+#[test]
+#[ignore = "needs a generated practice: PITOOLKIT_LARGE_RECORDS=<file from npm run records:large -- --level 11>"]
+fn a_generated_practice_is_updated_the_same_on_protected_records() {
+    let source = PathBuf::from(std::env::var("PITOOLKIT_LARGE_RECORDS").expect("PITOOLKIT_LARGE_RECORDS names the file"));
+    let result = both_ways("large", &source);
+    println!(
+        "{} lines compared; {} cases, {} services, {} events",
+        result.everything.len(),
+        rows_of(&result, "cases").len(),
+        rows_of(&result, "case_services").len(),
+        rows_of(&result, "calendar_events").len()
+    );
 }
