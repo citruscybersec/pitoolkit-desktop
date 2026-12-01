@@ -9,6 +9,7 @@ import { createCase } from '../../shared/cases';
 import { createTestDb } from '../../test/db';
 import { cancelJob, createJob, deleteJob, getJob, updateJob } from '../service/repo';
 import type { JobInput } from '../service/rules';
+import { prepareInvoice } from '../documents/data';
 import {
   createInvoice,
   deleteDraftInvoice,
@@ -48,6 +49,12 @@ beforeEach(async () => {
   db = await createTestDb();
   caseId = (await createCase({ title: 'Harlow v. Brennan Logistics', client: 'Marlow & Pierce LLP', folderPath: 'C:\\Cases\\Harlow' })).id;
 });
+
+/** The Word invoice's lines and total, as the template is given them. */
+async function wordInvoice(invoiceId: number) {
+  const { data } = await prepareInvoice(invoiceId);
+  return { total: data.total, lines: (data.lines as { description: string; rate: string; amount: string }[]).map(({ description, rate, amount }) => [description, rate, amount]) };
+}
 
 /** The job's total, the case's billing figures and, if it is on one, the invoice's total, side by side. */
 async function figures(jobId: number) {
@@ -122,9 +129,19 @@ describe('extra fees on a service job', () => {
     const text = await loadInvoiceText(invoiceId);
     expect(text).toContain('- Service on Marcus Delaney: $75.00\n- Out of county (service on Marcus Delaney): $25.00\n- Rush (service on Marcus Delaney): $40.00');
     expect(text).toContain('Total: $140.00');
+    // And the Word invoice: the same lines, the same total.
+    expect(await wordInvoice(invoiceId)).toEqual({
+      total: '$140.00',
+      lines: [
+        ['Service of papers on Marcus Delaney', 'Flat fee', '$75.00'],
+        ['Out of county (service on Marcus Delaney)', 'Extra fee', '$25.00'],
+        ['Rush (service on Marcus Delaney)', 'Extra fee', '$40.00'],
+      ],
+    });
 
     const sent = await markInvoiceSent(invoiceId);
     expect(sent.totalCents).toBe(14000);
+    expect((await wordInvoice(invoiceId)).total).toBe('$140.00');
     expect((await getInvoiceDetail(invoiceId))?.itemsDisagree).toBe(false);
   });
 
@@ -172,5 +189,17 @@ describe('extra fees on a service job', () => {
     expect(result.added).toBe(1);
     expect(result.notAdded.map((item) => item.reason)).toEqual(['The service fee for Ana Ruiz was left off: the job was cancelled.']);
     expect((await getInvoiceDetail(result.invoiceId))?.invoice.totalCents).toBe(2500);
+
+    // No "$0.00" line for the job: its extra fee says which job it is for.
+    const text = await loadInvoiceText(result.invoiceId);
+    expect(text).not.toContain('$0.00');
+    expect(text).toContain('Service of papers\n- Out of county (service on Marcus Delaney): $25.00\n');
+    expect(text).toContain('Total: $25.00');
+    expect(await wordInvoice(result.invoiceId)).toEqual({
+      total: '$25.00',
+      lines: [['Out of county (service on Marcus Delaney)', 'Extra fee', '$25.00']],
+    });
+    const sent = await markInvoiceSent(result.invoiceId);
+    expect(sent.totalCents).toBe(2500);
   });
 });

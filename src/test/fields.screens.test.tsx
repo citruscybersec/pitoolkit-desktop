@@ -14,6 +14,8 @@ import { getDb, setDbForTests } from '../lib/db';
 import { getSetting, SECTIONS_OFF, SERVICE_EXTRA_FEES, setSetting } from '../lib/settings';
 import { setSectionsOffForTests } from '../lib/sections';
 import { createContact } from '../shared/contacts';
+import { createInvoice } from '../features/billing/repo';
+import { createJob } from '../features/service/repo';
 import { createTestDb } from './db';
 
 const { App } = await import('../app/App');
@@ -127,6 +129,25 @@ describe('a service job', () => {
     expect(text()).toContain('Court dateDec 18, 2026');
     expect(text()).toContain('Extra feesOut of county: $25.00Fee and extra fees: $25.00');
     expect(linksTo('#/cases/')).toContain(`#/cases/${seeded.caseId}/billing?cost-for=Dana%20Ruiz`);
+  });
+
+  it('on an invoice with no flat fee, shows "No flat fee" rather than $0.00, with its extra fee under it', async () => {
+    const job = await createJob(seeded.caseId, {
+      recipientName: 'Ana Ruiz',
+      recipientContactId: null,
+      documents: '',
+      serviceAddress: '',
+      deadline: null,
+      courtDate: null,
+      instructions: '',
+      feeCents: 0,
+      extraFees: [{ name: 'Out of county', amountCents: 2500 }],
+    });
+    const { invoiceId } = await createInvoice(seeded.caseId, { timeIds: [], expenseIds: [], serviceJobIds: [job.id] });
+    await open(`#/billing/invoices/${invoiceId}`);
+    expect(text()).toMatch(/Service on Ana Ruiz.*No flat fee/);
+    expect(text()).toMatch(/Out of county\s*Extra fee · service on Ana Ruiz\s*\$25\.00/);
+    expect(text()).not.toContain('$0.00');
   });
 
   it('leaves the fees and the cost link out while Billing is off', async () => {

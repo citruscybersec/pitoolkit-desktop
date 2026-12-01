@@ -64,6 +64,8 @@ interface ItemRow {
   description: string;
   detail: ReactNode;
   amountCents: number;
+  /** Shown instead of the amount: a job charged only by its extra fees. */
+  amountText?: string;
 }
 
 export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
@@ -229,6 +231,8 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
             `Service fee · ${SERVICE_STATUS_LABELS[fee.status] ?? fee.status}`
           ),
         amountCents: fee.feeCents,
+        // Kept, so the job can be taken off the invoice here, but with no "$0.00" when only its extra fees are charged.
+        ...(fee.feeCents === 0 && fee.extraFees.length > 0 ? { amountText: 'No flat fee' } : {}),
       },
       ...fee.extraFees.map((extra) => ({
         key: `extra-${extra.id}`,
@@ -417,7 +421,7 @@ export function InvoiceScreen({ invoiceId }: { invoiceId: string }) {
                 { key: 'date', header: 'Date', className: 'billing-date col-fit', render: (row) => row.date },
                 { key: 'what', header: 'Description', className: 'billing-wrap', render: (row) => row.description },
                 { key: 'detail', header: 'Detail', render: (row) => row.detail },
-                { key: 'amount', header: 'Amount', numeric: true, render: (row) => formatMoney(row.amountCents) },
+                { key: 'amount', header: 'Amount', numeric: true, render: (row) => row.amountText ?? formatMoney(row.amountCents) },
                 ...(draft
                   ? [
                       {
