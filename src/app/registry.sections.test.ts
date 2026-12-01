@@ -14,15 +14,15 @@ const quiet = { error: () => undefined };
 // What the app has with every section on: the sidebar, the case tabs and the
 // buttons beside "New case", with their order, and which features supply
 // dates and hooks. A change here changes what every PI sees.
-const ALL_NAV = ['5 Today /today', '10 Cases /cases', '20 Contacts /contacts', '25 Service /service', '30 Calendar /calendar', '40 Billing /billing', '80 Export /export', '90 Settings /settings'];
-const ALL_TABS = ['10 overview Overview', '15 people People', '20 files Files', '25 emails Emails', '30 tasks Tasks', '40 service Service', '50 surveillance Surveillance', '60 evidence Evidence', '70 billing Time & billing', '80 updates Updates', '90 documents Documents'];
+const ALL_NAV = ['5 Today /today', '10 Cases /cases', '20 Contacts /contacts', '25 Service of process /service', '30 Calendar /calendar', '40 Billing /billing', '80 Export /export', '90 Settings /settings'];
+const ALL_TABS = ['10 overview Overview', '15 people People', '20 files Files', '25 emails Emails', '30 tasks Tasks', '40 service Service of process', '50 surveillance Surveillance', '60 evidence Evidence', '70 billing Time & billing', '80 updates Updates', '90 documents Documents'];
 const ALL_ACTIONS = ['10 New case from email /intake'];
 const ALL_CALENDAR = ['calendar', 'service', 'tasks', 'updates'];
 const ALL_FILE_HOOKS = ['intake'];
 
 /** What each section takes away when it is off. */
 const REMOVED: Record<SectionId, { nav?: string[]; tabs?: string[]; actions?: string[]; calendar?: string[]; fileHooks?: string[] }> = {
-  service: { nav: ['25 Service /service'], tabs: ['40 service Service'], calendar: ['service'] },
+  service: { nav: ['25 Service of process /service'], tabs: ['40 service Service of process'], calendar: ['service'] },
   surveillance: { tabs: ['50 surveillance Surveillance'] },
   evidence: { tabs: ['60 evidence Evidence'] },
   emails: { tabs: ['25 emails Emails'], actions: ['10 New case from email /intake'], fileHooks: ['intake'] },
@@ -128,7 +128,7 @@ describe('with every section that can be off switched off', () => {
 describe('the app registry', () => {
   it('follows a change at once, with no restart', () => {
     setSectionsOffForTests(['billing', 'export']);
-    expect(getNavItems().map((item) => item.label)).toEqual(['Today', 'Cases', 'Contacts', 'Service', 'Calendar', 'Settings']);
+    expect(getNavItems().map((item) => item.label)).toEqual(['Today', 'Cases', 'Contacts', 'Service of process', 'Calendar', 'Settings']);
     expect(getCaseTabs().some((tab) => tab.id === 'billing')).toBe(false);
     setSectionsOffForTests([]);
     expect(getNavItems().map((item) => `${item.order} ${item.label} ${item.path}`)).toEqual(ALL_NAV);

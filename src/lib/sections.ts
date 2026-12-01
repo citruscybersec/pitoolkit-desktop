@@ -23,7 +23,7 @@ export interface Section {
 
 /** Every section that can be switched off, in the order Settings shows them. All are on to start with. */
 export const SECTIONS = [
-  { id: 'service', name: 'Service', description: 'Service of process: jobs, attempts and proofs of service.' },
+  { id: 'service', name: 'Service of process', description: 'Jobs to serve papers, their attempts and proofs of service.' },
   { id: 'surveillance', name: 'Surveillance', description: 'Surveillance sessions and their logs, on each case.' },
   { id: 'evidence', name: 'Evidence', description: 'Evidence items and their files, on each case.' },
   { id: 'emails', name: 'Emails', description: 'Emails saved to a case, and new cases started from an email.' },

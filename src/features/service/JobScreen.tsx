@@ -183,7 +183,7 @@ export function JobScreen({ jobId }: { jobId: string }) {
   if (loaded.state === 'error') {
     return (
       <section>
-        <PageHeader title="Service job" back={{ to: '/service', label: 'Service' }} />
+        <PageHeader title="Service job" back={{ to: '/service', label: 'Service of process' }} />
         <Callout tone="warning" action={<Button onClick={() => void load()}>Try again</Button>}>
           <p>The service job could not be loaded. {loaded.message}</p>
         </Callout>
@@ -193,10 +193,10 @@ export function JobScreen({ jobId }: { jobId: string }) {
   if (loaded.state === 'missing') {
     return (
       <section>
-        <PageHeader title="Service job not found" back={{ to: '/service', label: 'Service' }} />
+        <PageHeader title="Service job not found" back={{ to: '/service', label: 'Service of process' }} />
         <p>
           This service job no longer exists. It may have been deleted, or opened from an old link. Open jobs are listed
-          under <Link to="/service" className="link">Service</Link>.
+          under <Link to="/service" className="link">Service of process</Link>.
         </p>
       </section>
     );

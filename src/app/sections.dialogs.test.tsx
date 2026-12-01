@@ -60,7 +60,7 @@ describe('the section switches', () => {
     const switches = html.split('role="switch"').length - 1;
     expect(switches).toBe(8);
     const names = [...html.matchAll(/<span id="[^"]+" class="switch-name">([^<]+)<\/span>/g)].map((match) => match[1]);
-    expect(names).toEqual(['Service', 'Surveillance', 'Evidence', 'Emails', 'Billing', 'Client updates', 'Documents', 'Export']);
+    expect(names).toEqual(['Service of process', 'Surveillance', 'Evidence', 'Emails', 'Billing', 'Client updates', 'Documents', 'Export']);
     expect(html.split('checked=""').length - 1).toBe(6);
   });
 });

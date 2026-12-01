@@ -1,14 +1,14 @@
-// The case's "Service" tab: its service jobs.
+// The case's "Service of process" tab: its service jobs.
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { Link, navigate } from '../../app/router';
+import { navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, Callout, EmptyState, Table } from '../../ui';
 import { JobDialog } from './JobDialog';
-import { DeadlineBadge, StatusBadge, documentsPreview } from './parts';
+import { DeadlineBadge, documentsPreview, JOB_ROW_CLASS, JobLink, StatusBadge } from './parts';
 import { listJobsForCase, type ServiceJob } from './repo';
 
 export function ServiceTab({ record }: { record: CaseRecord }) {
@@ -62,14 +62,13 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
             caption="Service jobs on this case"
             rows={jobs}
             rowKey={(job) => job.id}
+            rowClassName={() => JOB_ROW_CLASS}
             columns={[
               {
                 key: 'recipient',
                 header: 'Recipient',
                 render: (job) => (
-                  <Link to={`/service/${job.id}`} className="link">
-                    {job.recipientName}
-                  </Link>
+                  <JobLink job={job} />
                 ),
               },
               {
