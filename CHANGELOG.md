@@ -2,10 +2,18 @@
 
 ## 0.3.2 (29 November 2026)
 
-A small update with a few fixes.
+A small update with a few changes and fixes.
+
+### New
+
+- A standard folder for case files: until you choose a folder, the "Case files" line at the bottom left offers "Use the standard folder", a folder named "PIToolkit Cases" in your Documents folder. It is made only when you choose it, and you can change it at any time.
 
 ### Changed
 
+- "Service of process" instead of just "Service" for the section's name, in the sidebar and on each case.
+- A service job opens when you click anywhere on its row, not just the name.
+- Organizations and their people are easier to follow: an organization's page starts with the people at that organization, with "Add a person here", and a person's page shows their organization as a link.
+- Click a day on the calendar to see the rundown for the day: its events in time order, each with its kind and case, beside the month (or under it in a small window).
 - The "Case files" line at the bottom left now says what that folder is: the one where PIToolkit makes a folder for each new case. Click it to choose the folder, or change it, right there. Until one is chosen, the line says "Case files: choose a folder".
 - Dragging from the new Outlook: PIToolkit now says plainly that the new Outlook does not hand emails or attachments to other apps, and what to do instead. Dragging from classic Outlook works as before.
 - The line at the bottom left says "Update available" when a new version is out, and "Update downloaded" once it is ready to install.
