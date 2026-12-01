@@ -186,7 +186,7 @@ export function DocumentsTab({ record }: { record: CaseRecord }) {
             A proof of service is made from a service job. Add a job, with its attempts and the details of service, in
             the{' '}
             <Link to={`/cases/${caseId}/service`} className="link">
-              Service tab
+              Service of process tab
             </Link>
             .
           </EmptyState>

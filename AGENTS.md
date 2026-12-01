@@ -62,9 +62,9 @@ Fixed positions, so features built in parallel do not collide:
 | Today | 5 | | Overview | 10 |
 | Cases | 10 | | People | 15 |
 | Contacts | 20 | | Files | 20 |
-| Service | 25 | | Emails | 25 |
+| Service of process | 25 | | Emails | 25 |
 | Calendar | 30 | | Tasks | 30 |
-| Billing | 40 | | Service | 40 |
+| Billing | 40 | | Service of process | 40 |
 | Settings | 90 | | Surveillance | 50 |
 | | | | Evidence | 60 |
 | | | | Time & billing | 70 |

@@ -147,7 +147,7 @@ export function ItemPickerDialog({ open, caseId, title, intro, confirmLabel, bus
       {empty && (
         <p>
           Nothing on this case is waiting to be invoiced. Record time or an expense first. Service fees appear here once a
-          service job with a fee is added on the Service tab.
+          service job with a fee is added on the Service of process tab.
         </p>
       )}
       {items !== null && !empty && (

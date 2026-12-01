@@ -145,7 +145,7 @@ export async function listJobsForCase(caseId: number): Promise<ServiceJob[]> {
 /**
  * Every open job on every case that is not closed, soonest serve-by date
  * first; jobs with no date last. Jobs on a closed case are left out, the
- * same rule as the calendar and Today; the case's own Service tab still
+ * same rule as the calendar and Today; the case's own Service of process tab still
  * lists them (`listJobsForCase`).
  */
 export async function listOpenJobs(): Promise<ServiceJob[]> {
@@ -197,7 +197,7 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
     throw error;
   }
   const created = await getJob(result.lastInsertId);
-  if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service tab to find it.');
+  if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service of process tab to find it.');
   return created;
 }
 
