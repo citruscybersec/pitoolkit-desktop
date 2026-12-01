@@ -12,6 +12,7 @@ import { getDb, isForeignKeyViolation } from '../../lib/db';
 import { describeError, log } from '../../lib/log';
 import { extraFeesFrom, extraFeesSql, type ExtraFee } from '../billing/repo';
 import type { CalendarEvent } from '../../shared/feature';
+import type { Created } from '../../shared/arrivalNotice';
 import {
   ATTEMPT_OUTCOMES,
   extraFeesProblem,
@@ -180,7 +181,11 @@ async function mustGetJob(id: number): Promise<ServiceJob> {
   return job;
 }
 
-export async function createJob(caseId: number, input: JobInput): Promise<ServiceJob> {
+/**
+ * Adds a job. When the job is saved but its extra fees are not, the job is
+ * returned with a `warning` for the PI, and the failure is logged.
+ */
+export async function createJob(caseId: number, input: JobInput): Promise<Created<ServiceJob>> {
   checkId(caseId, 'case');
   requireValid(firstProblem(jobProblems(input)));
   const db = await getDb();
@@ -209,20 +214,25 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
     throw error;
   }
   const id = result.lastInsertId;
+  let warning: string | undefined;
   if (input.extraFees !== undefined && input.extraFees.length > 0) {
     try {
       await writeExtraFees(id, input.extraFees);
     } catch (error) {
       // The job itself is saved, and a form that saw an error would add it
-      // again. The job's page, where the PI lands next, lists the extra fees
-      // it has, so a missing one is seen there and can be added with Edit job.
+      // again. So the form closes as usual and the job's page, where the PI
+      // lands next, says the fees are missing.
       log.warn('Extra fees not saved with the new service job', { jobId: id, error: describeError(error) });
+      warning = EXTRA_FEES_NOT_SAVED;
     }
   }
   const created = await getJob(id);
   if (!created) throw new Error('The job was saved but could not be read back. Reopen the case’s Service tab to find it.');
-  return created;
+  return warning === undefined ? created : { ...created, warning };
 }
+
+/** Said on the job's page when a new job's extra fees could not be saved. */
+export const EXTRA_FEES_NOT_SAVED = 'The job was added, but its extra fees were not saved. Add them with Edit job.';
 
 const sameFees = (saved: readonly ExtraFee[], wanted: readonly ExtraFeeInput[]) =>
   saved.length === wanted.length &&

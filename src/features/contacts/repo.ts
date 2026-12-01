@@ -3,6 +3,7 @@
 // written through `src/shared/contacts.ts`.
 
 import { getDb, isForeignKeyViolation, isUniqueViolation } from '../../lib/db';
+import type { Created } from '../../shared/arrivalNotice';
 import { CASE_STATUS_LABELS, type CaseStatus } from '../../shared/cases';
 import {
   createContact,
@@ -87,7 +88,7 @@ export function contactProblems(values: ContactValues, id: number | null, people
 }
 
 /** Creates or updates a contact after the rules above. Throws the first problem in plain words. */
-export async function saveContact(id: number | null, values: ContactValues): Promise<Contact> {
+export async function saveContact(id: number | null, values: ContactValues): Promise<Created<Contact>> {
   const peopleCount = id !== null && values.kind === 'person' ? (await listPeopleOfOrganisation(id)).length : 0;
   const problems = contactProblems(values, id, peopleCount);
   const first = Object.values(problems)[0];

@@ -7,6 +7,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { INVESTIGATOR_NAME, LICENSE_NUMBER, getSetting } from '../../lib/settings';
+import { arrivalKey, useArrivalNotice } from '../../shared/arrivalNotice';
 import { getCase, type CaseRecord } from '../../shared/cases';
 import { getContact } from '../../shared/contacts';
 import { ProofOfServiceDocument } from '../documents';
@@ -68,6 +69,8 @@ export function JobScreen({ jobId }: { jobId: string }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' });
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Left by the form that added this job, when part of it was not saved.
+  const [arrivalWarning, dismissArrivalWarning] = useArrivalNotice(id === null ? null : arrivalKey.job(id));
 
   const [editingJob, setEditingJob] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -337,6 +340,11 @@ export function JobScreen({ jobId }: { jobId: string }) {
         }
       />
 
+      {arrivalWarning !== null && (
+        <Callout tone="warning" action={<Button variant="ghost" onClick={dismissArrivalWarning}>Dismiss</Button>}>
+          <p>{arrivalWarning}</p>
+        </Callout>
+      )}
       {notice !== null && (
         <Callout tone="info" action={<Button variant="ghost" onClick={() => setNotice(null)}>Dismiss</Button>}>
           <p>{notice}</p>

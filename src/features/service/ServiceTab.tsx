@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate } from '../../lib/format';
+import { arrivalKey, leaveArrivalNotice } from '../../shared/arrivalNotice';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, Callout, EmptyState, Table } from '../../ui';
 import { JobDialog } from './JobDialog';
@@ -106,6 +107,7 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
         onClose={() => setAdding(false)}
         onSaved={(job) => {
           setAdding(false);
+          if (job.warning !== undefined) leaveArrivalNotice(arrivalKey.job(job.id), job.warning);
           navigate(`/service/${job.id}`);
         }}
       />

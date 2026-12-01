@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { openWebAddress, webAddressFor } from '../../lib/web';
+import { arrivalKey, leaveArrivalNotice, useArrivalNotice } from '../../shared/arrivalNotice';
 import { ChoiceList } from '../../shared/ChoiceList';
 import {
   CONTACT_CATEGORIES,
@@ -152,6 +153,8 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
   const submitting = useRef(false);
 
   const id = contact?.id ?? null;
+  // Left by the form that added this contact, when part of it was not saved.
+  const [arrivalWarning, dismissArrivalWarning] = useArrivalNotice(id === null ? null : arrivalKey.contact(id));
   const isOrganisation = contact?.kind === 'organisation';
 
   useEffect(() => {
@@ -196,6 +199,7 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
     try {
       const result = await saveContact(id, toSave);
       if (id === null) {
+        if (result.warning !== undefined) leaveArrivalNotice(arrivalKey.contact(result.id), result.warning);
         navigate(`/contacts/${result.id}`, { replace: true });
       } else {
         setSaved(true);
@@ -237,6 +241,11 @@ function ContactEditor({ contact, onSaved }: { contact: Contact | null; onSaved:
         back={{ to: '/contacts', label: 'Contacts' }}
       />
 
+      {arrivalWarning !== null && (
+        <Callout tone="warning" action={<Button variant="ghost" onClick={dismissArrivalWarning}>Dismiss</Button>}>
+          <p>{arrivalWarning}</p>
+        </Callout>
+      )}
       <form className="card form contacts-form" onSubmit={(event) => void submit(event)} noValidate>
         {saveError !== null && (
           <Callout tone="warning">

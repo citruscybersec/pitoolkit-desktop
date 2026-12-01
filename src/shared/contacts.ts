@@ -5,6 +5,7 @@
 import { getDb } from '../lib/db';
 import { describeError, log } from '../lib/log';
 import { likePattern } from './cases';
+import type { Created } from './arrivalNotice';
 
 export const CONTACT_KINDS = ['person', 'organisation'] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
@@ -215,7 +216,7 @@ export class ContactSavedButNotReadError extends Error {
  * the contact is saved but cannot be read back, throws
  * `ContactSavedButNotReadError` with its id.
  */
-export async function createContact(input: NewContactInput): Promise<Contact> {
+export async function createContact(input: NewContactInput): Promise<Created<Contact>> {
   const { categories, ...columns } = input;
   const wanted = categories === undefined ? undefined : checkedCategories(categories);
   const fields = await checked(columns, null);
@@ -226,14 +227,15 @@ export async function createContact(input: NewContactInput): Promise<Contact> {
     keys.map((key) => fields[key]),
   );
   const id = result.lastInsertId;
+  let warning: string | undefined;
   if (wanted !== undefined && wanted.length > 0) {
     try {
       await writeCategories(id, wanted);
     } catch (error) {
       // The contact itself is saved, and a caller that saw an error would add
-      // it again. Its page shows the categories it has, so the PI can tick any
-      // that are missing.
+      // it again. So the caller carries on, and tells the PI with `warning`.
       log.warn('Contact categories not saved with the new contact', { contactId: id, error: describeError(error) });
+      warning = CONTACT_CATEGORIES_NOT_SAVED;
     }
   }
   let created: Contact | null;
@@ -243,8 +245,12 @@ export async function createContact(input: NewContactInput): Promise<Contact> {
     throw new ContactSavedButNotReadError(id, error);
   }
   if (!created) throw new ContactSavedButNotReadError(id);
-  return created;
+  return warning === undefined ? created : { ...created, warning };
 }
+
+/** Said on the contact's page when a new contact's categories could not be saved. */
+export const CONTACT_CATEGORIES_NOT_SAVED =
+  'The contact was added, but its categories were not saved. Tick them under Categories and choose Save changes.';
 
 /** Changes the given fields, sets `updated_at`, and returns the updated contact. */
 export async function updateContact(id: number, patch: ContactPatch): Promise<Contact> {

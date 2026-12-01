@@ -7,6 +7,7 @@
 import { getDb } from '../lib/db';
 import { appFolderRefusal, folderIsInside, sameFolder } from '../lib/folders';
 import { describeError, locationOf, log } from '../lib/log';
+import type { Created } from './arrivalNotice';
 
 /**
  * The kind of matter a case is, one per case. Stored as the id; the list
@@ -371,7 +372,7 @@ export type CaseOrigin = 'new_case' | 'existing_folder' | 'intake';
  * saved but cannot be read back, throws `CaseSavedButNotReadError` with its id.
  * Every new case is logged here, with its id and `origin` (never its title or folder).
  */
-export async function createCase(input: NewCaseInput, origin?: CaseOrigin): Promise<CaseRecord> {
+export async function createCase(input: NewCaseInput, origin?: CaseOrigin): Promise<Created<CaseRecord>> {
   const { services, ...columns } = input;
   const wanted = services === undefined ? undefined : checkedServices(services);
   // Always written: the schema's own default is an old type that means nothing now.
@@ -383,14 +384,15 @@ export async function createCase(input: NewCaseInput, origin?: CaseOrigin): Prom
     keys.map((key) => fields[key]),
   );
   const id = result.lastInsertId;
+  let warning: string | undefined;
   if (wanted !== undefined && wanted.length > 0) {
     try {
       await writeServices(id, wanted);
     } catch (error) {
       // The case itself is saved, and a caller that saw an error would make
-      // it again. The case's page shows the services it has, so the PI can
-      // choose any that are missing under "Edit details".
+      // it again. So the caller carries on, and tells the PI with `warning`.
       log.warn('Case services not saved with the new case', { caseId: id, error: describeError(error) });
+      warning = CASE_SERVICES_NOT_SAVED;
     }
   }
   log.info('Case created', {
@@ -408,8 +410,12 @@ export async function createCase(input: NewCaseInput, origin?: CaseOrigin): Prom
   }
   notifyCaseChanged(id);
   if (!created) throw new CaseSavedButNotReadError(id);
-  return created;
+  return warning === undefined ? created : { ...created, warning };
 }
+
+/** Said on the case's page when a new case's services could not be saved. */
+export const CASE_SERVICES_NOT_SAVED =
+  'The case was created, but its services were not saved. To add them, open the Overview tab and choose Edit.';
 
 /** Changes the given fields of a case and returns the updated case. */
 export async function updateCase(id: number, patch: CasePatch): Promise<CaseRecord> {

@@ -6,6 +6,7 @@ import { errorMessage } from '../../lib/errors';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useSectionOn } from '../../lib/sections';
 import { DEFAULT_SERVICE_FEE_CENTS, getIntegerSetting } from '../../lib/settings';
+import type { Created } from '../../shared/arrivalNotice';
 import { getCase } from '../../shared/cases';
 import { ContactPicker } from '../../shared/ContactPicker';
 import { getContact, type Contact } from '../../shared/contacts';
@@ -24,7 +25,8 @@ export interface JobDialogProps {
   /** The job being edited; omit to add a new one. */
   job?: ServiceJob;
   onClose: () => void;
-  onSaved: (job: ServiceJob) => void;
+  /** A new job carries a `warning` when its extra fees could not be saved. */
+  onSaved: (job: Created<ServiceJob>) => void;
   /** Called when the job being edited turns out to have been deleted. */
   onMissing?: () => void;
 }

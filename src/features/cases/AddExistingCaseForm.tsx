@@ -4,6 +4,7 @@ import { Link, navigate } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { folderExists, pickFolder } from '../../lib/files';
 import { DEFAULT_PARENT_FOLDER, getSetting } from '../../lib/settings';
+import { arrivalKey, leaveArrivalNotice } from '../../shared/arrivalNotice';
 import {
   CASE_STATUS_LABELS,
   caseFolderRefusal,
@@ -114,6 +115,7 @@ export function AddExistingCaseForm() {
         'existing_folder',
       );
       lastStatus = status;
+      if (created.warning !== undefined) leaveArrivalNotice(arrivalKey.case(created.id), created.warning);
       // To the Files tab, which shows what is already in the folder.
       navigate(`/cases/${created.id}/files`, { replace: true });
     } catch (caught) {
