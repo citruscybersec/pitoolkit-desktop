@@ -251,6 +251,20 @@ describe('the website a contact form can save', () => {
     }
   });
 
+  it('takes an international name, and refuses at save what the shell would refuse to open', () => {
+    expect(contactProblems(values({ website: 'bücher.example.com' }), null)).toEqual({});
+    for (const website of ['https://example.com/a|b', 'https://dana:secret@example.com', `https://example.com/${'é'.repeat(400)}`]) {
+      expect(contactProblems(values({ website }), null).website, website).toBe(
+        'This does not look like a website address. Type it as it appears in the browser, like www.example.com.',
+      );
+    }
+  });
+
+  it('saves a pasted address without its invisible characters or the spaces around it', async () => {
+    const saved = await saveContact(null, values({ website: ' \u200bwww.example.com/a,b\ufeff ' }));
+    expect((await getContact(saved.id))?.website).toBe('www.example.com/a,b');
+  });
+
   it('saves the categories with the contact', async () => {
     const saved = await saveContact(null, values({ website: 'www.example.com', categories: ['subject'] }));
     expect(await getContact(saved.id)).toMatchObject({ website: 'www.example.com', categories: ['subject'] });

@@ -12,30 +12,61 @@ import { insideApp } from './env';
 import { toError } from './errors';
 import { describeError, log } from './log';
 
-/** The longest address the shell accepts. */
+/** The longest address the shell accepts, once encoded. */
 export const MAX_WEB_ADDRESS = 2000;
 
 /**
- * The address to open for what the PI typed: as typed when it starts with
- * http:// or https://, with https:// in front when it is a bare name such as
- * `www.example.com`. `null` when it cannot be a web address (empty, spaces
- * inside, another kind of address such as `file:` or `mailto:`).
+ * Characters that cannot be seen: zero-width spaces and joiners, the soft
+ * hyphen, direction marks and the byte-order mark. A copied address often
+ * carries one, and it would make the address refused or point elsewhere.
+ */
+const INVISIBLE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g;
+
+/** What the PI typed or pasted, without invisible characters or the spaces around it. Saved as this. */
+export function cleanWebAddress(typed: string): string {
+  return typed.replace(INVISIBLE, '').trim();
+}
+
+/**
+ * The last step before the shell, the same as the shell's own
+ * (`for_windows` in src-tauri/src/web.rs): a comma becomes `%2C`, because
+ * Windows Explorer reads a comma in what it is given as the end of an
+ * option, and a `%` that does not start an encoded character becomes `%25`.
+ */
+export function encodeForShell(address: string): string {
+  return address.replace(/,/g, '%2C').replace(/%(?![0-9A-Fa-f]{2})/g, '%25');
+}
+
+/**
+ * The address to open for what the PI typed, in the encoded form the shell
+ * is handed: an international name in its encoded form
+ * (`xn--bcher-kva.example.com`), other characters outside plain ASCII
+ * percent-encoded, and the characters in `encodeForShell` too. A bare name
+ * such as `www.example.com` gets https:// in front. `null` when it cannot be
+ * a web address (empty, spaces or quotation marks inside, another kind of
+ * address such as `file:` or `mailto:`, a name and password, too long),
+ * which is exactly when the shell would refuse it: the shared cases in
+ * web-addresses.json are checked on both sides.
  */
 export function webAddressFor(typed: string): string | null {
-  const text = typed.trim();
-  if (text === '' || text.length > MAX_WEB_ADDRESS || /[\s"<>\\^`{|}]/.test(text) || /[\u0000-\u001f\u007f]/.test(text)) return null;
+  const text = cleanWebAddress(typed);
+  if (text === '' || text.length > MAX_WEB_ADDRESS || /[\s"<>\\^`{|}]/.test(text) || /[\u0000-\u001f\u007f-\u009f]/.test(text)) return null;
   let candidate: string;
   if (/^https?:\/\//i.test(text)) candidate = text;
   else if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^:/]+:\d+(\/|$)/.test(text)) return null; // another scheme
   else if (/^[^/?#.]+(\.[^/?#.]+)+([:/?#]|$)/.test(text)) candidate = `https://${text}`;
   else return null;
+  let url: URL;
   try {
-    const url = new URL(candidate);
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '' || url.username !== '' || url.password !== '') return null;
-    return candidate;
+    url = new URL(candidate);
   } catch {
     return null;
   }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '' || url.username !== '' || url.password !== '') return null;
+  const encoded = encodeForShell(url.href);
+  // What the shell refuses: anything but printable ASCII, and the characters that could end the address.
+  if (encoded.length > MAX_WEB_ADDRESS || !/^[\x21-\x7e]+$/.test(encoded) || /["<>\\^`{|}]/.test(encoded)) return null;
+  return encoded;
 }
 
 /** What happened when the browser was asked to open. */

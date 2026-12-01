@@ -1,39 +1,40 @@
 import { describe, expect, it } from 'vitest';
 
-import { openWebAddress, webAddressFor } from './web';
+import { cleanWebAddress, encodeForShell, MAX_WEB_ADDRESS, openWebAddress, webAddressFor } from './web';
+import shared from './web-addresses.json';
+
+// [typed, what the screens hand the shell, what the shell does with the typed text, why].
+// src-tauri/src/web.rs runs the same cases, and checks that the shell takes
+// what the screens hand it exactly as it is.
+const CASES = shared as [string, string | null, string | null, string][];
 
 describe('webAddressFor', () => {
-  it('opens http and https addresses as typed', () => {
-    expect(webAddressFor('https://www.example.com/records?id=4&x=1')).toBe('https://www.example.com/records?id=4&x=1');
-    expect(webAddressFor('  http://example.com  ')).toBe('http://example.com');
-    expect(webAddressFor('HTTPS://Example.com')).toBe('HTTPS://Example.com');
+  it.each(CASES.map(([typed, screen, , why]) => ({ typed, screen, why })))('$why', ({ typed, screen }) => {
+    expect(webAddressFor(typed)).toBe(screen);
   });
 
-  it('puts https:// in front of a bare name', () => {
-    expect(webAddressFor('www.example.com')).toBe('https://www.example.com');
-    expect(webAddressFor('records.example.com/search')).toBe('https://records.example.com/search');
-    expect(webAddressFor('example.com:8443/portal')).toBe('https://example.com:8443/portal');
-  });
-
-  it('refuses anything that is not a web address', () => {
-    for (const typed of [
-      '',
-      'not a site',
-      'localhost',
-      'file:///C:/Windows/System32/calc.exe',
-      'C:\\Windows\\notepad.exe',
-      '\\\\server\\share',
-      'mailto:dana@example.com',
-      'javascript:alert(1)',
-      'ms-settings:privacy',
-      'https://exa mple.com',
-      'https://example.com/"onclick',
-      'https://',
-      'https://dana:secret@example.com',
-      `https://example.com/${'a'.repeat(2100)}`,
-    ]) {
-      expect(webAddressFor(typed), typed).toBeNull();
+  it('hands over only what the shell takes as it is', () => {
+    for (const [typed, screen] of CASES) {
+      if (screen === null) continue;
+      // The shell's rule, as in web.rs: printable ASCII, no character that could end the argument, nothing left to encode.
+      expect(screen, typed).toMatch(/^https?:\/\/[^/?#@:][\x21-\x7e]*$/i);
+      expect(screen, typed).not.toMatch(/["<>\\^`{|},]/);
+      expect(encodeForShell(screen)).toBe(screen);
+      expect(screen.length).toBeLessThanOrEqual(MAX_WEB_ADDRESS);
     }
+  });
+
+  it('refuses an address that is too long once encoded', () => {
+    expect(webAddressFor(`https://example.com/${'a'.repeat(1900)}`)).not.toBeNull();
+    expect(webAddressFor(`https://example.com/${'é'.repeat(400)}`)).toBeNull();
+    expect(webAddressFor(`https://example.com/${','.repeat(700)}`)).toBeNull();
+  });
+});
+
+describe('cleanWebAddress', () => {
+  it('takes off invisible characters anywhere and spaces around', () => {
+    expect(cleanWebAddress(' \u200bwww.exa\u200dmple.com\ufeff\u00a0')).toBe('www.example.com');
+    expect(cleanWebAddress('https://example.com/a b')).toBe('https://example.com/a b');
   });
 });
 

@@ -4,6 +4,7 @@
 
 import { getDb } from '../lib/db';
 import { describeError, log } from '../lib/log';
+import { cleanWebAddress } from '../lib/web';
 import { likePattern } from './cases';
 import type { Created } from './arrivalNotice';
 
@@ -322,7 +323,8 @@ async function checked(input: ContactPatch, id: number | null): Promise<Partial<
   for (const [key, value] of Object.entries(input) as [keyof WritableContactFields, unknown][]) {
     if (!(key in COLUMNS)) throw new Error(`Contacts have no field called "${key}".`);
     if (value === undefined) continue;
-    out[key] = typeof value === 'string' && key !== 'notes' && key !== 'address' ? value.trim() : value;
+    // A website is saved without the invisible characters a copied address often carries.
+    out[key] = key === 'website' && typeof value === 'string' ? cleanWebAddress(value) : typeof value === 'string' && key !== 'notes' && key !== 'address' ? value.trim() : value;
   }
   if (id === null || 'name' in out) {
     if (typeof out.name !== 'string' || out.name === '') throw new Error('Enter a name for the contact.');

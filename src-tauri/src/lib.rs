@@ -597,20 +597,22 @@ fn launch_address(address: &str) -> std::io::Result<()> {
 /// Opens a web address, such as a contact's website, in the PI's browser.
 /// Only a plain http or https address is accepted (`web.rs`); anything else
 /// is refused, so the screens cannot open a file or a program this way.
+/// Windows gets the address with its commas encoded, in quotation marks,
+/// as `explorer`'s one argument (`web::windows_argument`).
 #[tauri::command(async)]
 fn open_web_address(address: String) -> Result<(), String> {
-    if !web::is_web_address(&address) {
+    let Some(argument) = web::windows_argument(&address) else {
         return Err("This is not a web address, so it was not opened.".into());
-    }
+    };
     #[cfg(target_os = "windows")]
     let opened = {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer").raw_arg(format!("\"{address}\"")).spawn().map(|_| ())
+        std::process::Command::new("explorer").raw_arg(&argument).spawn().map(|_| ())
     };
     #[cfg(target_os = "macos")]
-    let opened = std::process::Command::new("open").arg(&address).spawn().map(|_| ());
+    let opened = std::process::Command::new("open").arg(argument.trim_matches('"')).spawn().map(|_| ());
     #[cfg(all(unix, not(target_os = "macos")))]
-    let opened = std::process::Command::new("xdg-open").arg(&address).spawn().map(|_| ());
+    let opened = std::process::Command::new("xdg-open").arg(argument.trim_matches('"')).spawn().map(|_| ());
     opened.map_err(|e| format!("Your browser could not be opened ({:?}).", e.kind()))?;
     log::info!("Web address handed to the browser.");
     Ok(())
