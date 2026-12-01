@@ -64,7 +64,8 @@ const UPDATE_METHOD: Record<string, string> = {
   email: 'Email', phone: 'Phone', in_person: 'In person', text: 'Text message', letter: 'Letter', other: 'Other',
 };
 const EVENT_KIND: Record<string, string> = {
-  event: 'Event', court_date: 'Court date', deadline: 'Deadline', reminder: 'Reminder',
+  event: 'Event', meeting: 'Meeting', court_date: 'Court date', deadline: 'Deadline', reminder: 'Reminder',
+  training: 'Training', license_renewal: 'License renewal',
 };
 
 /** The client as the case screen shows it: the linked contact (and firm), else the older typed text. */
