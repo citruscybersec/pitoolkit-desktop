@@ -183,3 +183,52 @@ fn the_sql_plugins_migrator_brings_every_saved_file_up_to_date() {
         assert_eq!(database_status(&data.0, &schema), DatabaseStatus::Current { version: schema.latest() });
     }
 }
+
+#[test]
+fn the_sql_plugins_migrator_keeps_an_event_whose_case_was_deleted_outside_the_app() {
+    // A records file edited with a database browser, foreign keys off, can
+    // hold an event whose case is gone. The migrator runs each step in one
+    // transaction with foreign keys on; the update must still finish, keep
+    // the event with no case, and leave no broken link.
+    let schema = desktop_schema();
+    let (level, file) = saved_files().into_iter().find(|(level, _)| *level == 11).expect("a saved file at level 11");
+    let data = TempFolder::new("orphan-event");
+    let live = data.0.join(DATABASE_FILE);
+    fs::copy(&file, &live).unwrap();
+    let path = live.clone();
+    let migrations: Vec<Migration> = desktop_migrations()
+        .into_iter()
+        .map(|(v, description, sql)| Migration::new(v, description.into(), MigrationType::ReversibleUp, sql.into(), false))
+        .collect();
+    let (version, kept, case_id, broken) = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            let mut outside = SqliteConnectOptions::new().filename(&path).foreign_keys(false).disable_statement_logging().connect().await.unwrap();
+            sqlx::query("INSERT INTO calendar_events (case_id, title, kind, event_date) VALUES (987654, 'Orphaned hearing', 'court_date', '2026-12-01')")
+                .execute(&mut outside)
+                .await
+                .unwrap();
+            outside.close().await.unwrap();
+
+            let mut conn = SqliteConnectOptions::new().filename(&path).disable_statement_logging().connect().await.unwrap();
+            Migrator::new(List(migrations))
+                .await
+                .unwrap()
+                .run_direct(&mut conn)
+                .await
+                .unwrap_or_else(|e| panic!("the migrator refused a file with an orphaned event: {e}"));
+            let version: i64 = sqlx::query("SELECT max(version) FROM _sqlx_migrations WHERE success = 1").fetch_one(&mut conn).await.unwrap().get(0);
+            let kept: i64 = sqlx::query("SELECT count(*) FROM calendar_events WHERE title = 'Orphaned hearing'").fetch_one(&mut conn).await.unwrap().get(0);
+            let case_id: Option<i64> = sqlx::query("SELECT case_id FROM calendar_events WHERE title = 'Orphaned hearing'").fetch_one(&mut conn).await.unwrap().get(0);
+            let broken = sqlx::query("PRAGMA foreign_key_check(calendar_events)").fetch_all(&mut conn).await.unwrap().len();
+            conn.close().await.unwrap();
+            (version, kept, case_id, broken)
+        })
+    })
+    .join()
+    .unwrap();
+    assert!(level < schema.latest());
+    assert_eq!(version, schema.latest());
+    assert_eq!(kept, 1);
+    assert_eq!(case_id, None);
+    assert_eq!(broken, 0);
+}

@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 import { fillPractice, type PracticeDatabase } from '../../scripts/make-large-records.mjs';
 import { RECORDS_FOLDER } from '../../scripts/lib/records.mjs';
-import { migrations } from './memoryDb';
+import { applyMigration, migrations } from './memoryDb';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 let engine: Promise<SqlJsStatic> | null = null;
@@ -26,6 +26,9 @@ const step12 = () => {
   if (!found) throw new Error('There is no migration 12.');
   return found.sql;
 };
+
+/** The step as the desktop runs it: one transaction, foreign keys on. */
+const runStep12 = (db: Database) => applyMigration(db, step12());
 
 function rows(db: Database, sql: string): unknown[][] {
   const [result] = db.exec(sql);
@@ -63,6 +66,9 @@ const SERVICE_FOR: Record<string, string> = {
   background: 'background_check',
 };
 
+/** An old type as the step reads it: any case, surrounding spaces ignored. */
+const oldWork = (type: unknown) => String(type ?? '').trim().toLowerCase();
+
 /** Checks everything the step promises, comparing the database before and after. */
 function expectCarriedOver(before: ReturnType<typeof snapshot>, db: Database) {
   const after = snapshot(db);
@@ -80,8 +86,8 @@ function expectCarriedOver(before: ReturnType<typeof snapshot>, db: Database) {
   // Every case's type is now "not set"; the old work types became services.
   expect(new Set(after.oldTypes.map(([, type]) => type))).toEqual(new Set(before.oldTypes.length > 0 ? ['not_set'] : []));
   const expected = before.oldTypes
-    .filter(([, type]) => String(type) in SERVICE_FOR)
-    .map(([id, type]) => [id, SERVICE_FOR[String(type)]]);
+    .filter(([, type]) => Object.hasOwn(SERVICE_FOR, oldWork(type)))
+    .map(([id, type]) => [id, SERVICE_FOR[oldWork(type)]]);
   expect(rows(db, 'SELECT case_id, service FROM case_services ORDER BY case_id')).toEqual(expected);
   // New columns start empty.
   expect(value(db, "SELECT count(*) FROM contacts WHERE website <> ''")).toBe(0);
@@ -97,7 +103,7 @@ async function level11(): Promise<Database> {
   const SQL = await sqlJs();
   const db = new SQL.Database();
   db.exec('PRAGMA foreign_keys = ON;');
-  for (const migration of migrations().filter((m) => m.version <= 11)) db.exec(migration.sql);
+  for (const migration of migrations().filter((m) => m.version <= 11)) applyMigration(db, migration.sql);
   return db;
 }
 
@@ -121,7 +127,7 @@ describe('the step to schema level 12', () => {
     `);
     const before = snapshot(db);
     expect(before.eventCounter).toBe(5);
-    db.exec(step12());
+    runStep12(db);
     expectCarriedOver(before, db);
 
     // The id counter kept its place: an id once used is not given again.
@@ -147,7 +153,7 @@ describe('the step to schema level 12', () => {
   it('works on a database with no events and no cases', async () => {
     const db = await level11();
     const before = snapshot(db);
-    db.exec(step12());
+    runStep12(db);
     expectCarriedOver(before, db);
     db.exec("INSERT INTO calendar_events (title, event_date) VALUES ('First', '2026-12-01')");
     expect(value(db, 'SELECT id FROM calendar_events')).toBe(1);
@@ -163,12 +169,12 @@ describe('the step to schema level 12', () => {
     const SQL = await sqlJs();
     const db = new SQL.Database(new Uint8Array(readFileSync(join(ROOT, RECORDS_FOLDER, name))));
     db.exec('PRAGMA foreign_keys = ON;');
-    for (const migration of migrations().filter((m) => m.version > level && m.version < 12)) db.exec(migration.sql);
+    for (const migration of migrations().filter((m) => m.version > level && m.version < 12)) applyMigration(db, migration.sql);
     const before = snapshot(db);
     // The saved files have cases of the old types and calendar events.
     expect(before.events.length).toBeGreaterThan(0);
     expect(before.oldTypes.some(([, type]) => String(type) in SERVICE_FOR)).toBe(true);
-    db.exec(step12());
+    runStep12(db);
     expectCarriedOver(before, db);
     db.close();
   });
@@ -184,8 +190,112 @@ describe('the step to schema level 12', () => {
     const before = snapshot(db);
     expect(before.counts.cases).toBe(cases);
     expect(before.events.length).toBeGreaterThan(10);
-    db.exec(step12());
+    runStep12(db);
     expectCarriedOver(before, db);
+    db.close();
+  });
+});
+
+// A records file edited outside the app (a helper with a database browser,
+// say) can hold what the app never writes. The step must not fail on it:
+// sqlx would roll it back and try again at every start, so the app could
+// never open those records.
+describe('the step to schema level 12 on a file edited outside the app', () => {
+  /** Runs `sql` with foreign keys off, as a database browser might. */
+  function editOutside(db: Database, sql: string) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec(sql);
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
+
+  it('the test migrator undoes a failed step, as the desktop does', async () => {
+    const db = await level11();
+    db.exec("INSERT INTO cases (title, folder_path) VALUES ('Kept', 'C:\\A')");
+    expect(() => applyMigration(db, "UPDATE cases SET title = 'Changed'; INSERT INTO nowhere VALUES (1);")).toThrow();
+    expect(value(db, 'SELECT title FROM cases')).toBe('Kept');
+    // Foreign keys are on inside the step: an orphan is refused.
+    expect(() => applyMigration(db, "INSERT INTO calendar_events (case_id, title, event_date) VALUES (99, 'x', '2026-12-01');")).toThrow(/FOREIGN KEY/);
+    expect(value(db, 'SELECT count(*) FROM calendar_events')).toBe(0);
+    db.close();
+  });
+
+  it('keeps an event whose case no longer exists, with no case', async () => {
+    const db = await level11();
+    db.exec(`
+      INSERT INTO cases (title, folder_path) VALUES ('Kept case', 'C:\\A'), ('Deleted case', 'C:\\B');
+      INSERT INTO calendar_events (case_id, title, kind, event_date, notes, done_at) VALUES
+        (1, 'Hearing', 'court_date', '2026-12-01', 'Bring the file', NULL),
+        (2, 'Interview', 'event', '2026-12-02', 'Second floor', '2026-12-02T15:00'),
+        (NULL, 'Renew the bond', 'reminder', '2026-12-03', '', NULL);
+    `);
+    editOutside(db, 'DELETE FROM cases WHERE id = 2');
+    expect(rows(db, 'PRAGMA foreign_key_check')).toHaveLength(1);
+    const before = snapshot(db);
+
+    runStep12(db);
+
+    const after = snapshot(db);
+    expect(after.counts).toEqual({ ...before.counts, case_services: 0, contact_categories: 0, service_job_fees: 0 });
+    // Every event is there with its id and all it held; only the lost case is gone.
+    expect(after.events).toEqual(before.events.map((event) => (event[0] === 2 ? [2, null, ...event.slice(2)] : event)));
+    expect(after.eventCounter).toBe(3);
+    expect(rows(db, 'PRAGMA foreign_key_check')).toEqual([]);
+    db.close();
+  });
+
+  it('carries each odd old case type across without failing', async () => {
+    const db = await level11();
+    const types = ['general', 'other', 'Other', 'Surveillance', ' background', 'SUBPOENA_SERVICE ', '', 'weird'];
+    for (const [n, type] of types.entries()) {
+      db.run('INSERT INTO cases (title, folder_path, case_type) VALUES (?, ?, ?)', [`Case ${n + 1}`, `C:\\${n}`, type]);
+    }
+    // Values a database browser could leave: a number and a blob.
+    editOutside(db, "INSERT INTO cases (title, folder_path, case_type) VALUES ('Number', 'C:\\N', 7), ('Blob', 'C:\\X', x'00ff')");
+    const before = snapshot(db);
+    runStep12(db);
+    expectCarriedOver(before, db);
+    expect(rows(db, 'SELECT case_id, service FROM case_services ORDER BY case_id')).toEqual([
+      [4, 'surveillance'],
+      [5, 'background_check'],
+      [6, 'service_of_process'],
+    ]);
+    db.close();
+  });
+
+  it('keeps every event of a file whose id counter row is missing', async () => {
+    const db = await level11();
+    db.exec(`
+      INSERT INTO calendar_events (title, event_date) VALUES ('One', '2026-12-01'), ('Two', '2026-12-02');
+      DELETE FROM sqlite_sequence WHERE name = 'calendar_events';
+    `);
+    const before = snapshot(db);
+    expect(before.eventCounter).toBeNull();
+    runStep12(db);
+    expectCarriedOver(before, db);
+    db.exec("INSERT INTO calendar_events (title, event_date) VALUES ('Three', '2026-12-03')");
+    expect(value(db, "SELECT id FROM calendar_events WHERE title = 'Three'")).toBe(3);
+    db.close();
+  });
+
+  it('keeps the counter of a file whose events were all deleted', async () => {
+    const db = await level11();
+    db.exec("INSERT INTO calendar_events (title, event_date) VALUES ('One', '2026-12-01'), ('Two', '2026-12-02'); DELETE FROM calendar_events;");
+    const before = snapshot(db);
+    expect(before.eventCounter).toBe(2);
+    runStep12(db);
+    expectCarriedOver(before, db);
+    db.exec("INSERT INTO calendar_events (title, event_date) VALUES ('Three', '2026-12-03')");
+    expect(value(db, 'SELECT id FROM calendar_events')).toBe(3);
+    db.close();
+  });
+
+  it('never gives an id again when the counter was behind, or there were two', async () => {
+    const db = await level11();
+    db.exec("INSERT INTO calendar_events (title, event_date) VALUES ('One', '2026-12-01'), ('Two', '2026-12-02'), ('Three', '2026-12-03');");
+    editOutside(db, "UPDATE sqlite_sequence SET seq = 1 WHERE name = 'calendar_events'; INSERT INTO sqlite_sequence (name, seq) VALUES ('calendar_events', 2);");
+    runStep12(db);
+    expect(rows(db, "SELECT seq FROM sqlite_sequence WHERE name = 'calendar_events'")).toEqual([[3]]);
+    expect(value(db, 'SELECT count(*) FROM calendar_events')).toBe(3);
     db.close();
   });
 });

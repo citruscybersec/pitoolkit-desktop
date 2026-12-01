@@ -42,13 +42,36 @@ export function createMemoryDb(SQL: SqlJsStatic): Db {
   database.exec('PRAGMA foreign_keys = ON;');
   for (const migration of migrations()) {
     try {
-      database.exec(migration.sql);
+      applyMigration(database, migration.sql);
     } catch (error) {
       database.close();
       throw new DbError(`Migration ${migration.fileName} failed: ${(error as Error).message}`);
     }
   }
   return wrap(database);
+}
+
+/**
+ * Runs one migration the way the desktop's SQL plugin does: in a single
+ * transaction, with foreign keys on, so a statement that fails undoes the
+ * whole step and leaves the database as it was. Throws the failure.
+ */
+export function applyMigration(database: Database, sql: string): void {
+  // Foreign keys cannot be switched inside a transaction, so before it.
+  database.exec('PRAGMA foreign_keys = ON;');
+  database.exec('BEGIN');
+  try {
+    database.exec(sql);
+    database.exec('COMMIT');
+  } catch (error) {
+    // A failed statement may already have ended the transaction.
+    try {
+      database.exec('ROLLBACK');
+    } catch {
+      // Nothing left to undo.
+    }
+    throw error;
+  }
 }
 
 function wrap(database: Database): Db {

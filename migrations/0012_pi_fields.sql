@@ -13,6 +13,12 @@
 -- per case. The old values move across: subpoena service, surveillance and
 -- background become services, and every case's type becomes `not_set`,
 -- because none of the old values says what kind of matter it is.
+--
+-- A records file edited outside the app may hold anything, so every
+-- statement below takes the rows as it finds them and cannot fail on them:
+-- an old type is matched whatever its case or surrounding spaces, an event
+-- whose case is gone keeps its place with no case, a missing value gets the
+-- column's default, and no row is left behind.
 CREATE TABLE case_services (
     case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
     -- The service's id, e.g. `service_of_process` (src/shared/cases.ts).
@@ -22,15 +28,15 @@ CREATE TABLE case_services (
 -- The cases list filtered by a service.
 CREATE INDEX case_services_service ON case_services(service, case_id);
 
-INSERT INTO case_services (case_id, service)
+INSERT OR IGNORE INTO case_services (case_id, service)
 SELECT id,
-       CASE case_type
+       CASE lower(trim(case_type))
            WHEN 'subpoena_service' THEN 'service_of_process'
            WHEN 'surveillance' THEN 'surveillance'
            WHEN 'background' THEN 'background_check'
        END
 FROM cases
-WHERE case_type IN ('subpoena_service', 'surveillance', 'background');
+WHERE lower(trim(case_type)) IN ('subpoena_service', 'surveillance', 'background');
 
 UPDATE cases SET case_type = 'not_set';
 
@@ -87,12 +93,31 @@ CREATE TABLE calendar_events_new (
     done_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- An event whose case no longer exists (only possible in a file edited
+-- outside the app) is kept with no case, rather than stopping the update.
 INSERT INTO calendar_events_new (id, case_id, title, kind, event_date, start_time, end_time, location, notes, done_at, created_at)
-SELECT id, case_id, title, kind, event_date, start_time, end_time, location, notes, done_at, created_at
+SELECT id,
+       (SELECT c.id FROM cases c WHERE c.id = calendar_events.case_id),
+       coalesce(title, ''),
+       coalesce(kind, 'event'),
+       coalesce(event_date, ''),
+       start_time,
+       end_time,
+       coalesce(location, ''),
+       coalesce(notes, ''),
+       done_at,
+       coalesce(created_at, datetime('now'))
 FROM calendar_events;
+-- The id counter keeps its place, and is never below an id in use. A file
+-- with no counter row keeps none (SQLite then counts from the highest id);
+-- a file with two keeps the higher.
 DELETE FROM sqlite_sequence WHERE name = 'calendar_events_new';
 INSERT INTO sqlite_sequence (name, seq)
-SELECT 'calendar_events_new', seq FROM sqlite_sequence WHERE name = 'calendar_events';
+SELECT 'calendar_events_new',
+       max(coalesce(max(CAST(seq AS INTEGER)), 0), coalesce((SELECT max(id) FROM calendar_events_new), 0))
+FROM sqlite_sequence
+WHERE name = 'calendar_events'
+HAVING count(*) > 0;
 DROP TABLE calendar_events;
 ALTER TABLE calendar_events_new RENAME TO calendar_events;
 CREATE INDEX calendar_events_date ON calendar_events(event_date);
