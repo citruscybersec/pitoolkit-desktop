@@ -36,6 +36,7 @@ vi.mock('../lib/files', async (importOriginal) => {
 });
 
 const { App } = await import('../app/App');
+const { gatherSupportFacts } = await import('../features/support/report');
 
 let dom: ReturnType<typeof installTestDom>;
 let win: TestWindow;
@@ -206,6 +207,31 @@ describe('the case folder check in Settings', () => {
     expect(bridge.one).toBe(0);
     expect(bridge.lists).toHaveLength(1);
     expect(textOf(container)).toMatch(/Checked [\d,]+ open cases’ folders\./);
+  }, 60_000);
+});
+
+describe('the support file', () => {
+  /** Gathers the support file's facts on a practice, counting statements and bridge calls. */
+  async function measureSupport(cases: number) {
+    const practice = await createPracticeDb(cases, { busyScale: 0.02 });
+    practice.take();
+    bridge.one = 0;
+    bridge.lists = [];
+    const facts = await gatherSupportFacts(new Date(2026, 10, 27, 14, 5, 0));
+    return { statements: practice.take().length, one: bridge.one, lists: [...bridge.lists], facts };
+  }
+
+  it('checks every case folder in one call across the bridge, and sends the same statements, however many cases', async () => {
+    const small = await measureSupport(15);
+    const large = await measureSupport(60);
+    for (const run of [small, large]) {
+      expect(run.lists).toHaveLength(1);
+      expect(run.facts.caseFolders.ok).toBe(true);
+    }
+    // Only the few saved folders are checked one at a time.
+    expect(large.one).toBe(small.one);
+    expect(large.statements).toBe(small.statements);
+    expect(large.lists[0]).toBeGreaterThan(small.lists[0]);
   }, 60_000);
 });
 

@@ -10,7 +10,7 @@
 // Each part is gathered on its own. A part that cannot be read (the database
 // would not open, say) says "not available" and the rest is still written.
 
-import { folderExists, getStartupReport, type StartupReport } from '../../lib/files';
+import { folderExists, getStartupReport, unreachableFolders, type StartupReport } from '../../lib/files';
 import { currentLockStatus, lockState, type LockStatus } from '../../lib/lock';
 import { localStamp, locationOf } from '../../lib/log';
 import {
@@ -143,16 +143,34 @@ async function checkFolders(): Promise<FolderCheck[]> {
   return out;
 }
 
-async function checkCaseFolders(): Promise<CaseFolderGroup[]> {
+/**
+ * The case folders, by drive or share: one call across the app's bridge for
+ * all of them, however many cases there are. When it gives no answer within
+ * `ms` (an offline network drive can be slow), each folder is counted as not
+ * known, as a single folder's check was. When the check cannot be made at all
+ * it rejects, and the file says the case folders are not available.
+ */
+export async function checkCaseFolders(ms = 15_000): Promise<CaseFolderGroup[]> {
   const folders = await caseFolders();
-  const results = await Promise.all(folders.map((folder) => reachable(folder)));
+  if (folders.length === 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  let unreachable: Set<number> | null;
+  try {
+    const found = await Promise.race([unreachableFolders(folders), timeout]);
+    unreachable = found === null ? null : new Set(found);
+  } finally {
+    clearTimeout(timer);
+  }
   const groups = new Map<string, CaseFolderGroup>();
   folders.forEach((folder, i) => {
     const location = locationOf(folder) ?? 'elsewhere';
     const group = groups.get(location) ?? { location, cases: 0, unreachable: 0, unknown: 0 };
     group.cases += 1;
-    if (results[i] === false) group.unreachable += 1;
-    if (results[i] === null) group.unknown += 1;
+    if (unreachable === null) group.unknown += 1;
+    else if (unreachable.has(i)) group.unreachable += 1;
     groups.set(location, group);
   });
   return [...groups.values()].sort((a, b) => b.cases - a.cases || a.location.localeCompare(b.location));
