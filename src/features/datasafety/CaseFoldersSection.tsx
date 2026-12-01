@@ -1,26 +1,28 @@
-// Settings › Case folders: which case folders cannot be reached, changing
-// the location of many at once, and the other folders the app remembers.
+// Settings › Storage › Case folders: which case folders cannot be reached
+// (checked only when the PI asks: `folderCheck.ts`), changing the location
+// of many at once, and the other folders the app remembers.
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { Link } from '../../app/router';
+import { Link, useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { folderExists, pickFolder } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { useSectionOn } from '../../lib/sections';
 import { BACKUP_FOLDER, DEFAULT_PARENT_FOLDER, TEMPLATES_FOLDER, getSetting } from '../../lib/settings';
-import { listCaseChoices, type CaseChoice } from '../../shared/cases';
-import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, More, Table, TextInput } from '../../ui';
+import { Badge, Button, Callout, Card, ConfirmDialog, Field, FieldRow, More, ShowMore, Table, TextInput, useShowMore } from '../../ui';
 import { notifyLocationsChanged } from './appFolderState';
+import { checkCaseFolders, folderCheckSentence, type CaseFolder, type FolderCheck, type OtherFolder } from './folderCheck';
 import { applyLocationChange, locationProblem, parentFolder, previewLocationChange, type LocationChange } from './locations';
 import { LOCATION_CHANGE_HEADING, scrollToHeading } from './scroll';
 
 /** The guide's route. */
 export const MOVING_GUIDE_PATH = '/settings/moving-to-a-new-computer';
 
-interface StoredLocation {
-  label: string;
-  path: string;
+/** The id of this part's heading. */
+export const CASE_FOLDERS_HEADING = 'datasafety-folders-heading';
+
+interface StoredLocation extends OtherFolder {
   /** The id of the Settings heading where it is changed. */
   fixAt: string;
   fixLabel: string;
@@ -37,72 +39,77 @@ const STORED_LOCATIONS = [
   {
     key: DEFAULT_PARENT_FOLDER,
     label: 'Where new case folders are made',
-    fixAt: 'settings-defaults-heading',
-    fixLabel: 'Change it under Defaults',
+    fixAt: 'settings-case-files-heading',
+    fixLabel: 'Change it under Case files',
   },
 ] as const;
 
 const goTo = scrollToHeading;
 
-interface Checked {
-  unreachableCases: CaseChoice[];
-  caseCount: number;
-  unreachableLocations: StoredLocation[];
-}
-
-async function checkEverything(): Promise<Checked> {
-  const cases = await listCaseChoices();
-  // Each check of an offline network drive can take a few seconds, so they run together.
-  const reachable = await Promise.all(cases.map((c) => folderExists(c.folderPath)));
+async function storedLocations(): Promise<StoredLocation[]> {
   const locations: StoredLocation[] = [];
   for (const stored of STORED_LOCATIONS) {
     const path = ((await getSetting(stored.key)) ?? '').trim();
     if (path !== '') locations.push({ label: stored.label, path, fixAt: stored.fixAt, fixLabel: stored.fixLabel });
   }
-  const locationReachable = await Promise.all(locations.map((l) => folderExists(l.path)));
-  return {
-    unreachableCases: cases.filter((_, i) => !reachable[i]),
-    caseCount: cases.length,
-    unreachableLocations: locations.filter((_, i) => !locationReachable[i]),
-  };
+  return locations;
 }
 
 export function CaseFoldersSection() {
-  const [checked, setChecked] = useState<Checked | null>(null);
-  // With Documents off, Document templates is not on the screen to change it under.
-  const documents = useSectionOn('documents');
-  const otherLocations = (checked?.unreachableLocations ?? []).filter(
-    (location) => documents || location.fixAt !== 'settings-templates-heading',
-  );
-  const [checking, setChecking] = useState(false);
+  // `?section=case-folders` (a link to this part) checks at once; otherwise
+  // nothing is checked until the PI asks, however many cases there are.
+  const askedHere = useRoute().query.get('section') === 'case-folders';
+  const [open, setOpen] = useState<FolderCheck | null>(null);
+  const [closed, setClosed] = useState<FolderCheck | null>(null);
+  const [locations, setLocations] = useState<StoredLocation[]>([]);
+  const [checking, setChecking] = useState<'open' | 'closed' | null>(null);
+  /** How many checks have finished, so the list starts again at its first page after each. */
+  const [runs, setRuns] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [oldLocation, setOldLocation] = useState('');
+  // With Documents off, Document templates is not on the screen to change it under.
+  const documents = useSectionOn('documents');
+  const otherLocations = locations.filter((location) => documents || location.fixAt !== 'settings-templates-heading');
 
-  const check = useCallback(async () => {
-    setChecking(true);
+  const check = useCallback(async (scope: 'open' | 'closed') => {
+    setChecking(scope);
     try {
-      setChecked(await checkEverything());
+      if (scope === 'open') {
+        const stored = await storedLocations();
+        const found = await checkCaseFolders('open', stored);
+        setOpen(found);
+        setLocations(stored.filter((location) => found.otherUnreachable.includes(location)));
+        setClosed(null);
+      } else {
+        setClosed(await checkCaseFolders('closed'));
+      }
       setLoadError(null);
+      setRuns((n) => n + 1);
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
-      setChecking(false);
+      setChecking(null);
     }
   }, []);
 
   useEffect(() => {
-    void check();
-  }, [check]);
+    if (askedHere) void check('open');
+  }, [askedHere, check]);
+
+  const unreachable: CaseFolder[] = [...(open?.unreachable ?? []), ...(closed?.unreachable ?? [])];
+  const { limit, more } = useShowMore(`${open?.checked ?? '-'} ${closed?.checked ?? '-'} ${runs}`);
 
   return (
-    <section aria-labelledby="datasafety-folders-heading" className="settings-section">
-      <h2 id="datasafety-folders-heading">Case folders</h2>
+    <section aria-labelledby={CASE_FOLDERS_HEADING} className="settings-part">
+      <h3 id={CASE_FOLDERS_HEADING}>Case folders</h3>
       <Card className="datasafety-card">
         <p>
-          If case folders have moved, change where PIToolkit looks for them. Nothing on the drive is moved.
+          Check that PIToolkit can reach your cases&rsquo; folders, and change where it looks for them if they have moved.
           <More label="More about case folders">
-            After a move to a new computer, or when the network drive gets a new letter or name, cases still point to the
-            old place. Only the location PIToolkit has stored changes.{' '}
+            The check looks at open cases first (cases on hold count as open), then at closed ones if you ask. It runs
+            only when you choose Check folders. After a move to a new computer, or when the network drive gets a new
+            letter or name, cases still point to the old place: change the location below. Only the location PIToolkit
+            has stored changes; nothing on the drive is moved.{' '}
             <Link to={MOVING_GUIDE_PATH} className="link">
               Read the guide to moving to a new computer
             </Link>
@@ -111,38 +118,45 @@ export function CaseFoldersSection() {
         </p>
 
         {loadError !== null && (
-          <Callout tone="warning" action={<Button onClick={() => void check()}>Try again</Button>}>
+          <Callout tone="warning">
             <p>The case folders could not be checked. {loadError}</p>
           </Callout>
         )}
 
-        <div className="section-header datasafety-subheader">
-          <h3>Folders that cannot be reached</h3>
-          <Button variant="ghost" onClick={() => void check()} busy={checking} busyLabel="Checking…">
-            Check again
+        <div className="actions">
+          <Button onClick={() => void check('open')} busy={checking === 'open'} busyLabel="Checking…" disabled={checking !== null}>
+            {open === null ? 'Check folders' : 'Check again'}
           </Button>
+          {open !== null && closed === null && (
+            <Button
+              variant="ghost"
+              onClick={() => void check('closed')}
+              busy={checking === 'closed'}
+              busyLabel="Checking…"
+              disabled={checking !== null}
+            >
+              Also check closed cases
+            </Button>
+          )}
         </div>
 
-        {checked === null && loadError === null && <p className="muted">Checking every case folder…</p>}
-
-        {checked !== null && checked.unreachableCases.length === 0 && (
-          <p>
-            {checked.caseCount === 0
-              ? 'There are no cases yet.'
-              : `All ${checked.caseCount === 1 ? '' : `${checked.caseCount} `}case folder${checked.caseCount === 1 ? '' : 's'} can be reached.`}
-          </p>
+        {(open !== null || closed !== null) && (
+          <div role="status">
+            {open !== null && <p>{folderCheckSentence(open)}</p>}
+            {closed !== null && <p>{folderCheckSentence(closed)}</p>}
+          </div>
         )}
 
-        {checked !== null && checked.unreachableCases.length > 0 && (
+        {unreachable.length > 0 && (
           <>
             <p>
-              {checked.unreachableCases.length === 1
-                ? 'This case folder cannot be reached. If it is on a network drive, check the drive is connected and choose Check again. If it has moved, change its location below, or open the case and use Change folder.'
-                : `These ${checked.unreachableCases.length} case folders cannot be reached. If they are on a network drive, check the drive is connected and choose Check again. If they have moved, change their location below, or open a case and use Change folder.`}
+              If {unreachable.length === 1 ? 'it is' : 'they are'} on a network drive, check the drive is connected and
+              choose Check again. If {unreachable.length === 1 ? 'it has' : 'they have'} moved, change the location
+              below, or open the case and use Change folder.
             </p>
             <Table
               caption="Case folders that cannot be reached"
-              rows={checked.unreachableCases}
+              rows={unreachable.slice(0, limit)}
               rowKey={(c) => c.id}
               columns={[
                 {
@@ -169,14 +183,21 @@ export function CaseFoldersSection() {
                 },
               ]}
             />
+            <ShowMore shown={Math.min(limit, unreachable.length)} total={unreachable.length} noun="folders" onMore={more} />
           </>
         )}
 
-        <LocationChangeForm oldLocation={oldLocation} onOldLocation={setOldLocation} onChanged={() => void check()} />
+        <LocationChangeForm
+          oldLocation={oldLocation}
+          onOldLocation={setOldLocation}
+          onChanged={() => {
+            if (open !== null) void check('open');
+          }}
+        />
 
         {otherLocations.length > 0 && (
           <div>
-            <h3>Other folders that cannot be reached</h3>
+            <h4>Other folders that cannot be reached</h4>
             <ul className="datasafety-list">
               {otherLocations.map((location) => (
                 <li key={location.label}>
@@ -275,7 +296,7 @@ function LocationChangeForm(props: { oldLocation: string; onOldLocation: (value:
 
   return (
     <div className="datasafety-move">
-      <h3 id={LOCATION_CHANGE_HEADING}>Change the location of several cases</h3>
+      <h4 id={LOCATION_CHANGE_HEADING}>Change the location of several cases</h4>
       <p className="hint">
         For example, from <span className="path">Z:\Cases</span> to <span className="path">\\DS220\Cases</span>, for every
         case whose folder is in the old location.

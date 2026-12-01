@@ -12,9 +12,9 @@
   margin: 0;
 }
 
-.datasafety-card h3,
-.datasafety-kept h3,
-.datasafety-move h3 {
+.datasafety-card h4,
+.datasafety-kept h4,
+.datasafety-move h4 {
   margin: 0 0 4px;
   font-size: 1rem;
 }
@@ -36,7 +36,7 @@
   border-top: 1px solid var(--border);
 }
 
-.datasafety-restore-intro h3 {
+.datasafety-restore-intro h4 {
   margin: 0 0 4px;
   font-size: 1rem;
 }

@@ -18,6 +18,23 @@ import { setDbForTests } from '../lib/db';
 import { setSectionsOffForTests } from '../lib/sections';
 import { createPracticeDb, type CountedStatement, type Practice } from './practice';
 
+// Every folder check across the app's bridge, counted: one at a time (`folderExists`) and by the list (`unreachableFolders`).
+const bridge = vi.hoisted(() => ({ one: 0, lists: [] as number[] }));
+vi.mock('../lib/files', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/files')>();
+  return {
+    ...actual,
+    folderExists: async (path: string) => {
+      bridge.one += 1;
+      return actual.folderExists(path);
+    },
+    unreachableFolders: async (paths: readonly string[]) => {
+      bridge.lists.push(paths.length);
+      return actual.unreachableFolders(paths);
+    },
+  };
+});
+
 const { App } = await import('../app/App');
 
 let dom: ReturnType<typeof installTestDom>;
@@ -85,6 +102,7 @@ function screens(practice: Practice): [string, string][] {
     ['Calendar by week', '#/calendar?date=2026-11-15&view=week'],
     ['Billing', '#/billing'],
     ['Export', '#/export'],
+    ['Settings', '#/settings'],
     ['An invoice of the busiest case', `#/billing/invoices/${invoice}`],
     ...['overview', 'people', 'emails', 'tasks', 'service', 'surveillance', 'evidence', 'billing', 'updates', 'documents'].map(
       (tab): [string, string] => [`The busiest case: ${tab}`, `#/cases/${busy}/${tab}`],
@@ -128,6 +146,66 @@ describe('with more records', () => {
     expect(problems).toEqual([]);
     // The larger practice really has lists longer than a page.
     expect(large.get('The busiest case: billing')!.rows).toBeGreaterThan(100);
+  }, 60_000);
+});
+
+describe('the case folder check in Settings', () => {
+  /** Opens Settings, then checks open cases' folders, then closed ones, counting statements and bridge calls at each step. */
+  async function measureCheck(cases: number) {
+    const practice = await createPracticeDb(cases, { busyScale: 0.02 });
+    await openApp();
+    await go('#/today');
+    practice.take();
+    bridge.one = 0;
+    bridge.lists = [];
+    await go('#/settings');
+    const opened = { statements: practice.take().length, one: bridge.one, lists: bridge.lists.length };
+    const press = async (label: string) => {
+      const button = container.descendants().find((el) => el.localName === 'button' && textOf(el) === label);
+      if (!button) throw new Error(`No "${label}" button.`);
+      await act(async () => button.click());
+      await settle();
+      const result = { statements: practice.take().length, one: bridge.one, lists: [...bridge.lists] };
+      bridge.lists = [];
+      return result;
+    };
+    const open = await press('Check folders');
+    const sentence = textOf(container).match(/Checked [\d,]+ open cases’ folders\.[^.]*\./)?.[0];
+    const closed = await press('Also check closed cases');
+    await act(async () => root.unmount());
+    root = createRoot(container as unknown as HTMLElement);
+    return { opened, open, closed, sentence };
+  }
+
+  it('costs nothing that grows with the cases: none on opening, one statement and one bridge call a check', async () => {
+    const small = await measureCheck(15);
+    const large = await measureCheck(60);
+    for (const run of [small, large]) {
+      // Opening Settings checks no folder at all.
+      expect(run.opened.one).toBe(0);
+      expect(run.opened.lists).toBe(0);
+      // Each press: one list across the bridge, never a folder at a time.
+      expect(run.open.one).toBe(0);
+      expect(run.open.lists).toHaveLength(1);
+      expect(run.closed.lists).toHaveLength(1);
+      expect(run.sentence).toMatch(/^Checked [\d,]+ open cases’ folders\./);
+    }
+    expect(large.opened.statements).toBe(small.opened.statements);
+    expect(large.open.statements).toBe(small.open.statements);
+    expect(large.closed.statements).toBe(small.closed.statements);
+    // The larger practice really sends a longer list.
+    expect(large.open.lists[0]).toBeGreaterThan(small.open.lists[0]);
+  }, 60_000);
+
+  it('checks at once, in one call, when a link asks for that part', async () => {
+    await createPracticeDb(15, { busyScale: 0.02 });
+    await openApp();
+    bridge.one = 0;
+    bridge.lists = [];
+    await go('#/settings?section=case-folders');
+    expect(bridge.one).toBe(0);
+    expect(bridge.lists).toHaveLength(1);
+    expect(textOf(container)).toMatch(/Checked [\d,]+ open cases’ folders\./);
   }, 60_000);
 });
 
