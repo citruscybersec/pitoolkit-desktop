@@ -41,6 +41,8 @@ export interface ServiceJob {
   serviceAddress: string;
   /** Serve-by date, `YYYY-MM-DD`. */
   deadline: string | null;
+  /** The date the matter is to be heard in court, `YYYY-MM-DD`. */
+  courtDate: string | null;
   instructions: string;
   status: ServiceStatus;
   /** Local `YYYY-MM-DDTHH:MM`, as typed. */
@@ -94,7 +96,7 @@ export class ServiceAttemptMissingError extends Error {
 
 const SELECT_JOB = `SELECT j.id, j.case_id AS caseId, c.title AS caseTitle, j.recipient_name AS recipientName,
   j.recipient_contact_id AS recipientContactId, j.documents, j.service_address AS serviceAddress, j.deadline,
-  j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
+  j.court_date AS courtDate, j.instructions, j.status, j.served_at AS servedAt, j.served_to AS servedTo,
   j.served_relationship AS servedRelationship, j.served_method AS servedMethod, j.served_address AS servedAddress,
   j.served_description AS servedDescription, j.outcome_notes AS outcomeNotes, j.fee_cents AS feeCents,
   j.invoice_id AS invoiceId, i.number AS invoiceNumber, j.created_at AS createdAt,
@@ -177,8 +179,8 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
   try {
     result = await db.execute(
       `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address,
-         deadline, instructions, fee_cents)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         deadline, instructions, fee_cents, court_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         caseId,
         input.recipientName,
@@ -188,6 +190,7 @@ export async function createJob(caseId: number, input: JobInput): Promise<Servic
         input.deadline,
         input.instructions,
         input.feeCents,
+        input.courtDate,
       ],
     );
   } catch (error) {
@@ -214,7 +217,7 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
   try {
     result = await db.execute(
       `UPDATE service_jobs SET recipient_name = $1, recipient_contact_id = $2, documents = $3, service_address = $4,
-         deadline = $5, instructions = $6, fee_cents = $7
+         deadline = $5, instructions = $6, fee_cents = $7, court_date = $9
        WHERE id = $8 AND (invoice_id IS NULL OR (fee_cents = $7 AND recipient_name = $1))`,
       [
         input.recipientName,
@@ -225,6 +228,7 @@ export async function updateJob(id: number, input: JobInput): Promise<ServiceJob
         input.instructions,
         input.feeCents,
         id,
+        input.courtDate,
       ],
     );
   } catch (error) {
@@ -448,9 +452,41 @@ export async function deleteAttempt(id: number): Promise<void> {
 
 // ---------------------------------------------------------------- Calendar
 
-/** Open jobs on cases that are not closed whose serve-by date falls between `from` and `to`, both included. */
-export async function serviceCalendarEvents(from: string, to: string): Promise<CalendarEvent[]> {
+/**
+ * The service feature's dates between `from` and `to`, both included, on
+ * cases that are not closed: open jobs' serve-by dates, and the court dates
+ * of jobs that were not cancelled (the hearing goes ahead whether or not the
+ * papers were served). A court date is over once it is past, never overdue,
+ * so with `openOnlyBefore` the court dates before that day are left out.
+ */
+export async function serviceCalendarEvents(from: string, to: string, options: { openOnlyBefore?: string } = {}): Promise<CalendarEvent[]> {
   if (!isIsoDate(from) || !isIsoDate(to)) throw new Error('The calendar asked for dates that are not real dates.');
+  const [deadlines, courtDates] = await Promise.all([serveByDates(from, to), serviceCourtDates(options.openOnlyBefore && options.openOnlyBefore > from ? options.openOnlyBefore : from, to)]);
+  return [...deadlines, ...courtDates];
+}
+
+/** Court dates of jobs not cancelled, on cases not closed, between `from` and `to`, both included. */
+async function serviceCourtDates(from: string, to: string): Promise<CalendarEvent[]> {
+  if (from > to) return [];
+  const db = await getDb();
+  const rows = await db.select<{ id: number; caseId: number; recipientName: string; caseTitle: string; courtDate: string }>(
+    `SELECT j.id, j.case_id AS caseId, j.recipient_name AS recipientName, c.title AS caseTitle, j.court_date AS courtDate
+     FROM service_jobs j JOIN cases c ON c.id = j.case_id
+     WHERE j.court_date IS NOT NULL AND j.court_date >= $1 AND j.court_date <= $2 AND j.status <> 'cancelled' AND c.status <> 'closed'
+     ORDER BY j.court_date, j.id`,
+    [from, to],
+  );
+  return rows.map((row) => ({
+    id: `service-court-${row.id}`,
+    date: row.courtDate,
+    title: `Court date: ${row.recipientName} (${row.caseTitle})`,
+    kind: 'court_date' as const,
+    caseId: row.caseId,
+    link: `/service/${row.id}`,
+  }));
+}
+
+async function serveByDates(from: string, to: string): Promise<CalendarEvent[]> {
   const db = await getDb();
   const rows = await db.select<{ id: number; caseId: number; recipientName: string; caseTitle: string; deadline: string }>(
     `SELECT j.id, j.case_id AS caseId, j.recipient_name AS recipientName, c.title AS caseTitle, j.deadline

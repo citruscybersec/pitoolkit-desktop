@@ -157,14 +157,14 @@ const jobsKind: ExportKind = {
   description: 'Papers to be served: who, where, the outcome and the flat fee. Jobs not served are included.',
   headings: [
     'Job ID', 'Case ID', 'Case title', 'Recipient', 'Recipient contact ID', 'Recipient contact name', 'Documents',
-    'Service address', 'Serve by', 'Instructions', 'Status', 'Served', 'Served to', 'Relationship to recipient',
+    'Service address', 'Serve by', 'Court date', 'Instructions', 'Status', 'Served', 'Served to', 'Relationship to recipient',
     'Method', 'Address where served', 'Description of person served', 'Outcome notes', 'Fee', 'Invoice ID',
     'Invoice number',
   ],
   async read(scope) {
     return (await repo.fetchServiceJobs(scope)).map((r) => [
       int(r.id), int(r.caseId), r.caseTitle, r.recipientName, int(r.recipientContactId), r.recipientContactName ?? '',
-      r.documents, r.serviceAddress, date(r.deadline), r.instructions, label(SERVICE_STATUS, r.status),
+      r.documents, r.serviceAddress, date(r.deadline), date(r.courtDate), r.instructions, label(SERVICE_STATUS, r.status),
       dateTime(r.servedAt), r.servedTo, r.servedRelationship, label(SERVICE_METHOD, r.servedMethod),
       r.servedAddress, r.servedDescription, r.outcomeNotes, money(r.feeCents), int(r.invoiceId),
       r.invoiceNumber ?? '',

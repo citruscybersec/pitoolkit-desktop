@@ -103,6 +103,7 @@ describe('the files and their columns', () => {
     expect(served).toMatchObject({
       Status: 'Served', Served: '2026-03-05 18:20', Method: 'Personal service', Fee: '125.00',
       'Recipient contact name': 'Zoë Müller', 'Invoice number': 'INV-1001', 'Serve by': '2026-03-10',
+      'Court date': '2026-04-02',
     });
     const attempts = await records('service-attempts');
     expect(attempts.map((a) => a.Outcome)).toEqual(['No answer', 'Served', 'Not at address']);

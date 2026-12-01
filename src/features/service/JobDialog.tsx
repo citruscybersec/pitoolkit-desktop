@@ -35,6 +35,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
   const [documents, setDocuments] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [courtDate, setCourtDate] = useState('');
   const [instructions, setInstructions] = useState('');
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [feeHint, setFeeHint] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
     setDocuments(job?.documents ?? '');
     setServiceAddress(job?.serviceAddress ?? '');
     setDeadline(job?.deadline ?? '');
+    setCourtDate(job?.courtDate ?? '');
     setInstructions(job?.instructions ?? '');
     setFeeCents(job ? job.feeCents : null);
     setFeeHint(null);
@@ -150,6 +152,7 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
       documents,
       serviceAddress,
       deadline: deadline === '' ? null : deadline,
+      courtDate: courtDate === '' ? null : courtDate,
       instructions,
       feeCents: billing ? (feeCents ?? Number.NaN) : (job?.feeCents ?? 0),
     };
@@ -265,6 +268,11 @@ export function JobDialog({ open, caseId, job, onClose, onSaved, onMissing }: Jo
           >
             <DateInput value={deadline} onChange={setDeadline} disabled={saving} />
           </Field>
+          <Field label="Court date" error={problems.courtDate} hint="Optional. When the matter is to be heard. Shown on the calendar.">
+            <DateInput value={courtDate} onChange={setCourtDate} disabled={saving} />
+          </Field>
+        </FieldRow>
+        <FieldRow>
           {billing && (
             <Field
               label="Flat fee"

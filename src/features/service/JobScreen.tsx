@@ -258,6 +258,7 @@ export function JobScreen({ jobId }: { jobId: string }) {
         <span className="muted">Not set</span>
       ),
     ],
+    ['Court date', job.courtDate ? formatDate(job.courtDate) : <span className="muted">Not set</span>],
     ...(billing
       ? ([
           [

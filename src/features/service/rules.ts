@@ -55,6 +55,8 @@ export interface JobInput {
   serviceAddress: string;
   /** Serve-by date, `YYYY-MM-DD`, or null. */
   deadline: string | null;
+  /** The date the matter is to be heard in court, `YYYY-MM-DD`, or null. */
+  courtDate: string | null;
   instructions: string;
   /** Whole cents, 0 or more. */
   feeCents: number;
@@ -142,6 +144,10 @@ export function jobProblems(input: JobInput): Problems<JobInput> {
     deadline:
       input.deadline !== null && !isIsoDate(input.deadline)
         ? 'Enter the serve-by date as a real date, or leave it empty.'
+        : undefined,
+    courtDate:
+      input.courtDate !== null && !isIsoDate(input.courtDate)
+        ? 'Enter the court date as a real date, or leave it empty.'
         : undefined,
     instructions: tooLong(input.instructions, LIMITS.longText, 'instructions'),
     feeCents:

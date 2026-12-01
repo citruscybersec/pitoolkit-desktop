@@ -357,6 +357,7 @@ export async function prepareProofOfService(
     documents: text(job.documents),
     recipient_name: text(job.recipientName),
     service_address: text(job.serviceAddress),
+    court_date: longDate(job.courtDate),
     served,
     status: SERVICE_STATUS_TEXT[job.status],
     served_date: served ? servedDate : '',

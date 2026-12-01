@@ -55,7 +55,7 @@ export interface EmailRow {
 
 export interface ServiceJobRow {
   id: Id; caseId: Id; caseTitle: Text; recipientName: Text; recipientContactId: Id | null;
-  recipientContactName: Maybe; documents: Text; serviceAddress: Text; deadline: Maybe; instructions: Text;
+  recipientContactName: Maybe; documents: Text; serviceAddress: Text; deadline: Maybe; courtDate: Maybe; instructions: Text;
   status: Text; servedAt: Maybe; servedTo: Text; servedRelationship: Text; servedMethod: Text;
   servedAddress: Text; servedDescription: Text; outcomeNotes: Text; feeCents: number; invoiceId: Id | null;
   invoiceNumber: Maybe;
@@ -230,7 +230,8 @@ export async function fetchServiceJobs(scope: Scope): Promise<ServiceJobRow[]> {
   return db.select<ServiceJobRow>(
     `SELECT s.id, s.case_id AS caseId, c.title AS caseTitle, s.recipient_name AS recipientName,
        s.recipient_contact_id AS recipientContactId, k.name AS recipientContactName, s.documents,
-       s.service_address AS serviceAddress, s.deadline, s.instructions, s.status, s.served_at AS servedAt,
+       s.service_address AS serviceAddress, s.deadline, s.court_date AS courtDate, s.instructions, s.status,
+       s.served_at AS servedAt,
        s.served_to AS servedTo, s.served_relationship AS servedRelationship, s.served_method AS servedMethod,
        s.served_address AS servedAddress, s.served_description AS servedDescription,
        s.outcome_notes AS outcomeNotes, s.fee_cents AS feeCents, s.invoice_id AS invoiceId,

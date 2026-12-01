@@ -6,7 +6,7 @@ import { Link } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { formatDate, todayIso } from '../../lib/format';
 import { Button, ButtonLink, Callout, EmptyState, PageHeader, Table } from '../../ui';
-import { DeadlineBadge, documentsPreview } from './parts';
+import { DeadlineBadge, CourtDateLine, documentsPreview } from './parts';
 import { listOpenJobs, type ServiceJob } from './repo';
 
 export function ServiceList() {
@@ -64,13 +64,16 @@ export function ServiceList() {
               header: 'Serve by',
               className: 'service-nowrap col-fit',
               render: (job) =>
-                job.deadline ? (
-                  <span className="service-inline">
-                    {formatDate(job.deadline)} <DeadlineBadge job={job} today={today} />
-                  </span>
-                ) : (
-                  <span className="muted">Not set</span>
-                ),
+                <>
+                  {job.deadline ? (
+                    <span className="service-inline">
+                      {formatDate(job.deadline)} <DeadlineBadge job={job} today={today} />
+                    </span>
+                  ) : (
+                    <span className="muted">Not set</span>
+                  )}
+                  <CourtDateLine job={job} />
+                </>,
             },
             {
               key: 'recipient',

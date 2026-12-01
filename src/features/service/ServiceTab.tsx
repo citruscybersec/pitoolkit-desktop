@@ -8,7 +8,7 @@ import { formatDate } from '../../lib/format';
 import type { CaseRecord } from '../../shared/cases';
 import { Button, Callout, EmptyState, Table } from '../../ui';
 import { JobDialog } from './JobDialog';
-import { DeadlineBadge, StatusBadge, documentsPreview } from './parts';
+import { DeadlineBadge, CourtDateLine, StatusBadge, documentsPreview } from './parts';
 import { listJobsForCase, type ServiceJob } from './repo';
 
 export function ServiceTab({ record }: { record: CaseRecord }) {
@@ -82,13 +82,16 @@ export function ServiceTab({ record }: { record: CaseRecord }) {
                 header: 'Serve by',
                 className: 'service-nowrap col-fit',
                 render: (job) =>
-                  job.deadline ? (
-                    <span className="service-inline">
-                      {formatDate(job.deadline)} <DeadlineBadge job={job} />
-                    </span>
-                  ) : (
-                    <span className="muted">Not set</span>
-                  ),
+                  <>
+                    {job.deadline ? (
+                      <span className="service-inline">
+                        {formatDate(job.deadline)} <DeadlineBadge job={job} />
+                      </span>
+                    ) : (
+                      <span className="muted">Not set</span>
+                    )}
+                    <CourtDateLine job={job} />
+                  </>,
               },
               { key: 'status', className: 'col-fit', header: 'Status', render: (job) => <StatusBadge status={job.status} /> },
               { key: 'attempts', header: 'Attempts', numeric: true, render: (job) => job.attemptCount },

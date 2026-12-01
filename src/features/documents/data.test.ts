@@ -168,6 +168,7 @@ describe('prepareProofOfService', () => {
       documents: 'Deposition subpoena for personal appearance\nNotice of deposition',
       recipient_name: 'Martin Okafor',
       service_address: '88 Elm Court, Elk Grove, CA 95624',
+      court_date: 'December 18, 2026',
       served: true,
       status: 'Served',
       served_date: 'November 22, 2026',
@@ -210,6 +211,7 @@ describe('prepareProofOfService', () => {
     expect(prepared.fileName).toBe('Record of service attempts - Dana Ruiz.docx');
     expect(prepared.data).toMatchObject({
       document_title: 'Record of service attempts',
+      court_date: '',
       served: false,
       status: 'Not served',
       served_date: '',

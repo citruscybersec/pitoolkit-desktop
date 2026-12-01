@@ -66,6 +66,7 @@ export async function seedRealisticData(db: Db): Promise<Seeded> {
        'Zoë Müller', 'Self', 'personal', '14 Elm St', 'Female, about 40, red coat', 'Accepted at the door.', 12500)`,
     [openCase, witness],
   );
+  await db.execute(`UPDATE service_jobs SET court_date = '2026-04-02' WHERE id = $1`, [servedJob]);
   const notServed = await id(
     `INSERT INTO service_jobs (case_id, recipient_name, recipient_contact_id, documents, service_address, deadline, status, outcome_notes, fee_cents)
      VALUES ($1, 'Pat Deleted', $2, 'Subpoena', '9 Oak Ave', '2026-03-12', 'not_served', 'Moved away; forwarding address unknown.', 0)`,

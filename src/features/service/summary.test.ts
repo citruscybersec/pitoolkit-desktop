@@ -12,6 +12,7 @@ const servedJob: ServiceJob = {
   documents: 'Deposition subpoena\nNotice of deposition',
   serviceAddress: '18 Elm St, Sacramento, CA 95814',
   deadline: '2026-12-10',
+  courtDate: null,
   instructions: 'Evenings only',
   status: 'served',
   servedAt: '2026-12-03T18:40',

@@ -196,3 +196,10 @@
   font-size: 0.85em;
   font-weight: 400;
 }
+
+/* A job's court date under its serve-by date in a list. */
+.service-court-date {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}

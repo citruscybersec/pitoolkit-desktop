@@ -13,6 +13,7 @@ const newJob: ServiceJob = {
   documents: '',
   serviceAddress: '',
   deadline: null,
+  courtDate: null,
   instructions: '',
   status: 'open',
   servedAt: null,
