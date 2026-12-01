@@ -18,7 +18,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { setDbForTests, type Db } from '../lib/db';
 import { seedDemoData } from '../lib/demo';
 import { createMemoryDb, migrations } from '../lib/memoryDb';
-import { BUSINESS_EMAIL, BUSINESS_NAME, DEFAULT_HOURLY_RATE_CENTS, INVESTIGATOR_NAME, setSetting } from '../lib/settings';
+import { BUSINESS_EMAIL, BUSINESS_NAME, DEFAULT_HOURLY_RATE_CENTS, INVESTIGATOR_NAME, SERVICE_EXTRA_FEES, setSetting } from '../lib/settings';
 import { desktopMigrations, sqlxChecksum } from './desktopMigrations';
 
 let engine: Promise<SqlJsStatic> | null = null;
@@ -189,9 +189,12 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
   await run(
     `INSERT INTO cases (title, folder_path, case_type, status, client_contact_id, client_reference, juris_state,
        juris_county, due_date, summary, closed_at)
-     VALUES ($1, $2, 'surveillance', 'closed', 1, $3, 'California', 'Sacramento', '2026-02-13', $4, '2026-02-20T16:45')`,
+     VALUES ($1, $2, 'insurance_defense', 'closed', 1, $3, 'California', 'Sacramento', '2026-02-13', $4, '2026-02-20T16:45')`,
     ['Lindqvist injury claim', 'C:\\Cases\\Lindqvist injury claim', 'MP-2026-044', 'Two days of activity checks on the claimant.'],
   );
+  await run("INSERT INTO case_services (case_id, service) VALUES (3, 'surveillance')");
+  await run("INSERT INTO contact_categories (contact_id, category) VALUES (3, 'subject')");
+  await run("UPDATE contacts SET website = 'https://www.marlowpierce.example.com' WHERE id = 1");
 
   await run("INSERT INTO tasks (case_id, title, due_date) VALUES (1, $1, '2026-03-12')", ['Confirm the service address']);
   await run(
@@ -254,6 +257,9 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
     "INSERT INTO service_jobs (case_id, recipient_name, documents, service_address, deadline) VALUES (1, $1, $2, $3, '2026-03-20')",
     ['Records custodian, Brennan Logistics', 'Subpoena for records', '900 Industrial Way, Sacramento, CA 95815'],
   );
+  await run("UPDATE service_jobs SET court_date = '2026-04-02' WHERE id = 2");
+  await run("INSERT INTO service_job_fees (job_id, name, amount_cents, sort_order) VALUES (2, 'Out of county', 2500, 1)");
+  await setSetting(SERVICE_EXTRA_FEES, JSON.stringify([{ name: 'Out of county', amountCents: 2500 }]));
   for (const [at, outcome] of [
     ['2026-03-04T08:10', 'no_answer'],
     ['2026-03-05T19:45', 'not_at_address'],
@@ -320,4 +326,5 @@ async function seedEveryOtherTable(db: Db): Promise<void> {
     'Insurance renewal',
     'Call the broker.',
   ]);
+  await run("INSERT INTO calendar_events (title, kind, event_date) VALUES ($1, 'license_renewal', '2027-03-31')", ['PI license renewal']);
 }

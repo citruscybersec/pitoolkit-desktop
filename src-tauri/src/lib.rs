@@ -105,6 +105,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../../migrations/0011_indexes.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 12,
+            description: "pi fields",
+            sql: include_str!("../../migrations/0012_pi_fields.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
