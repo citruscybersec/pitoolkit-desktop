@@ -18,6 +18,16 @@ import {
   useShowMore,
 } from '../../ui';
 
+/** A person's organization, as a link to it; nothing for anyone else. */
+export function ContactOrganisation({ contact }: { contact: Pick<Contact, 'organisationId' | 'organisationName'> }) {
+  if (contact.organisationId === null || contact.organisationName === null) return null;
+  return (
+    <Link to={`/contacts/${contact.organisationId}`} className="link">
+      {contact.organisationName}
+    </Link>
+  );
+}
+
 const SHOW_OPTIONS = [
   { value: 'all', label: 'Everyone' },
   { value: 'clients', label: 'Clients' },
@@ -140,7 +150,11 @@ export function ContactList() {
                 </>
               ),
             },
-            { key: 'organisation', header: 'Organization', render: (contact) => contact.organisationName ?? '' },
+            {
+              key: 'organisation',
+              header: 'Organization',
+              render: (contact) => <ContactOrganisation contact={contact} />,
+            },
             { key: 'role', className: 'col-fit', header: 'Role', render: (contact) => contact.role },
             { key: 'email', header: 'Email', render: (contact) => contact.email },
             { key: 'phone', className: 'col-fit', header: 'Phone', render: (contact) => contact.phone },

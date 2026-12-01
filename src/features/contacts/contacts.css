@@ -26,3 +26,13 @@
   gap: 16px;
   margin-top: 24px;
 }
+
+/* An organization's people come first on its page, above its details. */
+.contacts-people-here {
+  margin-bottom: 24px;
+}
+
+/* Each kind's one line sits under its choice, in line with the label. */
+.contacts-kind-hint {
+  margin: -4px 0 6px 24px;
+}
