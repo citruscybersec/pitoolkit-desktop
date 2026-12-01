@@ -32,6 +32,22 @@
   --calendar-kind: color-mix(in srgb, var(--primary) 50%, var(--destructive));
 }
 
+/* Meeting, training and license renewal: as far from the colors above and
+   from each other as the palette allows. Against white and against their own
+   tint: meeting 7.2 and 6.0 to 1, training 8.5 and 7.0, license renewal 7.7
+   and 6.3 (the lowest above is deadline's, 4.5 and 3.8). */
+.calendar-kind-meeting {
+  --calendar-kind: color-mix(in srgb, var(--primary) 50%, var(--info-foreground));
+}
+
+.calendar-kind-training {
+  --calendar-kind: color-mix(in srgb, var(--warning-foreground) 80%, var(--success));
+}
+
+.calendar-kind-license_renewal {
+  --calendar-kind: color-mix(in srgb, var(--destructive) 75%, var(--accent-foreground));
+}
+
 .calendar-kind-icon {
   flex: none;
   color: var(--calendar-kind);

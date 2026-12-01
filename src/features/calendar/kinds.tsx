@@ -7,7 +7,7 @@
 import { EVENT_KIND_LABELS } from './grid';
 
 /** The kinds in the order the legend lists them. */
-export const LEGEND_KINDS = ['court_date', 'deadline', 'task', 'reminder', 'event', 'update_due'] as const;
+export const LEGEND_KINDS = ['court_date', 'deadline', 'task', 'reminder', 'event', 'meeting', 'training', 'license_renewal', 'update_due'] as const;
 
 const KNOWN = new Set<string>(LEGEND_KINDS);
 
@@ -51,6 +51,15 @@ export function KindIcon({ kind }: { kind: string }) {
       ) : kind === 'event' ? (
         // A calendar page.
         <path {...STROKE} d="M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3" />
+      ) : kind === 'meeting' ? (
+        // Two people.
+        <path {...STROKE} d="M5.5 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM1.5 13.5c0-2.2 1.8-4 4-4s4 1.8 4 4M11 7a1.7 1.7 0 1 0 0-3.4M11.5 9.6c1.7.3 3 1.8 3 3.9" />
+      ) : kind === 'training' ? (
+        // An open book.
+        <path {...STROKE} d="M8 4.5c-1.5-1.3-3.5-1.8-6-1.5v9.5c2.5-.3 4.5.2 6 1.5 1.5-1.3 3.5-1.8 6-1.5V3c-2.5-.3-4.5.2-6 1.5zM8 4.5v9" />
+      ) : kind === 'license_renewal' ? (
+        // An identity card.
+        <path {...STROKE} d="M1.5 3.5h13v9h-13zM5.5 8.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM3.5 11c.4-1 1.1-1.5 2-1.5s1.6.5 2 1.5M9.5 6.5h3M9.5 9h3" />
       ) : kind === 'update_due' ? (
         // An envelope.
         <path {...STROKE} d="M2 4h12v8.5H2zM2 4l6 5 6-5" />

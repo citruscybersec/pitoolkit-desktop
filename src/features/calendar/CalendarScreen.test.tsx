@@ -3,7 +3,12 @@
 // and the view kept while the app is open. Rendered by React's real client
 // renderer into the small test DOM (src/app/testDom.ts), on a fresh database.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +18,7 @@ import { setSectionsOffForTests } from '../../lib/sections';
 import { setSetting } from '../../lib/settings';
 import { createTestDb } from '../../test/db';
 import { WHATS_NEW_LAST_SEEN } from '../whatsnew/repo';
-import { legendKinds, kindClass, kindLabel } from './kinds';
+import { KindIcon, legendKinds, kindClass, kindLabel } from './kinds';
 import { forgetPlaceForTests } from './memory';
 import { createOwnEvent } from './repo';
 import { shortTime } from './text';
@@ -307,10 +312,21 @@ describe('kinds', () => {
     expect(kindLabel('license_renewal')).toBe('License renewal');
     expect(kindLabel('')).toBe('Other');
     expect(kindClass('deadline')).toBe('calendar-kind calendar-kind-deadline');
-    expect(kindClass('meeting')).toBe('calendar-kind');
-    expect(legendKinds(['task', 'training', 'meeting', 'training'])).toEqual([
-      'court_date', 'deadline', 'task', 'reminder', 'event', 'update_due', 'meeting', 'training',
+    expect(kindClass('site_visit')).toBe('calendar-kind');
+    expect(legendKinds(['task', 'site_visit', 'meeting', 'site_visit'])).toEqual([
+      'court_date', 'deadline', 'task', 'reminder', 'event', 'meeting', 'training', 'license_renewal', 'update_due', 'site_visit',
     ]);
+  });
+
+  it('gives meeting, training and license renewal their own color and picture', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'calendar.css'), 'utf8');
+    for (const kind of ['meeting', 'training', 'license_renewal']) {
+      expect(kindClass(kind)).toBe(`calendar-kind calendar-kind-${kind}`);
+      expect(css).toMatch(new RegExp(`\\.calendar-kind-${kind} \\{\\s*--calendar-kind: color-mix\\(`));
+      // Its own picture, not the dot of "other".
+      expect(renderToStaticMarkup(<KindIcon kind={kind} />)).toContain('<path');
+    }
+    expect(renderToStaticMarkup(<KindIcon kind="site_visit" />)).toContain('<circle');
   });
 
   it('writes a short time for a day of the month', () => {
