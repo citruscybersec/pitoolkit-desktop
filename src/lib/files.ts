@@ -108,6 +108,28 @@ export async function folderExists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Of `paths`, the places in the list (from 0) of the folders that cannot be
+ * reached right now: one call across the app's bridge for the whole list,
+ * however long, answered with only the few that cannot be reached. Each
+ * drive or share is looked at once first, and a path given twice once.
+ * Rejects when the check itself could not be made.
+ */
+export function unreachableFolders(paths: readonly string[]): Promise<number[]> {
+  return logged(
+    'unreachableFolders',
+    async () => {
+      if (paths.length === 0) return [];
+      if (!insideApp) {
+        const reached = await Promise.all(paths.map((path) => preview.folderExists(path)));
+        return reached.flatMap((ok, at) => (ok ? [] : [at]));
+      }
+      return call<number[]>('unreachable_folders', { paths: [...paths] });
+    },
+    (unreachable) => log.info('Folders checked', { folders: paths.length, unreachable: unreachable.length }),
+  );
+}
+
 /** Saves bytes into a case folder under a safe, unused name. */
 export function saveDroppedFile(folder: string, name: string, bytes: Uint8Array): Promise<SavedFile> {
   return logged(

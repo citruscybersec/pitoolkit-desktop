@@ -520,6 +520,15 @@ fn folder_exists(path: String) -> bool {
     casefiles::folder_exists(Path::new(&path))
 }
 
+/// Of a list of folders, the places (counted from 0) of those that cannot be
+/// reached right now: one call for the whole list, such as every open case's
+/// folder, and a small answer (`casefiles::unreachable_folders`).
+#[tauri::command(async)]
+fn unreachable_folders(paths: Vec<String>) -> Vec<usize> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    casefiles::unreachable_folders(&paths)
+}
+
 /// Saves one dropped file into a case folder.
 ///
 /// The file's bytes arrive as the raw request body. The folder and file name
@@ -736,6 +745,7 @@ pub fn run() {
             create_case_folder,
             create_subfolder,
             folder_exists,
+            unreachable_folders,
             save_dropped_file,
             copy_files_into_case,
             list_case_files,
