@@ -11,12 +11,14 @@ import { errorMessage } from '../../lib/errors';
 import { locationOf, log } from '../../lib/log';
 import { storage, type StorageState, type StorageStatus, type StorageWatcher } from '../../lib/storage';
 import { Button, Callout, Dialog, More } from '../../ui';
-import { pickCaseFolderLocation, saveCaseFolderLocation } from '../settings';
-import { documentsFolder, makeStandardFolder, STANDARD_FOLDER_NAME, standardFolderIn } from './standardFolder';
+// From the files themselves, not the settings feature's index, which draws Storage and so imports this feature.
+import { pickCaseFolderLocation, saveCaseFolderLocation } from '../settings/repo';
+import { storagePath } from '../settings/storageWords';
+import { documentsFolder, prepareStandardFolder, STANDARD_FOLDER_WORDS, standardFolderIn } from './standardFolder';
 import { useStorageState } from './useStorageState';
 
-/** Where the folder is chosen in Settings. Settings brings the folder row into view and focuses its button. */
-export const STORAGE_SETTINGS_PATH = '/settings?section=defaults';
+/** Where the folder is chosen in Settings: Storage › Case files, brought into view with the keyboard on its heading. */
+export const STORAGE_SETTINGS_PATH = storagePath('case-files');
 
 const LABELS: Record<StorageStatus, string> = {
   idle: 'Case files: checking…',
@@ -124,10 +126,11 @@ function CaseFilesDialog({
     setProblem(null);
     setSaving('standard');
     try {
-      const found = await documentsFolder();
-      setDocuments(found);
-      if (found === null) return; // The line now says so, and Choose folder… is offered.
-      const made = await makeStandardFolder(found);
+      const made = await prepareStandardFolder();
+      if (made === null) {
+        setDocuments(null); // The line now says so, and Choose folder… is offered.
+        return;
+      }
       await save(made.folder, { standard: true, created: made.created });
     } catch (error) {
       setProblem(`${errorMessage(error)} Choose another folder instead.`);
@@ -164,14 +167,14 @@ function CaseFilesDialog({
           fine.
         </p>
         {documents === null ? (
-          <p>Your Documents folder could not be found, so there is no standard folder to offer. Choose a folder instead.</p>
+          <p>{STANDARD_FOLDER_WORDS.noDocuments}</p>
         ) : (
           <p>
-            The standard folder is “{STANDARD_FOLDER_NAME}” in your Documents folder. It is made when you choose it.
+            {STANDARD_FOLDER_WORDS.line}
             {documents !== undefined && (
               <More label="More about the standard folder">
                 It will be <span className="path">{standardFolderIn(documents)}</span>. If it is already there, it is
-                used as it is. You can change the folder later, here or in Settings, under Defaults.
+                used as it is. You can change the folder later, here or in Settings, under Storage.
               </More>
             )}
           </p>
@@ -226,7 +229,7 @@ function CaseFilesDialog({
               busy={saving === 'standard'}
               busyLabel="Saving…"
             >
-              Use the standard folder
+              {STANDARD_FOLDER_WORDS.use}
             </Button>
           )}
           {offerChoose && (
@@ -238,7 +241,7 @@ function CaseFilesDialog({
               busy={saving === 'choose'}
               busyLabel="Saving…"
             >
-              {folder !== null ? 'Change folder…' : offerStandard ? 'Choose another folder…' : 'Choose folder…'}
+              {folder !== null ? 'Change folder…' : offerStandard ? STANDARD_FOLDER_WORDS.other : 'Choose folder…'}
             </Button>
           )}
           <Button variant="ghost" onClick={onClose}>
@@ -257,7 +260,7 @@ function CaseFilesDialog({
         <p className="hint">
           Also in{' '}
           <Link to={STORAGE_SETTINGS_PATH} className="link" onClick={onClose}>
-            Settings, under Defaults
+            Settings, under Storage
           </Link>
           .
         </p>

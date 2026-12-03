@@ -221,6 +221,8 @@ export class TestElement extends TestNode {
   blur() {
     if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body;
   }
+  /** Nothing to scroll in the test window. */
+  scrollIntoView() {}
   getClientRects() {
     return [];
   }
@@ -275,6 +277,9 @@ export class TestDocument extends TestNode {
   }
   createElement(tag: string) {
     return new TestElement(tag, this);
+  }
+  getElementById(id: string): TestElement | null {
+    return [this.documentElement, ...this.documentElement.descendants()].find((el) => el.getAttribute('id') === id) ?? null;
   }
   createElementNS(_ns: string, tag: string) {
     return new TestElement(tag, this);

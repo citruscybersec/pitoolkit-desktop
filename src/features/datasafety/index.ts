@@ -13,7 +13,8 @@ import './datasafety.css';
 
 export { AppFolderWarning } from './AppFolderWarning';
 export { CaseFoldersSection, MOVING_GUIDE_PATH } from './CaseFoldersSection';
-export { RestoreControls } from './RestoreControls';
+export { GateSupportFile } from './GateSupportFile';
+export { RestoreControls, RestoreFromBackup } from './RestoreControls';
 export { StartupCheck } from './StartupCheck';
 
 export const feature: FeatureModule = {

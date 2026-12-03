@@ -246,7 +246,7 @@ describe('Settings', () => {
     expect(switches).toHaveLength(8);
   });
 
-  it('hides Billing’s defaults and Document templates while those are off, and keeps where new case folders go', async () => {
+  it('hides Billing’s defaults and Document templates while those are off, and keeps where new case folders go under Storage', async () => {
     await open('#/settings');
     expect(text()).toContain('Hourly rate');
     expect(text()).toContain('Next invoice number');
@@ -257,7 +257,9 @@ describe('Settings', () => {
     expect(text()).not.toContain('Flat service fee');
     expect(text()).not.toContain('Next invoice number');
     expect(text()).toContain('New case folders go in');
-    expect(headings()).toContain('Defaults');
+    expect(headings()).toContain('Storage');
+    // Defaults holds only Billing's settings now, so it goes with Billing.
+    expect(headings()).not.toContain('Defaults');
     expect(headings()).not.toContain('Document templates');
     await turn('billing', true);
     await turn('documents', true);

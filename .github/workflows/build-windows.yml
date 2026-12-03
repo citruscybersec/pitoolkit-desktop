@@ -27,11 +27,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          # The database crate's tests are built in src-tauri/target (see
+          # below), so they need no cache of their own.
           workspaces: |
             src-tauri -> target
             crates/casefiles -> target
-            crates/dbfiles -> target
-            crates/dbfiles -> target
+
+      # SQLCipher encrypts with OpenSSL: the release in
+      # .github/actions/openssl/release.env, built from its official tarball
+      # with its assembly routines (AES-NI and the other processor-specific
+      # code), and linked statically. The build stops if NASM, which
+      # assembles them, is missing. release.yml uses the same step.
+      - name: Build OpenSSL for SQLCipher, or take it from the cache
+        uses: ./.github/actions/openssl
 
       - name: Install screen dependencies
         run: npm ci
@@ -45,8 +53,25 @@ jobs:
       - name: Test the case-folder file handling
         run: cargo test --manifest-path crates/casefiles/Cargo.toml
 
-      - name: Test checking backups, restoring and the start-up checks
-        run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+      # With `--release` and the app's target folder, and the same release
+      # settings in crates/dbfiles/Cargo.toml as in src-tauri/Cargo.toml, so
+      # SQLCipher is compiled once for these tests and the app, and comes
+      # from the Rust cache after that.
+      # `--show-output` prints which SQLCipher and OpenSSL were built, and
+      # whether OpenSSL found the processor's AES instructions.
+      - name: Test checking backups, restoring, the start-up checks and encrypted records
+        run: cargo test --release --manifest-path crates/dbfiles/Cargo.toml --target-dir src-tauri/target -- --show-output
+
+      # In the app's target folder with `--release`, like the step above, so
+      # what the key file shares with the app (ring, Argon2) is compiled once.
+      # One test at a time, so the timing test measures one unlock alone.
+      - name: Test the key file for encrypted records
+        run: cargo test --release --manifest-path crates/keyfile/Cargo.toml --target-dir src-tauri/target -- --nocapture --test-threads 1
+
+      # The password's steps, each made to fail and to stop part-way. The
+      # same way again, so it reuses what the two steps above compiled.
+      - name: Test turning the password on and off, unlocking and starting again
+        run: cargo test --release --manifest-path crates/protect/Cargo.toml --target-dir src-tauri/target
 
       # No update files here: "createUpdaterArtifacts" is off in
       # tauri.conf.json, so this build needs no signing key. Only the release

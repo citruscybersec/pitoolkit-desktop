@@ -1,7 +1,7 @@
 {
   "name": "pitoolkit-desktop",
   "private": true,
-  "version": "0.4.0-test.2",
+  "version": "0.4.0-test.14",
   "description": "PIToolkit: a local work tracker for private investigators",
   "license": "MIT",
   "type": "module",
@@ -17,6 +17,7 @@
     "set-version": "node scripts/set-version.mjs",
     "templates": "node templates/build-templates.mjs",
     "fixture:records": "node scripts/make-records-fixture.mjs",
+    "fixture:encrypted-records": "node scripts/make-encrypted-records-fixture.mjs",
     "records:large": "node scripts/make-large-records.mjs"
   },
   "dependencies": {

@@ -3,15 +3,22 @@
 //! the `dbfiles` crate (restore, start-up checks). Those crates hold the real
 //! logic and its tests.
 //!
+//! The records may be protected by an optional password (see `records.rs`,
+//! and the `protect` crate for the steps). Plain records, which every
+//! install without a password has, are opened by the SQL plugin as they
+//! always were.
+//!
 //! It also keeps the log file (see "Logging" below and in AGENTS.md), and
 //! registers the updater (the screens check for, download and install an
 //! update through its own commands; see src/lib/updates.ts).
 
+mod records;
 mod report;
 mod web;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use casefiles::{FileEntry, SavedFile};
 use dbfiles::{DatabaseInfo, DatabaseStatus, KeptFile, RestoreOutcome, SavedCopy, UnfinishedRestore};
@@ -132,12 +139,22 @@ fn data_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
         .map_err(|e| format!("The app's data folder could not be found ({e})."))
 }
 
-/// What happened to a restore that was waiting at this start, if any.
-struct RestoreReport(Option<RestoreOutcome>);
+/// What happened to a restore that was waiting at this start, if any. For
+/// encrypted records it is only known once they are unlocked.
+struct RestoreReport(Mutex<Option<RestoreOutcome>>);
+
+/// How many working copies a stop part-way left that could not be removed
+/// at this start (or were kept because the records file was missing).
+struct WorkingCopiesLeft(usize);
 
 /// Applies a restore staged before the last restart. It runs while the app
 /// is being built, before any window exists, so before the screens can ask
-/// the SQL plugin to open the database.
+/// the SQL plugin to open the database. First it puts right a change to
+/// the password that stopped part-way and decides whether the records need
+/// a key, and after a restore applied here, whether they are missing
+/// (`protect::start`). Encrypted records cannot be checked before they are
+/// unlocked, so a restore waiting beside them is applied by
+/// `records::open_with_key` instead.
 fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("restore-on-start")
         .setup(|app, _api| {
@@ -145,10 +162,16 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
             if folder.is_err() {
                 log::error!("The app's data folder could not be found, so no waiting restore could be looked for.");
             }
-            let outcome = folder.ok().and_then(|folder| {
-                let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
-                dbfiles::apply_pending_restore(&folder, &schema(), &stamp)
-            });
+            let stamp = records::stamp();
+            let started = folder.as_deref().ok().map(|folder| protect::start(folder, &schema(), &stamp));
+            let (lock, outcome) = match started {
+                Some(protect::Started { lock, restore }) => (records::RecordsLock::from_lock(lock), restore),
+                None => (records::RecordsLock::NoKeyNeeded, None),
+            };
+            if lock.is_locked() {
+                log::info!("Records are protected by a password; they wait for it.");
+            }
+            let left = folder.as_deref().map_or(0, dbfiles::working_copies_left);
             // Only what happened: the backup's path and the message can
             // contain names. The screens log the message after scrubbing it.
             match &outcome {
@@ -159,7 +182,9 @@ fn restore_on_start<R: Runtime>() -> TauriPlugin<R> {
                 Some(RestoreOutcome::Failed { .. }) => log::warn!("Restore failed at start-up; the records were left as they were."),
                 None => {}
             }
-            app.manage(RestoreReport(outcome));
+            app.manage(RestoreReport(Mutex::new(outcome)));
+            app.manage(WorkingCopiesLeft(left));
+            app.manage(records::Records::new(lock));
             Ok(())
         })
         .build()
@@ -176,23 +201,30 @@ struct StartupReport {
     /// app must not open until it is finished or the previous records are put back.
     unfinished: Option<UnfinishedRestore>,
     folder: String,
+    /// Working copies a stop part-way left that are still in the data
+    /// folder. A count only: the support file names no file.
+    working_copies_left: usize,
 }
 
 /// `recover` only from the start-up screens, before anything has opened the
 /// database: the check may then let SQLite finish a log or journal left by a
 /// write that was cut off. Otherwise (the support file, asked from Settings
-/// while the database is open) nothing is changed.
-fn report_for(folder: &Path, restore: Option<RestoreOutcome>, recover: bool) -> StartupReport {
+/// while the database is open) nothing is changed. Locked records are never
+/// recovered: without their key nothing could be finished, only changed.
+fn report_for(app: &AppHandle, folder: &Path, restore: Option<RestoreOutcome>, recover: bool) -> StartupReport {
+    let key = records::current_key(app);
+    let not_open = app.try_state::<records::Records>().and_then(|r| r.not_open());
     StartupReport {
-        status: if recover {
-            dbfiles::database_status(folder, &schema())
-        } else {
-            dbfiles::database_status_while_open(folder, &schema())
-        },
+        // Encrypted records are opened by the shell when they are unlocked,
+        // after the full keyed check (`records::open_with_key`), so by the
+        // time the screens ask they are open: `startup_status` reads them as
+        // open ones, and never reads locked ones at all.
+        status: protect::startup_status(folder, &schema(), key.as_ref(), not_open, recover),
         restore,
         restore_pending: dbfiles::restore_pending(folder),
-        unfinished: dbfiles::unfinished_restore(folder),
+        unfinished: protect::unfinished_restore(folder, key.as_ref()),
         folder: folder.to_string_lossy().into_owned(),
+        working_copies_left: app.try_state::<WorkingCopiesLeft>().map_or(0, |left| left.0),
     }
 }
 
@@ -201,8 +233,8 @@ fn report_for(folder: &Path, restore: Option<RestoreOutcome>, recover: bool) -> 
 #[tauri::command(async)]
 fn startup_report(app: AppHandle, recover: Option<bool>) -> Result<StartupReport, String> {
     let folder = data_folder(&app)?;
-    let restore = app.try_state::<RestoreReport>().and_then(|report| report.0.clone());
-    Ok(report_for(&folder, restore, recover.unwrap_or(false)))
+    let restore = app.try_state::<RestoreReport>().and_then(|report| report.0.lock().ok().and_then(|held| held.clone()));
+    Ok(report_for(&app, &folder, restore, recover.unwrap_or(false)))
 }
 
 /// From the start-up screen, before anything has opened the database: puts a
@@ -210,14 +242,14 @@ fn startup_report(app: AppHandle, recover: Option<bool>) -> Result<StartupReport
 #[tauri::command(async)]
 fn finish_restore(app: AppHandle) -> Result<StartupReport, String> {
     let folder = data_folder(&app)?;
-    let stamp = dbfiles::local_time("%Y%m%d-%H%M%S").unwrap_or_else(|_| "00000000-000000".to_string());
-    let outcome = dbfiles::apply_pending_restore(&folder, &schema(), &stamp);
+    let key = records::current_key(&app);
+    let outcome = protect::finish_restore(&folder, &schema(), &records::stamp(), key.as_ref());
     match &outcome {
         Some(RestoreOutcome::Applied { .. }) => log::info!("Unfinished restore finished from the start-up screen."),
         Some(RestoreOutcome::Failed { .. }) => log::warn!("Unfinished restore could not be finished from the start-up screen."),
         None => {}
     }
-    Ok(report_for(&folder, outcome, true))
+    Ok(report_for(&app, &folder, outcome, true))
 }
 
 /// From the start-up screen, before anything has opened the database: gives
@@ -227,7 +259,7 @@ fn put_back_previous(app: AppHandle) -> Result<StartupReport, String> {
     let folder = data_folder(&app)?;
     dbfiles::put_back_previous(&folder)?;
     log::info!("Unfinished restore given up; the previous records were put back.");
-    Ok(report_for(&folder, None, true))
+    Ok(report_for(&app, &folder, None, true))
 }
 
 /// The backup a waiting restore will put in place at the next start, if one is waiting.
@@ -239,19 +271,48 @@ fn pending_restore(app: AppHandle) -> Result<Option<String>, String> {
 /// Checks a backup file without changing it, and says what it holds.
 #[tauri::command(async)]
 fn check_backup(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
-    dbfiles::check_backup(&data_folder(&app)?, Path::new(&path), &schema())
+    protect::check_backup(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
-/// Copies a checked backup into the data folder, to be put in place at the next start.
+/// Copies a checked backup into the data folder, to be put in place at the
+/// next start. A protected backup that needs its own password goes through
+/// `records::stage_protected_backup` instead.
 #[tauri::command(async)]
 fn stage_restore(app: AppHandle, path: String) -> Result<DatabaseInfo, String> {
-    dbfiles::stage_restore(&data_folder(&app)?, Path::new(&path), &schema())
+    // One change to the records file at a time, with the password's switches too.
+    let _one = records::OneAtATime::begin(&app)?;
+    protect::stage_restore(&data_folder(&app)?, Path::new(&path), &schema(), records::current_key(&app).as_ref())
 }
 
-/// Gives up a restore that is waiting. The backup it came from is not touched.
+/// Gives up a restore that is waiting. The backup it came from is not
+/// touched. A protected backup's key file, waiting with it beside records
+/// that are not protected, is set aside.
 #[tauri::command(async)]
 fn cancel_restore(app: AppHandle) -> Result<(), String> {
-    dbfiles::cancel_pending_restore(&data_folder(&app)?)
+    let _one = records::OneAtATime::begin(&app)?;
+    protect::cancel_restore(&data_folder(&app)?, &records::stamp())
+}
+
+/// Whether the shell opened the records itself (they are encrypted and were
+/// unlocked, see `records.rs`), in which case the screens use them without
+/// asking the SQL plugin to load them. For plain records, as on every
+/// install today, it is `false` and the plugin loads them as always.
+/// Encrypted records are brought up to date here, as the plugin brings
+/// plain ones up to date when it loads them: the screens first ask from
+/// the start-up check's update step (after it offered a backup), or when
+/// they open the app.
+#[tauri::command(async)]
+async fn records_opened_by_shell(app: AppHandle) -> Result<bool, String> {
+    if app.try_state::<records::Records>().is_none() {
+        return Ok(false);
+    }
+    let dir = data_folder(&app)?;
+    let opened = records::with_session(&app, |s| s.opened_by_shell(&dir))??;
+    if opened {
+        records::ensure_open(&app).await?;
+        records::bring_up_to_date(&app).await?;
+    }
+    Ok(opened)
 }
 
 /// Closes and reopens the app. The SQL plugin closes the database on the way out.
@@ -260,11 +321,12 @@ fn restart_app(app: AppHandle) {
     app.request_restart();
 }
 
-/// Copies the database, which nothing has open yet, into a folder the PI chose.
+/// Copies the records into a folder the PI chose. While protected, the copy
+/// is protected too, and its key file is written beside it.
 #[tauri::command(async)]
 fn copy_database_to_folder(app: AppHandle, folder: String) -> Result<SavedCopy, String> {
     let name = format!("pitoolkit-backup-{}.db", dbfiles::local_time("%Y-%m-%d-%H%M%S")?);
-    dbfiles::copy_database_to_folder(&data_folder(&app)?, Path::new(&folder), &name, &schema())
+    protect::back_up(&data_folder(&app)?, Path::new(&folder), &name, &schema(), records::current_key(&app).as_ref())
 }
 
 #[derive(serde::Serialize)]
@@ -456,6 +518,15 @@ fn create_subfolder(parent: String, name: String) -> Result<String, String> {
 #[tauri::command(async)]
 fn folder_exists(path: String) -> bool {
     casefiles::folder_exists(Path::new(&path))
+}
+
+/// Of a list of folders, the places (counted from 0) of those that cannot be
+/// reached right now: one call for the whole list, such as every open case's
+/// folder, and a small answer (`casefiles::unreachable_folders`).
+#[tauri::command(async)]
+fn unreachable_folders(paths: Vec<String>) -> Vec<usize> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    casefiles::unreachable_folders(&paths)
 }
 
 /// Saves one dropped file into a case folder.
@@ -664,10 +735,17 @@ pub fn run() {
             .plugin(tauri_plugin_process::init());
     }
     let built = builder
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                no_password_saving(&window);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             create_case_folder,
             create_subfolder,
             folder_exists,
+            unreachable_folders,
             save_dropped_file,
             copy_files_into_case,
             list_case_files,
@@ -685,6 +763,25 @@ pub fn run() {
             restart_app,
             copy_database_to_folder,
             list_kept_databases,
+            records_opened_by_shell,
+            records::lock_state,
+            records::unlock_records,
+            records::unlock_with_recovery_key,
+            records::start_protecting,
+            records::finish_protecting,
+            records::cancel_protecting,
+            records::change_password,
+            records::show_recovery_key,
+            records::stop_protecting,
+            records::unprotected_copy,
+            records::delete_unprotected_copy,
+            records::start_again_without_records,
+            records::write_backup_key_file,
+            records::remove_backup_key_file,
+            records::backup_needs_key,
+            records::open_protected_backup,
+            records::stage_protected_backup,
+            records::forget_protected_backup,
             shell_info,
             email_problem_report,
         ])
@@ -695,6 +792,33 @@ pub fn run() {
         panic!("error while running PIToolkit: {error}");
     }
 }
+
+/// WebView2 must never offer to save the password typed into the password
+/// screens (in the browser profile it would sit beside the records, in the
+/// clear). Its own default is already off, and wry does not change it; this
+/// says so explicitly, so a later default cannot turn it on.
+#[cfg(windows)]
+fn no_password_saving(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    use windows_core::Interface;
+    let done = window.with_webview(|webview| unsafe {
+        let set = webview
+            .controller()
+            .CoreWebView2()
+            .and_then(|core| core.Settings())
+            .and_then(|settings| settings.cast::<ICoreWebView2Settings4>())
+            .and_then(|settings| settings.SetIsPasswordAutosaveEnabled(false));
+        if set.is_err() {
+            log::warn!("WebView2's password saving could not be turned off explicitly; its default is off.");
+        }
+    });
+    if done.is_err() {
+        log::warn!("WebView2's settings could not be reached to turn off password saving; its default is off.");
+    }
+}
+
+#[cfg(not(windows))]
+fn no_password_saving(_window: &tauri::WebviewWindow) {}
 
 /// What kind of start-up failure this was, in words that cannot contain a
 /// path: most of these errors' own messages can.

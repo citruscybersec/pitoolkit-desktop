@@ -208,8 +208,8 @@ describe('the case files dialog', () => {
     const change = dialogButton('Change folder…')!;
     expect(change.getAttribute('class')).toContain('button-primary');
     expect(focused()).toBe(change);
-    const settings = findByText(container, 'a', 'Settings, under Defaults');
-    expect(settings?.getAttribute('href')).toBe('#/settings?section=defaults');
+    const settings = findByText(container, 'a', 'Settings, under Storage');
+    expect(settings?.getAttribute('href')).toBe('#/settings?section=case-files');
     expect(settings?.getAttribute('class')).toBe('link');
     await act(async () => dialogButton('Close')!.click());
     expect(textOf(container)).toBe('Case files connected');
@@ -232,7 +232,8 @@ describe('the case files dialog', () => {
     expect(retry.getAttribute('class')).toContain('button-primary');
     expect(focused()).toBe(retry);
     expect(dialogButton('Change folder…')!.getAttribute('class')).toContain('button-secondary');
-    expect(findByText(container, 'a', 'Settings, under Defaults')).toBeDefined();
+    const settings = findByText(container, 'a', 'Settings, under Storage');
+    expect(settings?.getAttribute('href')).toBe('#/settings?section=case-files');
     await act(async () => retry.click());
     expect(calls.checks).toBe(1);
   });
@@ -248,8 +249,8 @@ describe('the case files dialog', () => {
     expect(focused()).toBe(change);
   });
 
-  it('the link to Settings is where Settings brings the folder row into view', () => {
-    expect(STORAGE_SETTINGS_PATH).toBe('/settings?section=defaults');
+  it('the link to Settings lands on Storage › Case files', () => {
+    expect(STORAGE_SETTINGS_PATH).toBe('/settings?section=case-files');
   });
 });
 

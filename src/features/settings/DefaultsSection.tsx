@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import { useRoute } from '../../app/router';
 import { errorMessage } from '../../lib/errors';
 import { useSectionOn } from '../../lib/sections';
-import { DEFAULT_PARENT_FOLDER, getSetting, subscribeToSettingChanges } from '../../lib/settings';
 import { Button, Callout, Field, FieldRow, MoneyInput, More, TextInput } from '../../ui';
-import { CaseFolderLocationRow } from './FolderRows';
 import { SavedFeesCard } from './SavedFeesCard';
 import { loadDefaults, saveDefaults, ValidationError, type LoadedDefaults } from './repo';
 import type { DefaultsValues, Problems } from './values';
 
-/** Settings › Defaults. The rates, fee and invoice numbers are Billing's, and hidden while it is off; the folder for new cases is not. */
+/**
+ * Settings › Defaults: the rates, the fee, invoice numbers and the saved extra
+ * fees, all Billing's, so the part is left out while Billing is off. (Where
+ * new case folders go is under Storage.)
+ */
 export function DefaultsSection() {
   const billing = useSectionOn('billing');
+  return billing ? <BillingDefaults /> : null;
+}
+
+function BillingDefaults() {
   // Extra fees are charged on service jobs: offered while both sections are on.
   const service = useSectionOn('service');
   const [loaded, setLoaded] = useState<LoadedDefaults | null>(null);
@@ -39,48 +44,6 @@ export function DefaultsSection() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  // The folder can also be chosen from the sidebar's Case files dialog while
-  // this screen is open. Show the new one, unless the PI has changed the
-  // folder here and not saved it yet. Save defaults' own writes are skipped:
-  // it sets what is shown itself.
-  const loadedRef = useRef(loaded);
-  loadedRef.current = loaded;
-  const savingRef = useRef(false);
-  useEffect(
-    () =>
-      subscribeToSettingChanges((key) => {
-        if (key !== DEFAULT_PARENT_FOLDER || savingRef.current) return;
-        void getSetting(DEFAULT_PARENT_FOLDER)
-          .then((stored) => {
-            const before = loadedRef.current;
-            if (before === null) return;
-            const folder = (stored ?? '').trim();
-            setLoaded({ ...before, values: { ...before.values, parentFolder: folder } });
-            setValues((current) =>
-              current !== null && current.parentFolder.trim() === before.values.parentFolder.trim()
-                ? { ...current, parentFolder: folder }
-                : current,
-            );
-          })
-          .catch(() => undefined);
-      }),
-    [],
-  );
-
-  // `?section=defaults` (from the sidebar's Case files dialog) brings the
-  // folder row into view once the section has loaded, with the keyboard on
-  // its button: that row is what other screens send the PI here for.
-  const { query } = useRoute();
-  const asked = query.get('section') === 'defaults';
-  const ready = values !== null && loaded !== null;
-  const folderRowRef = useRef<HTMLDivElement>(null);
-  const folderButtonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!asked || !ready) return;
-    folderRowRef.current?.scrollIntoView({ block: 'center' });
-    folderButtonRef.current?.focus({ preventScroll: true });
-  }, [asked, ready]);
 
   if (loadError !== null) {
     return (
@@ -112,9 +75,8 @@ export function DefaultsSection() {
     setSaveError(null);
     setSaved(false);
     setSaving(true);
-    savingRef.current = true;
     try {
-      const result = await saveDefaults(values, loaded, { billing });
+      const result = await saveDefaults(values, loaded, { billing: true });
       setLoaded(result);
       setValues(result.values);
       setProblems({});
@@ -123,7 +85,6 @@ export function DefaultsSection() {
       if (error instanceof ValidationError) setProblems(error.problems as Problems<DefaultsValues>);
       else setSaveError(errorMessage(error));
     } finally {
-      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -132,49 +93,38 @@ export function DefaultsSection() {
     <section aria-labelledby="settings-defaults-heading" className="settings-section">
       <h2 id="settings-defaults-heading">Defaults</h2>
       <form className="card form" onSubmit={(event) => void submit(event)} noValidate>
-        {billing && (
-          <FieldRow>
-            <Field label="Hourly rate" error={problems.hourlyRateCents}>
-              <MoneyInput value={values.hourlyRateCents} onChange={(cents) => update({ hourlyRateCents: cents })} />
-            </Field>
-            <Field label="Flat service fee" hint="Used for subpoena service." error={problems.serviceFeeCents}>
-              <MoneyInput value={values.serviceFeeCents} onChange={(cents) => update({ serviceFeeCents: cents })} />
-            </Field>
-          </FieldRow>
-        )}
+        <FieldRow>
+          <Field label="Hourly rate" error={problems.hourlyRateCents}>
+            <MoneyInput value={values.hourlyRateCents} onChange={(cents) => update({ hourlyRateCents: cents })} />
+          </Field>
+          <Field label="Flat service fee" hint="Used for subpoena service." error={problems.serviceFeeCents}>
+            <MoneyInput value={values.serviceFeeCents} onChange={(cents) => update({ serviceFeeCents: cents })} />
+          </Field>
+        </FieldRow>
 
-        <CaseFolderLocationRow
-          folder={values.parentFolder}
-          onChange={(folder) => update({ parentFolder: folder })}
-          rowRef={folderRowRef}
-          buttonRef={folderButtonRef}
-        />
-
-        {billing && (
-          <FieldRow>
-            <Field label="Invoice prefix" hint="Put before the number, for example INV-." error={problems.invoicePrefix}>
-              <TextInput value={values.invoicePrefix} onChange={(value) => update({ invoicePrefix: value })} />
-            </Field>
-            <Field
-              label="Next invoice number"
-              hint={
-                <>
-                  {/^\d+$/.test(values.invoiceNext.trim())
-                    ? `The next invoice will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}.`
-                    : 'The number the next invoice gets.'}
-                  <More>The number moves up by itself as invoices are created.</More>
-                </>
-              }
-              error={problems.invoiceNext}
-            >
-              <TextInput
-                inputMode="numeric"
-                value={values.invoiceNext}
-                onChange={(value) => update({ invoiceNext: value })}
-              />
-            </Field>
-          </FieldRow>
-        )}
+        <FieldRow>
+          <Field label="Invoice prefix" hint="Put before the number, for example INV-." error={problems.invoicePrefix}>
+            <TextInput value={values.invoicePrefix} onChange={(value) => update({ invoicePrefix: value })} />
+          </Field>
+          <Field
+            label="Next invoice number"
+            hint={
+              <>
+                {/^\d+$/.test(values.invoiceNext.trim())
+                  ? `The next invoice will be ${values.invoicePrefix.trim()}${values.invoiceNext.trim()}.`
+                  : 'The number the next invoice gets.'}
+                <More>The number moves up by itself as invoices are created.</More>
+              </>
+            }
+            error={problems.invoiceNext}
+          >
+            <TextInput
+              inputMode="numeric"
+              value={values.invoiceNext}
+              onChange={(value) => update({ invoiceNext: value })}
+            />
+          </Field>
+        </FieldRow>
 
         {saveError !== null && (
           <Callout tone="warning">
@@ -192,7 +142,7 @@ export function DefaultsSection() {
           </Button>
         </div>
       </form>
-      {billing && service && <SavedFeesCard />}
+      {service && <SavedFeesCard />}
     </section>
   );
 }

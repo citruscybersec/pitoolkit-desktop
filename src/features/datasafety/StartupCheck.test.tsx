@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findByText, installTestDom, TestElement, textOf, type TestWindow } from '../../app/testDom';
 import type { StartupReport } from '../../lib/files';
+import { lockState, resetLockForTests } from '../../lib/lock';
 
 const calls = vi.hoisted(() => ({
   getDb: 0,
@@ -167,6 +168,8 @@ describe('a restore that stopped part-way', () => {
 });
 
 describe('a records file that cannot be read', () => {
+  beforeEach(() => resetLockForTests());
+
   it('offers to try again, a support file and a restore, and checks again on "Try again"', async () => {
     await show({ ...base, status: { state: 'unreadable', message: 'The records file is damaged.' } });
     expect(text()).toContain('PIToolkit cannot read your records');
@@ -178,6 +181,34 @@ describe('a records file that cannot be read', () => {
     await settle();
     expect(calls.reportOptions).toEqual([{ recover: true }, { recover: true }]);
     expect(ready).toBe(1);
+    expect(calls.getDb).toBe(0);
+  });
+
+  it('offers the recovery key quietly, for protected records whose key file has gone', async () => {
+    // The password gate read the state at start-up: no password, as far as anyone knows.
+    expect((await lockState()).state).toBe('off');
+    await show({ ...base, status: { state: 'unreadable', message: 'The records file cannot be read.' } });
+    // Behind one "More", so a PI who never set a password sees only that.
+    const more = container.descendants().find((el) => el.localName === 'button' && el.getAttribute('aria-label') === 'More ways to open them');
+    expect(more).toBeDefined();
+    const link = findByText(container, 'button', 'Use a recovery key');
+    const hidden = () => {
+      for (let node = link?.parentElement as TestElement | null; node; node = node.parentElement as TestElement | null) {
+        if (node.hasAttribute('hidden')) return true;
+      }
+      return false;
+    };
+    expect(hidden()).toBe(true);
+    await act(async () => more!.click());
+    await settle();
+    expect(hidden()).toBe(false);
+    await act(async () => link!.click());
+    await settle();
+    expect(text()).toContain('If these records were protected by a password and its key file has gone, your recovery key opens them.');
+    expect(text()).not.toContain('Start again with no records');
+    await act(async () => findByText(container, 'button', 'Back')!.click());
+    await settle();
+    expect(text()).toContain('PIToolkit cannot read your records');
     expect(calls.getDb).toBe(0);
   });
 });

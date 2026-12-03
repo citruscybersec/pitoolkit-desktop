@@ -1,0 +1,98 @@
+name: OpenSSL for SQLCipher
+description: >
+  Builds the OpenSSL release named in release.env from its official tarball,
+  checked against its SHA-256, as static libraries with the processor-specific
+  assembly routines, caches the result, and points the cargo build at it.
+  build-windows.yml and release.yml both use it, so every Windows build links
+  the same OpenSSL.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the OpenSSL release to build
+      shell: pwsh
+      run: |
+        $lines = Get-Content (Join-Path $env:GITHUB_ACTION_PATH 'release.env') | Where-Object { $_ -match '^OPENSSL_(VERSION|SHA256)=[0-9a-f.]+$' }
+        if ($lines.Count -ne 2) { "::error::release.env must hold OPENSSL_VERSION and OPENSSL_SHA256."; exit 1 }
+        $lines | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        "OPENSSL_PREFIX=$env:RUNNER_TEMP\openssl-static" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        $lines
+
+    # NASM assembles OpenSSL's processor-specific routines (AES-NI among
+    # them). Installed only if the runner does not already have it.
+    - name: Install NASM for OpenSSL's assembly routines
+      shell: pwsh
+      run: |
+        $found = Get-Command nasm -ErrorAction SilentlyContinue
+        if ($found) {
+          "NASM is already installed: $($found.Source)"
+        } else {
+          choco install nasm --no-progress -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        }
+
+    # Keyed on the release, its checksum and this file, so a new release or
+    # a change to how it is built builds it again.
+    - name: Restore OpenSSL from the cache
+      id: cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ env.OPENSSL_PREFIX }}
+        key: openssl-${{ env.OPENSSL_VERSION }}-${{ env.OPENSSL_SHA256 }}-${{ hashFiles('.github/actions/openssl/action.yml') }}
+
+    - name: Download OpenSSL and check its checksum
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $name = "openssl-$env:OPENSSL_VERSION"
+        $tarball = Join-Path $env:RUNNER_TEMP "$name.tar.gz"
+        Invoke-WebRequest -Uri "https://github.com/openssl/openssl/releases/download/$name/$name.tar.gz" -OutFile $tarball
+        $sha256 = (Get-FileHash -Algorithm SHA256 $tarball).Hash.ToLowerInvariant()
+        if ($sha256 -ne $env:OPENSSL_SHA256) {
+          "::error::$name.tar.gz has SHA-256 $sha256, not the $env:OPENSSL_SHA256 in release.env. Nothing was built."
+          exit 1
+        }
+        "$name.tar.gz: SHA-256 $sha256, as in release.env"
+        tar -xzf $tarball -C $env:RUNNER_TEMP
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Find the C compiler
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vs) { "::error::Visual Studio's C compiler was not found."; exit 1 }
+        "VSDIR=$vs" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        "Visual Studio: $vs"
+
+    # The same configuration openssl-src (the crate that compiled OpenSSL
+    # before) uses on Windows, so nothing SQLCipher relies on changes: static
+    # libraries only, providers built in, no tests, no compression, and the
+    # weak or unused ciphers it also leaves out. Two differences:
+    # - The assembly routines are required: the build stops if NASM is missing.
+    # - OPENSSLDIR, where OpenSSL looks for its configuration file, is left at
+    #   OpenSSL's own Windows default (C:\Program Files\Common Files\SSL, which
+    #   only an administrator can write to). openssl-src set /usr/local/ssl,
+    #   which on Windows is C:\usr\local\ssl, a folder any user can create.
+    - name: Build OpenSSL
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: cmd
+      run: |
+        where nasm || (echo ::error::NASM is missing, so OpenSSL would be built without its assembly routines. & exit /b 1)
+        call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+        cd /d "%RUNNER_TEMP%\openssl-%OPENSSL_VERSION%" || exit /b 1
+        perl -v | findstr /b "This is perl"
+        perl Configure VC-WIN64A "--prefix=%OPENSSL_PREFIX%" --libdir=lib no-shared no-module no-tests no-comp no-zlib no-zlib-dynamic no-ssl3 no-md2 no-rc5 no-weak-ssl-ciphers no-camellia no-idea no-seed no-capieng || exit /b 1
+        nmake /nologo build_libs || exit /b 1
+        nmake /nologo install_dev || exit /b 1
+
+    # openssl-sys then links this OpenSSL, statically, instead of compiling
+    # its own copy (openssl-src) in each target folder.
+    - name: Point the cargo build at it
+      shell: pwsh
+      run: |
+        "OPENSSL_DIR=$env:OPENSSL_PREFIX" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        "OPENSSL_STATIC=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        "OPENSSL_NO_VENDOR=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+        Get-ChildItem (Join-Path $env:OPENSSL_PREFIX 'lib') -Filter *.lib | ForEach-Object { "$($_.Name) $($_.Length) bytes" }

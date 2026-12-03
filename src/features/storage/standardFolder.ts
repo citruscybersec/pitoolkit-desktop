@@ -1,12 +1,23 @@
 // The standard folder for case files: a folder named "PIToolkit Cases" in the
-// PI's Documents folder. It is offered in the Case files dialog when no folder
-// is chosen, and made only when the PI chooses it.
+// PI's Documents folder. While no folder is chosen it is offered, in the same
+// words, in the sidebar's Case files dialog, in Settings › Storage › Case
+// files and in the set-up guide's "Where things go" step, and made only when
+// the PI chooses it. Each then saves it as any other choice is saved.
 
 import { errorMessage } from '../../lib/errors';
 import { createCaseFolder, folderExists } from '../../lib/files';
 import { getAppFolders } from '../../lib/folders';
 
 export const STANDARD_FOLDER_NAME = 'PIToolkit Cases';
+
+/** The words for the offer, the same wherever it is made. */
+export const STANDARD_FOLDER_WORDS = {
+  use: 'Use the standard folder',
+  /** The picker's button beside the offer. */
+  other: 'Choose another folder…',
+  line: `The standard folder is “${STANDARD_FOLDER_NAME}” in your Documents folder. It is made when you choose it.`,
+  noDocuments: 'Your Documents folder could not be found, so there is no standard folder to offer. Choose a folder instead.',
+} as const;
 
 /** The PI's Documents folder, as the shell reports it, or `null` when it is not known. Never throws. */
 export async function documentsFolder(): Promise<string | null> {
@@ -39,4 +50,14 @@ export async function makeStandardFolder(documents: string): Promise<{ folder: s
       : message;
     throw new Error(`The folder "${STANDARD_FOLDER_NAME}" could not be made in your Documents folder. ${reason}`);
   }
+}
+
+/**
+ * Finds the Documents folder afresh and makes the standard folder in it, for
+ * the caller to save. `null` when the Documents folder is not known. Throws a
+ * plain message when the folder cannot be made.
+ */
+export async function prepareStandardFolder(): Promise<{ folder: string; created: boolean } | null> {
+  const documents = await documentsFolder();
+  return documents === null ? null : makeStandardFolder(documents);
 }

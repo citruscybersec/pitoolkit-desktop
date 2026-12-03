@@ -76,6 +76,14 @@ function checkAmount(cents: number | null, what: string): string | null {
   return null;
 }
 
+/**
+ * The hourly rate where it may be left empty (the first-start guide): the
+ * problem with it in words, or `null`. Settings › Defaults asks for a number.
+ */
+export function optionalHourlyRateProblem(cents: number | null): string | null {
+  return cents === null ? null : checkAmount(cents, 'an hourly rate');
+}
+
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**

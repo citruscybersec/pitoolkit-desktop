@@ -108,6 +108,28 @@ export async function folderExists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Of `paths`, the places in the list (from 0) of the folders that cannot be
+ * reached right now: one call across the app's bridge for the whole list,
+ * however long, answered with only the few that cannot be reached. Each
+ * drive or share is looked at once first, and a path given twice once.
+ * Rejects when the check itself could not be made.
+ */
+export function unreachableFolders(paths: readonly string[]): Promise<number[]> {
+  return logged(
+    'unreachableFolders',
+    async () => {
+      if (paths.length === 0) return [];
+      if (!insideApp) {
+        const reached = await Promise.all(paths.map((path) => preview.folderExists(path)));
+        return reached.flatMap((ok, at) => (ok ? [] : [at]));
+      }
+      return call<number[]>('unreachable_folders', { paths: [...paths] });
+    },
+    (unreachable) => log.info('Folders checked', { folders: paths.length, unreachable: unreachable.length }),
+  );
+}
+
 /** Saves bytes into a case folder under a safe, unused name. */
 export function saveDroppedFile(folder: string, name: string, bytes: Uint8Array): Promise<SavedFile> {
   return logged(
@@ -337,6 +359,12 @@ export interface StartupReport {
   restorePending: boolean;
   /** A restore that stopped part-way, or `null`. */
   unfinished: UnfinishedRestore | null;
+  /**
+   * Working copies a stop part-way left in the data folder that are still
+   * there (they could not be removed at this start, or the records file is
+   * missing). A count only. Missing from older shells and from preview.
+   */
+  workingCopiesLeft?: number;
   /** The folder the database is kept in. */
   folder: string;
 }
@@ -355,12 +383,21 @@ export interface DatabaseInfo {
   invoices: number;
 }
 
-/** A database moved aside by a restore. */
+/** Why a kept database was kept. */
+export type KeptKind = 'beforeRestore' | 'beforeProtection' | 'setAside';
+
+/** A database moved aside by a restore, by setting a password, or by starting again. */
 export interface KeptDatabase {
   fileName: string;
   path: string;
   modifiedMs: number;
   size: number;
+  /** Missing from versions before the password: then `beforeRestore`. */
+  kind?: KeptKind;
+  /** Protected by a password (it does not start like plain SQLite). */
+  encrypted?: boolean;
+  /** A key file is kept beside it. */
+  hasKeyFile?: boolean;
 }
 
 /**
@@ -489,6 +526,11 @@ export const PREVIEW_SIMULATIONS = [
   'restore-waiting',
   'upgrade-failed',
   'restore-check',
+  /** The password screen's damaged-records screen, after a restore chosen there did not finish and is still waiting. */
+  'locked-damaged-restore-failed',
+  /** The password screen's missing-records screen, after a backup restored there did not go in at the restart and is still waiting. */
+  'locked-missing-restore-failed',
+  'locked-missing-restore-waiting',
   /** The folder new case folders are made in (the folder picker's `Z:\\Cases`) cannot be reached; case folders inside it still can. */
   'storage-offline',
   /** The folder picker is cancelled, as if the PI closed it without choosing. */
@@ -721,6 +763,32 @@ const preview = (() => {
 /** Preview only: the simulated waiting restore was cancelled on this page. */
 let previewRestoreCancelled = false;
 
+/** Tests only: preview's waiting restore as a page newly opened has it. */
+export function resetPreviewRestoreForTests(): void {
+  previewRestoreCancelled = false;
+}
+
+/** Preview only: files set aside on this page, listed with the files kept before a restore. */
+const previewSetAside: KeptDatabase[] = [];
+
+/**
+ * Preview only: lists a file as kept, as the shell does for records it sets
+ * aside (starting again without locked records). Does nothing inside the app.
+ */
+export function addPreviewKeptDatabase(fileName: string, kind: KeptKind = 'setAside'): void {
+  if (insideApp || previewSetAside.some((file) => file.fileName === fileName)) return;
+  const folder = 'C:\\Users\\Preview\\AppData\\Roaming\\com.pitoolkit.desktop';
+  previewSetAside.unshift({
+    fileName,
+    path: `${folder}\\${fileName}`,
+    modifiedMs: Date.now(),
+    size: 262_144,
+    kind,
+    encrypted: kind === 'setAside',
+    hasKeyFile: kind === 'setAside',
+  });
+}
+
 /** Preview's stand-ins for the database-file calls. */
 function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
   const APP_VERSION = 10;
@@ -782,6 +850,37 @@ function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
               folder,
               message:
                 'The restore could not be finished, because the current records could not be moved aside (simulated: in use by another program). Nothing was changed: your records are as they were. Close any other program that might be using PIToolkit\'s files, then try again.',
+            },
+          };
+        case 'locked-damaged-restore-failed':
+          return {
+            ...base,
+            status: { state: 'unreadable', message: 'The records are protected by a password, and the right password was typed, but the records file is damaged, so it was not opened.' },
+            restorePending: !previewRestoreCancelled,
+            restore: {
+              outcome: 'failed',
+              backup: sampleBackup,
+              folder,
+              message:
+                'The restore could not be started, because PIToolkit could not finish saving the records you have now into one file (simulated: database disk image is malformed). While trying, it may have written their last changes into that file. The records file has not been moved, and the backup has not been put in place. Ask for help, and give them this message.',
+            },
+          };
+        case 'locked-missing-restore-failed':
+        case 'locked-missing-restore-waiting':
+          return {
+            ...base,
+            status: {
+              state: 'unreadable',
+              message:
+                'The records are protected by a password, but the records file is not where PIToolkit keeps it (or is empty), so nothing was opened.',
+            },
+            restorePending: !previewRestoreCancelled,
+            restore: {
+              outcome: 'failed',
+              backup: sampleBackup,
+              folder,
+              message:
+                'The restore could not be finished, because files that do not belong to the restored records are in the way: "pitoolkit.db-wal". Nothing was changed. Ask for help, and give them this message.',
             },
           };
         default:
@@ -851,7 +950,7 @@ function previewDatabaseFile(folders: Map<string, FileEntry[]>) {
               },
             ]
           : [];
-      return { folder, files };
+      return { folder, files: [...previewSetAside, ...files] };
     },
   };
 }

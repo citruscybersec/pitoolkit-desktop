@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findByText, installTestDom, TestEvent, textOf, type TestElement, type TestWindow } from '../../app/testDom';
 import { setDbForTests } from '../../lib/db';
+import { resetLockForTests } from '../../lib/lock';
 import { setSectionsOffForTests } from '../../lib/sections';
 import {
   BACKUP_FOLDER,
   BUSINESS_EMAIL,
   BUSINESS_NAME,
+  DEFAULT_HOURLY_RATE_CENTS,
   DEFAULT_PARENT_FOLDER,
   FIRST_START,
   INVESTIGATOR_NAME,
@@ -99,6 +101,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'info').mockImplementation(() => {});
 
+  resetLockForTests();
   await createTestDb();
   // "What's new" would have nothing to say on any of these.
   await setSetting(WHATS_NEW_LAST_SEEN, __APP_VERSION__);
@@ -121,7 +124,7 @@ describe('when the guide shows', () => {
     await open();
     expect(showing()).toBe(true);
     expect(heading()).toBe('Welcome to PIToolkit');
-    expect(stepLine()).toBe('Step 1 of 5');
+    expect(stepLine()).toBe('Step 1 of 6');
     expect(container.descendants().some((el) => el.getAttribute('class') === 'sidebar')).toBe(false);
     expect(await getSetting(FIRST_START)).toBe('open');
   });
@@ -192,7 +195,7 @@ describe('walking the guide', () => {
     await open();
     await press('Start');
     expect(heading()).toBe('Your details');
-    expect(stepLine()).toBe('Step 2 of 5');
+    expect(stepLine()).toBe('Step 2 of 6');
     // Focus moves to the step's heading.
     expect(win.document.activeElement?.localName).toBe('h1');
     expect(text()).toContain('These go on your invoices and documents.');
@@ -221,11 +224,14 @@ describe('walking the guide', () => {
 
     expect(text()).toContain('Each new case gets its own folder here. A network drive is fine.');
     expect(text()).toContain('Ideally a different drive from this computer, so a backup survives if the computer does not.');
+    // Case files offers the standard folder, in the sidebar dialog's words, beside the picker.
+    expect(text()).toContain('The standard folder is “PIToolkit Cases” in your Documents folder. It is made when you choose it.');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeDefined();
     const chooseButtons = container.descendants().filter((el) => el.localName === 'button' && textOf(el) === 'Choose folder…');
-    expect(chooseButtons).toHaveLength(2);
-    await act(async () => chooseButtons[0].click());
-    await settle();
+    expect(chooseButtons).toHaveLength(1);
+    await press('Choose another folder…');
     expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('Z:\\Cases');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeUndefined();
     // The same state the sidebar's status area shows.
     expect(text()).toContain('Case files connected');
     await press('Choose folder…');
@@ -250,8 +256,15 @@ describe('walking the guide', () => {
     expect(text()).toContain('Z:\\Cases');
     await press('Next');
     await press('Next');
+    // The password: two equal choices, and "Not now" carries on.
+    expect(heading()).toBe('A password for your records');
+    expect(stepLine()).toBe('Step 5 of 6');
+    expect(findByText(container, 'button', 'Set a password…')?.getAttribute('class')).toBe(
+      findByText(container, 'button', 'Not now')?.getAttribute('class'),
+    );
+    await press('Not now');
     expect(heading()).toBe('You are set up');
-    expect(stepLine()).toBe('Step 5 of 5');
+    expect(stepLine()).toBe('Step 6 of 6');
     expect(text()).toContain('Example Investigations');
     expect(text()).toContain('7 of 8 on');
     expect(text()).toContain('Change any of this in Settings.');
@@ -268,20 +281,28 @@ describe('walking the guide', () => {
     await open();
     await press('Start');
     await press('Next');
-    const chooseButtons = container.descendants().filter((el) => el.localName === 'button' && textOf(el) === 'Choose folder…');
-    await act(async () => chooseButtons[0].click());
-    await settle();
+    await press('Choose another folder…');
     expect(text()).toContain('That folder was not chosen.');
     expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBeNull();
-    await act(async () => chooseButtons[1].click());
+    await press('Choose folder…');
     await settle();
     expect(text()).toContain('The backup folder was not changed.');
     expect(await getSetting(BACKUP_FOLDER)).toBeNull();
   });
 
+  it('offers the standard folder for case files, made and saved when chosen', async () => {
+    await open();
+    await press('Start');
+    await press('Next');
+    await press('Use the standard folder');
+    expect(await getSetting(DEFAULT_PARENT_FOLDER)).toBe('C:\\Users\\Preview\\Documents\\PIToolkit Cases');
+    expect(text()).toContain('C:\\Users\\Preview\\Documents\\PIToolkit Cases');
+    expect(findByText(container, 'button', 'Use the standard folder')).toBeUndefined();
+  });
+
   it('Go to Today ends it', async () => {
     await open();
-    for (const label of ['Start', 'Next', 'Next', 'Next']) await press(label);
+    for (const label of ['Start', 'Next', 'Next', 'Next', 'Not now']) await press(label);
     expect(text()).toContain('Not set');
     await press('Go to Today');
     expect(showing()).toBe(false);
@@ -308,6 +329,56 @@ describe('skipping', () => {
     await type('Business name', 'Example Investigations');
     await press('Skip set-up');
     expect(await getSetting(BUSINESS_NAME)).toBeNull();
+  });
+});
+
+describe('the default hourly rate on the details step', () => {
+  const HINT = 'What you usually charge for an hour. You can leave it empty and set it later in Settings.';
+
+  it('is offered with the details, saved with Next, and still there going back', async () => {
+    await open();
+    await press('Start');
+    expect(text()).toContain(HINT);
+    await type('Default hourly rate', '95');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('9500');
+    await press('Back');
+    expect(valueOf('Default hourly rate')).toBe('95.00');
+  });
+
+  it('left empty, saves no rate and carries on', async () => {
+    await open();
+    await press('Start');
+    await type('Business name', 'Example Investigations');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(BUSINESS_NAME)).toBe('Example Investigations');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+  });
+
+  it('shows the rate already saved, and emptying the box leaves it', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '12500');
+    await setSetting(FIRST_START, 'open');
+    await open();
+    await press('Start');
+    expect(valueOf('Default hourly rate')).toBe('125.00');
+    await type('Default hourly rate', '');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('12500');
+  });
+
+  it('is left out while Billing is switched off', async () => {
+    await setSetting(SECTIONS_OFF, 'billing');
+    setSectionsOffForTests(['billing']);
+    await open();
+    await press('Start');
+    expect(heading()).toBe('Your details');
+    expect(text()).not.toContain('Default hourly rate');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
   });
 });
 

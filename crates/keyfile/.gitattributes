@@ -1,0 +1,3 @@
+# The fixed key file must reach every checkout byte for byte: a key file
+# written by an earlier version has LF line ends, so Windows must not add CRs.
+tests/fixtures/** -text

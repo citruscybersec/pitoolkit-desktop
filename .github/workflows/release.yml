@@ -70,11 +70,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          # As in build-windows.yml: the database crate's tests are built in
+          # src-tauri/target.
           workspaces: |
             src-tauri -> target
             crates/casefiles -> target
-            crates/dbfiles -> target
-            crates/dbfiles -> target
+
+      # As in build-windows.yml, so a release links exactly the same OpenSSL
+      # as every other build: the release in .github/actions/openssl/release.env,
+      # with its assembly routines.
+      - name: Build OpenSSL for SQLCipher, or take it from the cache
+        uses: ./.github/actions/openssl
 
       - name: Install screen dependencies
         run: npm ci
@@ -88,8 +94,19 @@ jobs:
       - name: Test the case-folder file handling
         run: cargo test --manifest-path crates/casefiles/Cargo.toml
 
-      - name: Test checking backups, restoring and the start-up checks
-        run: cargo test --manifest-path crates/dbfiles/Cargo.toml
+      - name: Test checking backups, restoring, the start-up checks and encrypted records
+        run: cargo test --release --manifest-path crates/dbfiles/Cargo.toml --target-dir src-tauri/target -- --show-output
+
+      # In the app's target folder with `--release`, like the step above, so
+      # what the key file shares with the app (ring, Argon2) is compiled once.
+      # One test at a time, so the timing test measures one unlock alone.
+      - name: Test the key file for encrypted records
+        run: cargo test --release --manifest-path crates/keyfile/Cargo.toml --target-dir src-tauri/target -- --nocapture --test-threads 1
+
+      # The password's steps, each made to fail and to stop part-way. The
+      # same way again, so it reuses what the two steps above compiled.
+      - name: Test turning the password on and off, unlocking and starting again
+        run: cargo test --release --manifest-path crates/protect/Cargo.toml --target-dir src-tauri/target
 
       # LATER, needs the owner: code signing. When there is a certificate,
       # its settings and secrets are added to the build step below (see
@@ -104,6 +121,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node node_modules/@tauri-apps/cli/tauri.js build --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      # As in build-windows.yml: the shell's own tests, sharing the build above.
+      - name: Test the app shell
+        run: cargo test --release --lib --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 
       - name: Check the built app starts
         run: npm run check:start

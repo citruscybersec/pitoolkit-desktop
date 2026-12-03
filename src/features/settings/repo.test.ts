@@ -24,7 +24,7 @@ import { DEFAULT_INVOICE_NEXT_NUMBER, DEFAULT_INVOICE_PREFIX, createInvoice } fr
 import {
   BILLING_DEFAULT_NEXT_NUMBER,
   BILLING_DEFAULT_PREFIX,
-  loadBackupSettings, loadBusiness, loadDefaults, pickCaseFolderLocation, saveBackupFolder, saveBusiness, saveCaseFolderLocation, saveDefaults, ValidationError } from './repo';
+  loadBackupSettings, loadBusiness, loadDefaults, pickCaseFolderLocation, saveBackupFolder, saveBusiness, saveCaseFolderLocation, saveDefaults, loadHourlyRate, saveHourlyRate, ValidationError } from './repo';
 import { parseInvoiceNumber, validateDefaults, type DefaultsValues } from './values';
 
 // As if installed in the usual place.
@@ -106,6 +106,43 @@ describe('business details', () => {
       ++calls === 3 ? Promise.reject(new Error('disk full')) : real(sql, params),
     );
     await expect(saveBusiness(await loadBusiness())).rejects.toThrow(/disk full.*Some of the changes were saved/s);
+  });
+});
+
+describe('the hourly rate where it may be left empty', () => {
+  it('is nothing until one is saved, and an empty box saves nothing', async () => {
+    expect(await loadHourlyRate()).toBeNull();
+    await saveHourlyRate(null, null);
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+  });
+
+  it('saves an amount in whole cents, zero included, and reads it back', async () => {
+    await saveHourlyRate(9500, null);
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('9500');
+    expect(await loadHourlyRate()).toBe(9500);
+    await saveHourlyRate(0, 9500);
+    expect(await loadHourlyRate()).toBe(0);
+  });
+
+  it('an emptied box leaves a saved rate as it was', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '12500');
+    await saveHourlyRate(null, 12500);
+    expect(await loadHourlyRate()).toBe(12500);
+  });
+
+  it('does not write a rate that was not changed', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '12500');
+    const db = await getDb();
+    const execute = vi.spyOn(db, 'execute');
+    await saveHourlyRate(12500, 12500);
+    expect(execute).not.toHaveBeenCalled();
+    execute.mockRestore();
+  });
+
+  it('refuses an amount below zero or far too large, and saves nothing', async () => {
+    await expect(saveHourlyRate(-1, null)).rejects.toBeInstanceOf(ValidationError);
+    await expect(saveHourlyRate(Number.MAX_SAFE_INTEGER, null)).rejects.toBeInstanceOf(ValidationError);
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
   });
 });
 

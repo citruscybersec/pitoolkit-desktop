@@ -21,7 +21,7 @@ A free, open source Windows app for a solo private investigator: one place to tr
 
 1. Download the newest [setup file](https://github.com/citruscybersec/pitoolkit-desktop/releases/latest/download/PIToolkit-setup.exe). Earlier versions and what changed are on the [Releases](https://github.com/citruscybersec/pitoolkit-desktop/releases) page.
 2. Run it. Windows shows a "Windows protected your PC" warning, because the setup file is not yet code-signed. Choose **More info**, then **Run anyway**.
-3. Open PIToolkit and fill in your details in Settings. Choose where case folders and backups go: your Documents folder or a network drive.
+3. Open PIToolkit and fill in your details in Settings. Under Storage, first in Settings, choose where case folders and backups go: your Documents folder or a network drive.
 
 PIToolkit needs Windows 10 or 11.
 
@@ -63,6 +63,8 @@ npm run tauri build  # the installer
 | `src-tauri/` | The app shell (Tauri 2) |
 | `templates/` | The built-in Word templates and the script that builds them |
 | `docs/` | How releases are made, and the Word template tags |
+| `licenses/` | The licence texts of SQLCipher and OpenSSL, which are built into the app |
+| `patched/libsqlite3-sys/` | A build-wiring copy of `libsqlite3-sys` 0.30.1 that compiles the current SQLCipher; see its README |
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md), which hold the rules every change follows. [ROADMAP.md](ROADMAP.md) shows what is planned.
 
@@ -70,4 +72,4 @@ Built with Tauri 2, React and TypeScript, and SQLite.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). Copyright CitrusCS LLC.
+MIT. See [LICENSE](LICENSE). Copyright CitrusCS LLC. The app includes SQLCipher and OpenSSL, whose licences are in [licenses/](licenses/README.md).

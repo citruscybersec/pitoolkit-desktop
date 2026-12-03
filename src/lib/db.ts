@@ -10,6 +10,7 @@
 // in the SELECT. Pass only text, numbers and null. Numbers reach the desktop
 // database as floating point, so store a number in a text column as a string.
 
+import { invoke } from '@tauri-apps/api/core';
 import Database from '@tauri-apps/plugin-sql';
 
 import { insideApp, isTest } from './env';
@@ -160,7 +161,14 @@ async function openAnyDb(): Promise<Db> {
 }
 
 async function openDesktopDb(): Promise<Db> {
-  const sqlite = await Database.load(DATABASE);
+  // For plain records (every install today) the shell answers false and the
+  // plugin loads them, as always. Encrypted records are opened by the shell,
+  // with the key on every connection, once they are unlocked; they are then
+  // used as they are. Locked records are refused here with a message.
+  // While a change to the password waits for the restart, the shell refuses
+  // here, with a message that says so.
+  const openedByShell = await invoke<boolean>('records_opened_by_shell');
+  const sqlite = openedByShell ? Database.get(DATABASE) : await Database.load(DATABASE);
   // Not awaited: the screens do not wait for the log.
   void logSchema(sqlite);
   return logFailures({
@@ -169,7 +177,7 @@ async function openDesktopDb(): Promise<Db> {
       try {
         return await sqlite.select<T[]>(sql, values);
       } catch (error) {
-        throw new DbError(errorMessage(error));
+        throw new DbError(heldMessage(error));
       }
     },
     async execute(sql: string, params: unknown[] = []) {
@@ -178,10 +186,22 @@ async function openDesktopDb(): Promise<Db> {
         const result = await sqlite.execute(sql, values);
         return { rowsAffected: result.rowsAffected, lastInsertId: result.lastInsertId ?? 0 };
       } catch (error) {
-        throw new DbError(errorMessage(error));
+        throw new DbError(heldMessage(error));
       }
     },
   });
+}
+
+/**
+ * The SQL plugin's answer once the shell has closed the records to hold
+ * writes for a change to the password ("database … not loaded"), in plain
+ * words. Any other error is passed on as it is.
+ */
+export function heldMessage(error: unknown): string {
+  const message = errorMessage(error);
+  return /\bnot loaded\b/i.test(message)
+    ? 'PIToolkit is waiting to restart to finish the change to your password, so nothing was saved. Close PIToolkit and open it again.'
+    : message;
 }
 
 /** Logs the schema version, and the steps applied by this start (installed in the last two minutes). Never throws. */

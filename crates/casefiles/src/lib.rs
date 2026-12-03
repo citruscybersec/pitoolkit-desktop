@@ -385,6 +385,81 @@ pub fn folder_exists(path: &Path) -> bool {
     path.is_dir()
 }
 
+/// How many folders `unreachable_folders` looks at at the same time. Each
+/// look at a folder on an offline network drive can wait for seconds.
+const FOLDER_LOOKS_AT_ONCE: usize = 8;
+
+/// Of `paths`, the places in the list (counted from 0, in order) of those
+/// that are not folders that can be reached right now: `folder_exists` for
+/// a whole list in one call, with an answer that holds only the few that
+/// cannot be reached.
+///
+/// Each drive or network share in the list is looked at once first. When
+/// it cannot be reached, nothing under it is looked at one by one, since
+/// nothing under it can be reached either. The rest are looked at a few at
+/// a time, and a path given twice is looked at once.
+pub fn unreachable_folders(paths: &[PathBuf]) -> Vec<usize> {
+    unreachable_with(paths, &|path: &Path| path.is_dir())
+}
+
+/// The drive or network share `path` is on, with its root (`C:\`,
+/// `\\server\share\`, or `/`); `None` for a relative path.
+fn location_root(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut root = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Prefix(_) | Component::RootDir => root.push(part.as_os_str()),
+            _ => break,
+        }
+    }
+    (!root.as_os_str().is_empty()).then_some(root)
+}
+
+/// `unreachable_folders` with the look at one folder given, for the tests.
+fn unreachable_with(paths: &[PathBuf], is_dir: &(dyn Fn(&Path) -> bool + Sync)) -> Vec<usize> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let roots: BTreeSet<PathBuf> = paths.iter().filter_map(|path| location_root(path).filter(|root| root != path)).collect();
+    let root_reachable: BTreeMap<PathBuf, bool> = look_at_all(roots.into_iter().collect(), is_dir);
+    let under_unreachable = |path: &Path| location_root(path).is_some_and(|root| root_reachable.get(&root) == Some(&false));
+    let left: BTreeSet<PathBuf> = paths.iter().filter(|path| !under_unreachable(path)).cloned().collect();
+    let reachable = look_at_all(left.into_iter().collect(), is_dir);
+    paths
+        .iter()
+        .enumerate()
+        .filter(|(_, path)| !reachable.get(*path).copied().unwrap_or(false))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// Looks at each of `paths` once, `FOLDER_LOOKS_AT_ONCE` at a time.
+fn look_at_all(paths: Vec<PathBuf>, is_dir: &(dyn Fn(&Path) -> bool + Sync)) -> std::collections::BTreeMap<PathBuf, bool> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let found: Vec<Vec<(usize, bool)>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..FOLDER_LOOKS_AT_ONCE.min(paths.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let at = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = paths.get(at) else { break };
+                        mine.push((at, is_dir(path)));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        // A look that panicked counts as not reached.
+        workers.into_iter().map(|worker| worker.join().unwrap_or_default()).collect()
+    });
+    let mut answers = std::collections::BTreeMap::new();
+    for (at, reachable) in found.into_iter().flatten() {
+        answers.insert(paths[at].clone(), reachable);
+    }
+    answers
+}
+
 /// Reads a whole file, such as a Word template the PI keeps in a folder of
 /// their own. Refuses a folder, a missing file and anything over
 /// `MAX_READ_BYTES`.
@@ -815,6 +890,72 @@ mod tests {
         assert!(file.modified_ms > 0);
         let dir = entries.iter().find(|e| e.name == "photos").unwrap();
         assert!(dir.is_dir);
+    }
+
+    #[test]
+    fn unreachable_folders_names_only_the_places_of_those_not_reached() {
+        let temp = TempFolder::new("unreachable");
+        let here = temp.0.join("Okafor background check");
+        fs::create_dir(&here).unwrap();
+        let file = temp.0.join("notes.txt");
+        fs::write(&file, b"x").unwrap();
+        let paths = vec![
+            here.clone(),
+            temp.0.join("missing"),
+            file,
+            PathBuf::new(),
+            here.clone(),
+            temp.0.join("missing"),
+            temp.0.clone(),
+        ];
+        assert_eq!(unreachable_folders(&paths), vec![1, 2, 3, 5]);
+        assert!(unreachable_folders(&[]).is_empty());
+        // Many at once: the order of the answer is the order of the list.
+        let many: Vec<PathBuf> = (0..500).map(|n| if n % 7 == 0 { temp.0.join(format!("gone {n}")) } else { here.clone() }).collect();
+        assert_eq!(unreachable_folders(&many), (0..500).filter(|n| n % 7 == 0).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn unreachable_folders_looks_at_each_path_once_and_skips_what_is_under_an_unreachable_drive() {
+        use std::sync::Mutex;
+        let root = location_root(&std::env::temp_dir()).unwrap();
+        let paths: Vec<PathBuf> =
+            (0..300).map(|n| root.join("Cases").join(format!("Case {}", n % 100))).collect();
+
+        // The drive is there: each distinct folder is looked at once, and the drive once.
+        let looked = Mutex::new(Vec::new());
+        let missing = |path: &Path| path.ends_with("Case 13") || path.ends_with("Case 99");
+        let answer = unreachable_with(&paths, &|path: &Path| {
+            looked.lock().unwrap().push(path.to_path_buf());
+            !missing(path)
+        });
+        assert_eq!(answer, (0..300).filter(|n| n % 100 == 13 || n % 100 == 99).collect::<Vec<_>>());
+        let looked = looked.into_inner().unwrap();
+        assert_eq!(looked.len(), 101, "{looked:?}");
+        assert_eq!(looked.iter().filter(|path| **path == root).count(), 1);
+
+        // The drive cannot be reached: only the drive is looked at, and every path is in the answer.
+        let looked = Mutex::new(0);
+        let answer = unreachable_with(&paths, &|_: &Path| {
+            *looked.lock().unwrap() += 1;
+            false
+        });
+        assert_eq!(answer, (0..300).collect::<Vec<_>>());
+        assert_eq!(looked.into_inner().unwrap(), 1);
+
+        // A relative path has no drive of its own and is looked at by itself.
+        assert_eq!(location_root(Path::new("Cases/Case 1")), None);
+        assert_eq!(unreachable_with(&[PathBuf::from("Cases/Case 1")], &|_: &Path| false), vec![0]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_or_share_is_the_location_of_the_folders_on_it() {
+        assert_eq!(location_root(Path::new(r"Z:\Cases\Okafor")), Some(PathBuf::from(r"Z:\")));
+        assert_eq!(location_root(Path::new(r"\\DS220\Cases\Okafor")), Some(PathBuf::from(r"\\DS220\Cases\")));
+        // A share that does not exist cannot be reached, and nothing under it is either.
+        let gone = PathBuf::from(r"\\pitoolkit-test-no-such-server.invalid\Cases\Okafor");
+        assert_eq!(unreachable_folders(&[gone.clone(), gone.join("Notes")]), vec![0, 1]);
     }
 
     #[test]

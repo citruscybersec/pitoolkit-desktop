@@ -10,7 +10,8 @@
 // Each part is gathered on its own. A part that cannot be read (the database
 // would not open, say) says "not available" and the rest is still written.
 
-import { folderExists, getStartupReport, type StartupReport } from '../../lib/files';
+import { folderExists, getStartupReport, unreachableFolders, type StartupReport } from '../../lib/files';
+import { currentLockStatus, lockState, type LockStatus } from '../../lib/lock';
 import { localStamp, locationOf } from '../../lib/log';
 import {
   BACKUP_FOLDER,
@@ -60,6 +61,8 @@ export interface SupportFacts {
   system: string | null;
   webview: string | null;
   startup: Part<StartupReport>;
+  /** Where the password stands, in fixed words only. */
+  lock: LockStatus;
   schema: Part<number | null>;
   settings: Part<{ label: string; set: boolean; shown?: string }[]>;
   folders: Part<FolderCheck[]>;
@@ -140,16 +143,34 @@ async function checkFolders(): Promise<FolderCheck[]> {
   return out;
 }
 
-async function checkCaseFolders(): Promise<CaseFolderGroup[]> {
+/**
+ * The case folders, by drive or share: one call across the app's bridge for
+ * all of them, however many cases there are. When it gives no answer within
+ * `ms` (an offline network drive can be slow), each folder is counted as not
+ * known, as a single folder's check was. When the check cannot be made at all
+ * it rejects, and the file says the case folders are not available.
+ */
+export async function checkCaseFolders(ms = 15_000): Promise<CaseFolderGroup[]> {
   const folders = await caseFolders();
-  const results = await Promise.all(folders.map((folder) => reachable(folder)));
+  if (folders.length === 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  let unreachable: Set<number> | null;
+  try {
+    const found = await Promise.race([unreachableFolders(folders), timeout]);
+    unreachable = found === null ? null : new Set(found);
+  } finally {
+    clearTimeout(timer);
+  }
   const groups = new Map<string, CaseFolderGroup>();
   folders.forEach((folder, i) => {
     const location = locationOf(folder) ?? 'elsewhere';
     const group = groups.get(location) ?? { location, cases: 0, unreachable: 0, unknown: 0 };
     group.cases += 1;
-    if (results[i] === false) group.unreachable += 1;
-    if (results[i] === null) group.unknown += 1;
+    if (unreachable === null) group.unknown += 1;
+    else if (unreachable.has(i)) group.unreachable += 1;
     groups.set(location, group);
   });
   return [...groups.values()].sort((a, b) => b.cases - a.cases || a.location.localeCompare(b.location));
@@ -157,6 +178,7 @@ async function checkCaseFolders(): Promise<CaseFolderGroup[]> {
 
 /** Gathers everything for the support file. Never rejects. */
 export async function gatherSupportFacts(now: Date = new Date()): Promise<SupportFacts> {
+  const lock = currentLockStatus() ?? (await lockState());
   const [system, webview, startup, schema, settings, folders, cases, records, lastBackupAt, log] = await Promise.all([
     operatingSystem(),
     webviewVersion(),
@@ -175,6 +197,7 @@ export async function gatherSupportFacts(now: Date = new Date()): Promise<Suppor
     system,
     webview,
     startup,
+    lock,
     schema,
     settings,
     folders,
@@ -185,8 +208,11 @@ export async function gatherSupportFacts(now: Date = new Date()): Promise<Suppor
   };
 }
 
-function startupWords(report: StartupReport): string {
+function startupWords(report: StartupReport, lock: LockStatus): string {
   const { status } = report;
+  if (lock.state === 'locked') return 'protected by a password, not opened yet';
+  if (lock.state === 'missing') return 'protected by a password, but the records file is not in its place';
+  if (lock.state === 'damaged') return 'protected by a password, the password was right, but the records file is damaged';
   let words: string;
   switch (status.state) {
     case 'fresh':
@@ -210,10 +236,26 @@ function startupWords(report: StartupReport): string {
   }
   if (report.restore) words += report.restore.outcome === 'applied' ? '; a restore was applied at this start' : '; a waiting restore failed at this start';
   if (report.restorePending) words += '; a restore is still waiting';
+  const left = report.workingCopiesLeft ?? 0;
+  if (left > 0) words += `; ${left} working ${left === 1 ? 'copy' : 'copies'} left by a stop could not be removed yet`;
   return words;
 }
 
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
+
+/** The password's state in fixed words: never a key, an ID or anything typed. */
+export function passwordWords(lock: LockStatus): string[] {
+  if (lock.state === 'not-available') return ['protected: not available in this build'];
+  const on = lock.state !== 'off';
+  const lines = [`protected: ${yesNo(on)}`];
+  if (on) {
+    lines.push(`key file: ${lock.keyFile ?? 'ok'}`);
+    lines.push(`opened: ${yesNo(lock.state === 'unlocked')}`);
+    if (lock.state === 'missing') lines.push('records file: not in its place');
+    if (lock.state === 'damaged') lines.push('records file: damaged');
+  }
+  return lines;
+}
 
 function lastBackupWords(value: string | null, now: Date): string {
   if (value === null || value.trim() === '') return 'none recorded';
@@ -244,12 +286,15 @@ export function buildSupportText(facts: SupportFacts): string {
   lines.push(`PIToolkit: ${facts.appVersion}`);
   lines.push(`System: ${facts.system ?? NOT_AVAILABLE}`);
   lines.push(`WebView: ${facts.webview ?? NOT_AVAILABLE}`);
-  lines.push(`Records at start-up: ${facts.startup.ok ? startupWords(facts.startup.value) : NOT_AVAILABLE}`);
+  lines.push(`Records at start-up: ${facts.startup.ok ? startupWords(facts.startup.value, facts.lock) : NOT_AVAILABLE}`);
   lines.push(
     `Records format now: ${
       facts.schema.ok ? (facts.schema.value === null ? 'not recorded (preview applies every step without recording them)' : String(facts.schema.value)) : NOT_AVAILABLE
     }`,
   );
+
+  heading('Password');
+  lines.push(...passwordWords(facts.lock));
 
   heading('Settings filled in (values are not included)');
   if (facts.settings.ok) {

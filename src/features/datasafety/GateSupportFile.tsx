@@ -13,6 +13,7 @@ import { insideApp } from '../../lib/env';
 import { errorMessage } from '../../lib/errors';
 import { getStartupReport, openFolder, pickFolder, saveDroppedFile, type SavedFile } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
+import { currentLockStatus, lockState } from '../../lib/lock';
 import { log } from '../../lib/log';
 import { Button, Callout, Dialog } from '../../ui';
 import { ReportProblemButton } from '../support';
@@ -37,6 +38,7 @@ export async function gatherWithoutDatabase(now: Date = new Date()): Promise<Sup
     system,
     webview,
     startup,
+    lock: currentLockStatus() ?? (await lockState()),
     schema: notRead,
     settings: notRead,
     folders: notRead,

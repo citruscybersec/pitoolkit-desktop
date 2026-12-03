@@ -25,7 +25,8 @@ import {
 } from '../../lib/files';
 import { appFolderRefusal } from '../../lib/folders';
 import { LAST_BACKUP_AT, setSetting } from '../../lib/settings';
-import { BrandMark, Button, Callout, Card } from '../../ui';
+import { BrandMark, Button, Callout, Card, More } from '../../ui';
+import { LOCK_WORDS, RecoverDamagedRecords, useKnownLockStatus } from '../lock';
 import { GateSupportFile } from './GateSupportFile';
 import { RestoreFromBackup } from './RestoreControls';
 import { startupStep, type StartupStep } from './startup';
@@ -35,6 +36,8 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
   const [restoreSeen, setRestoreSeen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [checking, setChecking] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const lock = useKnownLockStatus();
 
   useEffect(() => {
     let cancelled = false;
@@ -80,7 +83,7 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
             <p>
               The records that were in PIToolkit before the restore were kept in the file{' '}
               <span className="path">{step.outcome.keptAs}</span>, in <span className="path">{step.outcome.folder}</span>.
-              To go back to them, use Settings › Backup › Kept before a restore.
+              To go back to them, use Settings › Storage, under Kept before a restore.
             </p>
           ) : (
             <p>There were no records in PIToolkit before, so nothing needed to be kept.</p>
@@ -141,6 +144,17 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
         </GateScreen>
       );
     case 'unreadable':
+      if (recovering) {
+        return (
+          <RecoverDamagedRecords
+            onUnlocked={() => {
+              setRecovering(false);
+              setAttempt((n) => n + 1);
+            }}
+            onBack={() => setRecovering(false)}
+          />
+        );
+      }
       return (
         <GateScreen title="PIToolkit cannot read your records">
           <p>{step.message}</p>
@@ -162,6 +176,16 @@ export function StartupCheck({ onReady }: { onReady: () => void }) {
             <GateSupportFile />
           </div>
           <RestoreFromBackup />
+          {lock !== null && lock.state === 'off' && (
+            <p className="hint">
+              <More label={LOCK_WORDS.damaged.otherWays}>
+                {LOCK_WORDS.damaged.otherWaysLine}{' '}
+                <button type="button" className="link" onClick={() => setRecovering(true)}>
+                  {LOCK_WORDS.damaged.link}
+                </button>
+              </More>
+            </p>
+          )}
         </GateScreen>
       );
     case 'older':

@@ -6,7 +6,7 @@ import { clearSessionLogForTests, describeError, log } from '../../lib/log';
 import { BACKUP_FOLDER, BUSINESS_EMAIL, BUSINESS_NAME, INVOICE_PREFIX, LAST_BACKUP_AT, setSetting, TEMPLATES_FOLDER } from '../../lib/settings';
 import { createTestDb } from '../../test/db';
 import { WHATS_NEW_LAST_SEEN } from '../whatsnew/repo';
-import { buildSupportText, gatherSupportFacts, NOT_AVAILABLE, supportFileName } from './report';
+import { buildSupportText, gatherSupportFacts, NOT_AVAILABLE, passwordWords, supportFileName } from './report';
 import { countRecords, schemaVersion } from './repo';
 import { lastLines, MAX_LOG_LINES, rescrubLine, windowsName } from './system';
 
@@ -132,6 +132,32 @@ describe('the support file', () => {
   it('is named after the local date and time', () => {
     expect(supportFileName(NOW)).toBe('PIToolkit support 2026-11-27 1405.txt');
     expect(supportFileName(new Date(2027, 0, 3, 7, 9))).toBe('PIToolkit support 2027-01-03 0709.txt');
+  });
+});
+
+describe('the password in the support file', () => {
+  it('is said in fixed words only', () => {
+    expect(passwordWords({ state: 'off' })).toEqual(['protected: no']);
+    expect(passwordWords({ state: 'unlocked', keyId: 'F35F-A2ED-BC3B-8D60', keyFile: 'ok' })).toEqual(['protected: yes', 'key file: ok', 'opened: yes']);
+    for (const keyFile of ['missing', 'damaged', 'newer'] as const) {
+      expect(passwordWords({ state: 'locked', keyFile })).toEqual(['protected: yes', `key file: ${keyFile}`, 'opened: no']);
+    }
+    expect(passwordWords({ state: 'not-available' })).toEqual(['protected: not available in this build']);
+  });
+
+  it('never calls locked records unreadable, and never shows the key ID', async () => {
+    const facts = await gatherSupportFacts(NOW);
+    const locked = {
+      ...facts,
+      lock: { state: 'locked' as const, keyId: 'F35F-A2ED-BC3B-8D60', keyFile: 'ok' as const },
+      startup: { ok: true as const, value: { status: { state: 'unreadable' as const, message: 'The records are protected by a password and have not been opened yet.' }, restore: null, restorePending: false, unfinished: null, folder: 'C:\\Data' } },
+    };
+    const text = buildSupportText(locked);
+    expect(text).toContain('Records at start-up: protected by a password, not opened yet');
+    expect(text).toContain('== Password\r\nprotected: yes\r\nkey file: ok\r\nopened: no');
+    expect(text).not.toContain('not a database');
+    expect(text).not.toContain('could not be read');
+    expect(text).not.toContain('F35F-A2ED-BC3B-8D60');
   });
 });
 

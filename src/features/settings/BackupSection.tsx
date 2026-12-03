@@ -4,9 +4,11 @@ import { errorMessage } from '../../lib/errors';
 import { formatTimestamp } from '../../lib/format';
 import { Badge, Button, Callout, Card, More } from '../../ui';
 import { RestoreControls } from '../datasafety';
+import { BackupProtectedLine } from '../lock';
 import { BackupFolderRow } from './FolderRows';
 import { backupAgeMs, isBackupStale, runBackup, type BackupResult } from './backup';
 import { loadBackupSettings, type BackupSettings } from './repo';
+import { STORAGE } from './storageWords';
 
 export function BackupSection() {
   const [settings, setSettings] = useState<BackupSettings | null>(null);
@@ -72,8 +74,8 @@ export function BackupSection() {
   }
 
   return (
-    <section aria-labelledby="settings-backup-heading" className="settings-section">
-      <h2 id="settings-backup-heading">Backup</h2>
+    <section aria-labelledby="settings-backup-heading" className="settings-part">
+      <h3 id="settings-backup-heading">Backup</h3>
       <Card className="settings-backup">
         <p>
           A backup copies your records, not your case files, to a folder you choose.
@@ -99,6 +101,8 @@ export function BackupSection() {
           <>
             <BackupFolderRow
               folder={folder}
+              label={STORAGE.backup.label}
+              hint={STORAGE.backup.line}
               onSaved={() => {
                 setResult(null);
                 return load();
@@ -167,6 +171,8 @@ export function BackupSection() {
             . Delete old ones in File Explorer when you no longer need them.
           </More>
         </p>
+
+        <BackupProtectedLine />
 
         <RestoreControls />
       </Card>

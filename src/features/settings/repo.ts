@@ -24,6 +24,7 @@ import {
 import {
   cleanBusiness,
   hasProblems,
+  optionalHourlyRateProblem,
   parseInvoiceNumber,
   validateBusiness,
   validateDefaults,
@@ -119,6 +120,25 @@ export async function loadDefaults(): Promise<LoadedDefaults> {
   };
 }
 
+/** The default hourly rate in whole cents, or `null` when none has been saved. */
+export async function loadHourlyRate(): Promise<number | null> {
+  const rate = await getSetting(DEFAULT_HOURLY_RATE_CENTS);
+  return rate === null ? null : getIntegerSetting(DEFAULT_HOURLY_RATE_CENTS, 0);
+}
+
+/**
+ * Saves the default hourly rate from a screen where it may be left empty (the
+ * first-start guide). Written only when an amount was entered and it differs
+ * from what the screen showed when it opened (`loaded`); an empty box leaves
+ * the setting exactly as it was.
+ */
+export async function saveHourlyRate(cents: number | null, loaded: number | null): Promise<void> {
+  const problem = optionalHourlyRateProblem(cents);
+  if (problem) throw new ValidationError({ hourlyRateCents: problem });
+  if (cents === null || cents === loaded) return;
+  await setSetting(DEFAULT_HOURLY_RATE_CENTS, String(cents));
+}
+
 /**
  * Saves the defaults. Each setting is written only when the PI changed it
  * from what the screen showed when it opened (`loaded`). Several are other
@@ -190,10 +210,10 @@ export type CaseFolderPick =
 /**
  * Opens the folder picker for where new case folders go, starting at
  * `current`, and applies the rule about the app's own folders. Saves
- * nothing: the caller decides (Defaults keeps the choice until Save
- * defaults; the set-up guide and the sidebar's Case files dialog save it at
- * once with `saveCaseFolderLocation`). Throws a plain message if the picker
- * cannot open.
+ * nothing: the caller decides (Settings › Storage, the set-up guide and
+ * the sidebar's Case files dialog all save it at once with
+ * `saveCaseFolderLocation`). Throws a plain message if the picker cannot
+ * open.
  */
 export async function pickCaseFolderLocation(current: string): Promise<CaseFolderPick> {
   const chosen = await pickFolder('Choose where new case folders are created', current || undefined);

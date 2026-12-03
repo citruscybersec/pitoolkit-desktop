@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row, SqliteConnection};
 
+use crate::key::{KeyText, RecordsKey};
 use crate::schema::Schema;
 
 /// Why a file cannot be used. Each has its own plain message.
@@ -68,6 +69,8 @@ impl fmt::Display for Problem {
 /// What a usable database holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
+    /// The file is encrypted (it was read with the key).
+    pub encrypted: bool,
     /// The highest storage step it has, from `_sqlx_migrations`.
     pub version: i64,
     pub cases: i64,
@@ -100,17 +103,40 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 /// log or rollback journal that SQLite still has to finish (see
 /// `fold_side_files`). With one of those beside it, the main file on its own
 /// can be shorter than its header says and still be a whole database.
-pub(crate) fn check_file(path: &Path, schema: &Schema, mode: Mode) -> Result<Facts, Problem> {
-    check_header(path)?;
+///
+/// `key` is offered for a file that is encrypted. A file that starts like
+/// plain SQLite is read as plain SQLite, with or without a key, exactly as
+/// before encryption existed. Any other file is opened with the key when
+/// there is one: its header is encrypted with everything else, so only
+/// SQLCipher can judge it. Without a key it is not a database (`NotSqlite`).
+pub(crate) fn check_file(path: &Path, schema: &Schema, mode: Mode, key: Option<&RecordsKey>) -> Result<Facts, Problem> {
+    let key = key_for(path, key);
+    check_header(path, key.is_some())?;
     let owned_path = path.to_path_buf();
     let owned_schema = schema.clone();
-    crate::run_sqlite(async move { check_sqlite(&owned_path, &owned_schema, mode).await })
+    let key = key.map(RecordsKey::pragma_value);
+    crate::run_sqlite(async move { check_sqlite(&owned_path, &owned_schema, mode, key.as_ref()).await })
         .map_err(Problem::Unreadable)?
 }
 
+/// True when the file at `path` starts like a plain (unencrypted) SQLite
+/// database. An encrypted file starts with 16 random bytes instead.
+pub fn is_plain_sqlite(path: &Path) -> bool {
+    let mut header = [0u8; 16];
+    File::open(path).and_then(|mut f| read_up_to(&mut f, &mut header)).is_ok_and(|n| n == 16 && &header == SQLITE_MAGIC)
+}
+
+/// The key to open `path` with: none for a plain SQLite file, the one
+/// offered for anything else.
+pub(crate) fn key_for<'a>(path: &Path, key: Option<&'a RecordsKey>) -> Option<&'a RecordsKey> {
+    key.filter(|_| !is_plain_sqlite(path))
+}
+
 /// The checks that need no SQLite: it is a file, not empty, starts like a
-/// SQLite database, and is as long as its header says.
-fn check_header(path: &Path) -> Result<(), Problem> {
+/// SQLite database, and is as long as its header says. For an encrypted
+/// file (`encrypted`), only the first two: the rest of the header is
+/// encrypted with everything else.
+fn check_header(path: &Path, encrypted: bool) -> Result<(), Problem> {
     let meta = match fs::metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Problem::Missing),
@@ -121,6 +147,9 @@ fn check_header(path: &Path) -> Result<(), Problem> {
     }
     if meta.len() == 0 {
         return Err(Problem::Empty);
+    }
+    if encrypted {
+        return Ok(());
     }
     let mut header = [0u8; 100];
     let mut file = File::open(path).map_err(|e| Problem::Unreadable(e.to_string()))?;
@@ -165,7 +194,7 @@ fn read_up_to(file: &mut File, buffer: &mut [u8]) -> std::io::Result<usize> {
     Ok(total)
 }
 
-async fn open(path: &Path, mode: Mode) -> Result<SqliteConnection, sqlx::Error> {
+async fn open(path: &Path, mode: Mode, key: Option<&KeyText>) -> Result<SqliteConnection, sqlx::Error> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(false)
@@ -177,7 +206,34 @@ async fn open(path: &Path, mode: Mode) -> Result<SqliteConnection, sqlx::Error> 
         // The app turns foreign keys on; reading needs nothing else.
         .foreign_keys(false)
         .disable_statement_logging();
-    options.connect().await
+    connect_keyed(options, key).await
+}
+
+/// Connects, giving SQLCipher the key first when there is one, and makes sure
+/// the key was really used: plain SQLite ignores `PRAGMA key` without a
+/// word, and would then read or write the file unencrypted.
+pub(crate) async fn connect_keyed(options: SqliteConnectOptions, key: Option<&KeyText>) -> Result<SqliteConnection, sqlx::Error> {
+    let Some(key) = key else {
+        return options.connect().await;
+    };
+    // sqlx sends `key` before every other pragma, as SQLCipher requires.
+    let mut conn = options.pragma("key", key.as_str().to_owned()).connect().await?;
+    if let Err(e) = confirm_sqlcipher(&mut conn).await {
+        let _ = conn.close().await;
+        return Err(e);
+    }
+    Ok(conn)
+}
+
+/// Fails unless this connection is SQLCipher's, with a key set.
+pub(crate) async fn confirm_sqlcipher(conn: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+    let version: Option<String> = sqlx::query_scalar("PRAGMA cipher_version").fetch_optional(&mut *conn).await?;
+    if version.is_none_or(|v| v.is_empty()) {
+        return Err(sqlx::Error::Configuration(
+            "this copy of PIToolkit was built without encryption, so it cannot open encrypted records".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn sqlite_problem(error: &sqlx::Error) -> Problem {
@@ -192,9 +248,9 @@ fn sqlite_problem(error: &sqlx::Error) -> Problem {
     }
 }
 
-async fn check_sqlite(path: &Path, schema: &Schema, mode: Mode) -> Result<Facts, Problem> {
-    let mut conn = open(path, mode).await.map_err(|e| sqlite_problem(&e))?;
-    let result = inspect(&mut conn, schema, mode).await;
+async fn check_sqlite(path: &Path, schema: &Schema, mode: Mode, key: Option<&KeyText>) -> Result<Facts, Problem> {
+    let mut conn = open(path, mode, key).await.map_err(|e| sqlite_problem(&e))?;
+    let result = inspect(&mut conn, schema, mode, key.is_some()).await;
     // Closing lets SQLite remove the side files of our own copy.
     let closed = conn.close().await;
     let facts = result?;
@@ -202,7 +258,23 @@ async fn check_sqlite(path: &Path, schema: &Schema, mode: Mode) -> Result<Facts,
     Ok(facts)
 }
 
-async fn inspect(conn: &mut SqliteConnection, schema: &Schema, mode: Mode) -> Result<Facts, Problem> {
+async fn inspect(conn: &mut SqliteConnection, schema: &Schema, mode: Mode, encrypted: bool) -> Result<Facts, Problem> {
+    if mode == Mode::OwnCopy && encrypted {
+        // SQLCipher's own check of every page's HMAC, first: it reads the
+        // file as it is, so a damaged page is named rather than failing the
+        // checks below with a less helpful error. No rows means none failed.
+        // The first page is read before, as SQLCipher checks the key there:
+        // with a wrong key every page would fail, and the answer must be
+        // the same as for a file that is not a database.
+        sqlx::query("SELECT count(*) FROM sqlite_master").fetch_one(&mut *conn).await.map_err(|e| sqlite_problem(&e))?;
+        let failures = sqlx::query("PRAGMA cipher_integrity_check")
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| sqlite_problem(&e))?;
+        if !failures.is_empty() {
+            return Err(Problem::Damaged(format!("{} of its pages failed the encryption check", failures.len())));
+        }
+    }
     if mode == Mode::OwnCopy {
         let rows = sqlx::query("PRAGMA integrity_check")
             .fetch_all(&mut *conn)
@@ -264,7 +336,7 @@ async fn inspect(conn: &mut SqliteConnection, schema: &Schema, mode: Mode) -> Re
         return Err(Problem::NotPitoolkit);
     }
 
-    let mut facts = Facts { version: highest, cases: 0, contacts: 0, invoices: 0 };
+    let mut facts = Facts { encrypted, version: highest, cases: 0, contacts: 0, invoices: 0 };
     if mode == Mode::OwnCopy {
         facts.cases = count(conn, &tables, "cases").await?;
         facts.contacts = count(conn, &tables, "contacts").await?;
@@ -299,7 +371,7 @@ pub(crate) fn side_file(path: &Path, suffix: &str) -> PathBuf {
 /// True when a write-ahead log or rollback journal with something in it is
 /// beside `path`: SQLite still has to finish (or undo) the last write, so
 /// the main file on its own is not the whole database.
-pub(crate) fn has_pending_side(path: &Path) -> bool {
+pub fn has_pending_side(path: &Path) -> bool {
     ["-wal", "-journal"].iter().any(|suffix| {
         fs::metadata(side_file(path, suffix)).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
     })
@@ -312,11 +384,22 @@ pub(crate) fn has_pending_side(path: &Path) -> bool {
 /// alone. Does nothing when there is nothing to finish.
 ///
 /// Only for a file nothing else has open: our own copies, and the app's
-/// live database before the SQL plugin opens it.
-pub(crate) fn fold_side_files(path: &Path) -> Result<(), String> {
+/// live database before the SQL plugin opens it. An encrypted file needs its
+/// `key`: its log is encrypted too.
+///
+/// A file that does not start like plain SQLite is never opened without a
+/// key: plain SQLite cannot read it, and opening it with its log beside it
+/// can throw the log away. For encrypted records that log holds the last
+/// changes.
+pub(crate) fn fold_side_files(path: &Path, key: Option<&RecordsKey>) -> Result<(), String> {
+    let key = key_for(path, key);
     if has_pending_side(path) {
+        if key.is_none() && !is_plain_sqlite(path) {
+            return Err("it is not a database this check can read, so its log was left as it is".into());
+        }
         let owned = path.to_path_buf();
-        crate::run_sqlite(async move { fold_in(&owned).await })?.map_err(|e| e.to_string())?;
+        let key = key.map(RecordsKey::pragma_value);
+        crate::run_sqlite(async move { fold_in(&owned, key.as_ref()).await })?.map_err(|e| e.to_string())?;
         if has_pending_side(path) {
             return Err("its log could not be combined into it".into());
         }
@@ -325,14 +408,13 @@ pub(crate) fn fold_side_files(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn fold_in(path: &Path) -> Result<(), sqlx::Error> {
-    let mut conn = SqliteConnectOptions::new()
+async fn fold_in(path: &Path, key: Option<&KeyText>) -> Result<(), sqlx::Error> {
+    let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(false)
         .foreign_keys(false)
-        .disable_statement_logging()
-        .connect()
-        .await?;
+        .disable_statement_logging();
+    let mut conn = connect_keyed(options, key).await?;
     // The first read is what makes SQLite roll back a journal left by a
     // write that was cut off.
     let read = sqlx::query("SELECT count(*) FROM sqlite_master").fetch_one(&mut conn).await.map(|_| ());
