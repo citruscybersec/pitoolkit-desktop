@@ -1,6 +1,6 @@
 # What's new in PIToolkit
 
-## 0.3.2 (29 November 2026)
+## 0.3.2 (2 December 2026)
 
 A small update with a few changes and fixes.
 
