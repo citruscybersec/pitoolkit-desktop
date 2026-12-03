@@ -46,14 +46,22 @@ export function ProtectDialog({
   open,
   onClose,
   backUp,
-  onBeforeRestart,
+  beforeProtecting,
+  onNotProtected,
 }: {
   open: boolean;
   onClose: () => void;
   /** Offered as "Back up now" before anything else. Left out when there is no way to back up. */
   backUp?: BackUpNow;
-  /** Runs once the records are ready to switch, just before the restart (the guide marks itself finished). */
-  onBeforeRestart?: () => void;
+  /**
+   * Awaited just before the protected copy of the records is made. Whatever it
+   * saves is in that copy; anything saved after the copy is made is left behind
+   * in the unprotected records at the restart. It must not reject. (The guide
+   * marks itself finished here.)
+   */
+  beforeProtecting?: () => Promise<void>;
+  /** The protected copy was not made after all: the records are as they were, apart from what `beforeProtecting` saved. */
+  onNotProtected?: () => void;
 }) {
   const [step, setStep] = useState<Step>('password');
   const [password, setPassword] = useState('');
@@ -166,12 +174,15 @@ export function ProtectDialog({
     setCheckError(null);
     setBusy(true);
     try {
+      await beforeProtecting?.();
       const result = await finishProtecting(typed);
       if (!result.ok) {
+        onNotProtected?.();
         setCheckError(WORDS.protect.notMatching);
         return;
       }
     } catch (error) {
+      onNotProtected?.();
       // The shell's message says what happened and what was changed, if anything.
       setProblem(errorMessage(error));
       return;
@@ -183,7 +194,6 @@ export function ProtectDialog({
     setAgain('');
     setLastTwo('');
     setKey(null);
-    onBeforeRestart?.();
     setStep('restarting');
     try {
       await restartToSwitch();

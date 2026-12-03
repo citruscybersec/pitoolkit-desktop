@@ -24,6 +24,7 @@ import {
 import {
   cleanBusiness,
   hasProblems,
+  optionalHourlyRateProblem,
   parseInvoiceNumber,
   validateBusiness,
   validateDefaults,
@@ -117,6 +118,25 @@ export async function loadDefaults(): Promise<LoadedDefaults> {
     },
     invoiceNext,
   };
+}
+
+/** The default hourly rate in whole cents, or `null` when none has been saved. */
+export async function loadHourlyRate(): Promise<number | null> {
+  const rate = await getSetting(DEFAULT_HOURLY_RATE_CENTS);
+  return rate === null ? null : getIntegerSetting(DEFAULT_HOURLY_RATE_CENTS, 0);
+}
+
+/**
+ * Saves the default hourly rate from a screen where it may be left empty (the
+ * first-start guide). Written only when an amount was entered and it differs
+ * from what the screen showed when it opened (`loaded`); an empty box leaves
+ * the setting exactly as it was.
+ */
+export async function saveHourlyRate(cents: number | null, loaded: number | null): Promise<void> {
+  const problem = optionalHourlyRateProblem(cents);
+  if (problem) throw new ValidationError({ hourlyRateCents: problem });
+  if (cents === null || cents === loaded) return;
+  await setSetting(DEFAULT_HOURLY_RATE_CENTS, String(cents));
 }
 
 /**

@@ -25,6 +25,8 @@ const control = vi.hoisted(() => ({
   notAvailable: false,
   unlockedNotice: undefined as string | undefined,
   noticed: null as { from: unknown; to: unknown } | null,
+  // What the guide had remembered at the moment the protected copy of the records was made.
+  guideWhenCopied: [] as (string | null)[],
 }));
 
 vi.mock('../../lib/lock', async (importOriginal) => {
@@ -35,6 +37,12 @@ vi.mock('../../lib/lock', async (importOriginal) => {
       control.order.push('lock');
       if (control.notAvailable) return { state: 'not-available' as const };
       return real.lockState();
+    },
+    finishProtecting: async (lastTwoGroups: string) => {
+      // The copy holds the records as they are now: anything saved later is left behind at the restart.
+      const settings = await import('../../lib/settings');
+      control.guideWhenCopied.push(await settings.getSetting(settings.FIRST_START));
+      return real.finishProtecting(lastTwoGroups);
     },
     currentLockStatus: () => {
       const status = real.currentLockStatus();
@@ -93,6 +101,7 @@ async function settle() {
 
 async function open(search = '', hash = '#/today') {
   control.order = [];
+  control.guideWhenCopied = [];
   win.location.search = search;
   resetLockForTests();
   files.resetPreviewRestoreForTests();
@@ -608,6 +617,9 @@ describe('the set-up guide', () => {
     await type('Last two groups', groups.slice(14).join(' '));
     await press('Protect my records and restart');
 
+    // Remembered before the protected copy was made, so the copy carries it:
+    // remembered afterwards, the guide came back once the password was typed.
+    expect(control.guideWhenCopied).toEqual(['finished']);
     expect(await getSetting(FIRST_START)).toBe('finished');
     expect(heading()).toBe('Enter your password');
     await type('Password', 'river stone lamp');
@@ -615,6 +627,25 @@ describe('the set-up guide', () => {
     await press('Keep it for now');
     expect(showsShell()).toBe(true);
     expect(text()).not.toContain('Step ');
+  });
+});
+
+describe('the set-up guide when the records could not be protected', () => {
+  it('stays open, so it is still there at the next start', async () => {
+    await setSetting(FIRST_START, '');
+    await open('?simulate=protect-fails');
+    for (const label of ['Start', 'Next', 'Next', 'Next']) await press(label);
+    await press('Set a password…');
+    await type('Password', 'river stone lamp');
+    await type('Type it again', 'river stone lamp');
+    await press('Next');
+    const groups = groupsShown();
+    await press('Next');
+    await type('Last two groups', groups.slice(14).join(''));
+    await press('Protect my records and restart');
+    await settle();
+    expect(text()).toContain('Your records could not be protected');
+    expect(await getSetting(FIRST_START)).toBe('open');
   });
 });
 

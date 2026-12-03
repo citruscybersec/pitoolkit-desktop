@@ -15,6 +15,7 @@ import {
   BACKUP_FOLDER,
   BUSINESS_EMAIL,
   BUSINESS_NAME,
+  DEFAULT_HOURLY_RATE_CENTS,
   DEFAULT_PARENT_FOLDER,
   FIRST_START,
   INVESTIGATOR_NAME,
@@ -328,6 +329,56 @@ describe('skipping', () => {
     await type('Business name', 'Example Investigations');
     await press('Skip set-up');
     expect(await getSetting(BUSINESS_NAME)).toBeNull();
+  });
+});
+
+describe('the default hourly rate on the details step', () => {
+  const HINT = 'What you usually charge for an hour. You can leave it empty and set it later in Settings.';
+
+  it('is offered with the details, saved with Next, and still there going back', async () => {
+    await open();
+    await press('Start');
+    expect(text()).toContain(HINT);
+    await type('Default hourly rate', '95');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('9500');
+    await press('Back');
+    expect(valueOf('Default hourly rate')).toBe('95.00');
+  });
+
+  it('left empty, saves no rate and carries on', async () => {
+    await open();
+    await press('Start');
+    await type('Business name', 'Example Investigations');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(BUSINESS_NAME)).toBe('Example Investigations');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
+  });
+
+  it('shows the rate already saved, and emptying the box leaves it', async () => {
+    await setSetting(DEFAULT_HOURLY_RATE_CENTS, '12500');
+    await setSetting(FIRST_START, 'open');
+    await open();
+    await press('Start');
+    expect(valueOf('Default hourly rate')).toBe('125.00');
+    await type('Default hourly rate', '');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBe('12500');
+  });
+
+  it('is left out while Billing is switched off', async () => {
+    await setSetting(SECTIONS_OFF, 'billing');
+    setSectionsOffForTests(['billing']);
+    await open();
+    await press('Start');
+    expect(heading()).toBe('Your details');
+    expect(text()).not.toContain('Default hourly rate');
+    await press('Next');
+    expect(heading()).toBe('Where things go');
+    expect(await getSetting(DEFAULT_HOURLY_RATE_CENTS)).toBeNull();
   });
 });
 

@@ -13,13 +13,17 @@ export { SectionSwitches } from './SectionsSection';
 export { BusinessFields, useBusinessForm, type BusinessForm } from './BusinessForm';
 export { BackupFolderRow, CaseFolderLocationRow } from './FolderRows';
 export { runBackup } from './backup';
+export { optionalHourlyRateProblem } from './values';
 export { STORAGE, storagePath, STORAGE_PARTS, type StoragePart } from './storageWords';
 export {
   loadBackupSettings,
   loadBusiness,
   loadDefaults,
+  loadHourlyRate,
   pickCaseFolderLocation,
   saveCaseFolderLocation,
+  saveHourlyRate,
+  ValidationError,
   type CaseFolderPick,
 } from './repo';
 
