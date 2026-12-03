@@ -7,7 +7,7 @@ PIToolkit fits itself to how you work.
 ### New
 
 - Storage, first in Settings: where new case folders go, the check of case folders, backups and restoring, the password, and moving to a new computer, all in one place. Set it up before you start work; the set-up guide asks the same questions.
-- A set-up guide the first time PIToolkit opens on a new computer: your details, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
+- A set-up guide the first time PIToolkit opens on a new computer: your details and your usual hourly rate, where case folders and backups go, and which sections you want. You can skip it, and run it again from Settings, under About.
 - Sections you can switch off. In Settings, under Sections, turn off Service of process, Surveillance, Evidence, Emails, Billing, Client updates, Documents or Export if you do not use them. Nothing is deleted, and you can turn a section back on at any time.
 - A password for your records, if you want one. It is optional: without it, PIToolkit works exactly as before. Set it in Settings, under Storage, or in the set-up guide. PIToolkit then asks for it each time it opens. It protects the records PIToolkit keeps on this PC and the backups made while it is on (backups made before you set it are not protected); it does not protect the files in case folders, the Word documents and spreadsheets PIToolkit makes, or anything while PIToolkit is open. When you set it you get a recovery key to print: it opens your records if you forget the password. If you lose both, nobody can open them. A backup made with the password restores on another PC with that password, or with the recovery key if its key file is missing; PIToolkit there is then protected by the same password.
 - The calendar by month or by week. Each kind of date has its own color and a small picture, explained under the calendar. A busy day shows what fits and "+3 more"; the week shows everything. A day's rundown now shows the place of each date too, and you can add an event to that day from it.
@@ -29,7 +29,7 @@ PIToolkit fits itself to how you work.
 - PIToolkit stays quick with thousands of cases: lists, Today, the calendar, Billing and Export read only what they show.
 - Settings opens at once however many cases you have. It checks case folders only when you choose Check folders: open cases first, all in one go, and closed cases if you ask.
 
-## 0.3.2 (29 November 2026)
+## 0.3.2 (2 December 2026)
 
 A small update with a few changes and fixes.
 
